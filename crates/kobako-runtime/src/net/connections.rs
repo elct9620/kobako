@@ -58,9 +58,24 @@ impl OpenConnections {
     }
 }
 
-/// One connection charged to its Sandbox and the process, uncharged at both as
-/// it drops, as `pids_uncharge` gives a task back up its hierarchy.
-pub(crate) struct ConnectionCharge(Loan<[Arc<OpenConnections>; 2]>);
+/// The most connections the process goes on sending on past the Invocations
+/// that made them, as `tcp_max_orphans` bounds a system's. Each holds a host
+/// descriptor and up to 64 KiB, and no one run's limit counts another's, so
+/// they stay well under the 256 descriptors a macOS process starts with.
+const MAX_ORPHANS: usize = 64;
+
+/// The connections still sending past their Invocations.
+static ORPHANS: LazyLock<Arc<OpenConnections>> =
+    LazyLock::new(|| OpenConnections::new(Some(MAX_ORPHANS)));
+
+/// Every connection the process still sends on past its Invocation.
+pub(super) fn orphans() -> &'static Arc<OpenConnections> {
+    &ORPHANS
+}
+
+/// One connection charged to each count it is held within, uncharged at them
+/// all as it drops, as `pids_uncharge` gives a task back up its hierarchy.
+pub(crate) struct ConnectionCharge(Loan<Vec<Arc<OpenConnections>>>);
 
 impl Drop for ConnectionCharge {
     fn drop(&mut self) {
@@ -76,15 +91,19 @@ pub(crate) fn try_charge(sandbox: &Arc<OpenConnections>) -> Option<ConnectionCha
     try_charge_within(sandbox, &PROCESS)
 }
 
-/// One connection charged to `sandbox` and then `process`, or `None`, charging
-/// nothing, when either is full, as `pids_try_charge` charges each level up
-/// the hierarchy and cancels those it charged at the first one past its
-/// limit.
+/// One connection charged to `sandbox` and then `process`, or `None` when
+/// either is full.
 pub(super) fn try_charge_within(
     sandbox: &Arc<OpenConnections>,
     process: &Arc<OpenConnections>,
 ) -> Option<ConnectionCharge> {
-    let owners = [sandbox.clone(), process.clone()];
+    try_charge_each(vec![sandbox.clone(), process.clone()])
+}
+
+/// One connection charged to each of `owners` in turn, or `None`, charging
+/// nothing, when any is full, as `pids_try_charge` charges each level up the
+/// hierarchy and cancels those it charged at the first one past its limit.
+pub(super) fn try_charge_each(owners: Vec<Arc<OpenConnections>>) -> Option<ConnectionCharge> {
     for (charged, owner) in owners.iter().enumerate() {
         let limit = *owner.limit.lock().unwrap_or_else(PoisonError::into_inner);
         let fits = owner.count.with(|count| {

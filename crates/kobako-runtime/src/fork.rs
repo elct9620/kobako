@@ -187,6 +187,33 @@ impl<T: std::os::fd::AsRawFd> Drop for CloseOnFork<T> {
     }
 }
 
+/// The value as it is, on a host whose processes never fork.
+#[cfg(not(unix))]
+pub(crate) struct CloseOnFork<T>(T);
+
+#[cfg(not(unix))]
+impl<T> CloseOnFork<T> {
+    pub(crate) fn new(io: T) -> Self {
+        Self(io)
+    }
+}
+
+#[cfg(not(unix))]
+impl<T> std::ops::Deref for CloseOnFork<T> {
+    type Target = T;
+
+    fn deref(&self) -> &T {
+        &self.0
+    }
+}
+
+#[cfg(not(unix))]
+impl<T> std::ops::DerefMut for CloseOnFork<T> {
+    fn deref_mut(&mut self) -> &mut T {
+        &mut self.0
+    }
+}
+
 #[cfg(all(unix, test))]
 pub(crate) mod testing {
     use crate::sched::testing::PausePoint;

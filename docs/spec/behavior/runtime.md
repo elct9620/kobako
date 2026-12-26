@@ -4735,3 +4735,16 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 | Given | a file's output stream |
 | When | the guest writes with `write-zeroes` as many as `check-write` permits, or more |
 | Then | the file holds that many, and more traps. Every guest's come from one lot the process keeps, as `memory_limit` bounds no byte the guest never held |
+
+## `RT-469` A released socket whose peer takes nothing is given up
+
+| Attribute | Value |
+| --- | --- |
+| refines | `RT-378` |
+| relates | `RT-415`, `NW-164` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a released socket still sending, whose peer stopped taking its bytes |
+| When | 102.2 seconds pass with none taken, the span of Linux's eight orphan retries |
+| Then | the connection resets, so its peer never reads a cut stream as whole, and the socket gives its place back. Each byte taken starts the span again |

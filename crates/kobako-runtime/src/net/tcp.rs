@@ -8,11 +8,13 @@
 use std::io::{self, Read, Write};
 use std::net::{Shutdown, SocketAddr};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use socket2::{SockRef, Socket, TcpKeepalive};
 
-use super::connections::{ConnectionBudget, ConnectionCharge, OpenConnections};
+use super::connections::{
+    ConnectionBudget, ConnectionCharge, OpenConnections, orphans, try_charge_each,
+};
 use super::namespace::Namespace;
 use super::skbuff::SkBuffHead;
 use super::socket::{
@@ -22,7 +24,8 @@ use super::socket::{
 use super::stack::Stack;
 use crate::Errno;
 use crate::egress::{Protocol, Ruleset};
-use crate::reactor::{Reactor, Ready, Registration};
+use crate::fork::CloseOnFork;
+use crate::reactor::{Reactor, Ready, Registration, Timer};
 use crate::trace::{EXCEPTION, Key, Span, Value};
 use crate::vfs::PollMask;
 use crate::wait::{PollTable, WaitQueueHead, poll_wait};
@@ -40,6 +43,11 @@ const TCP_KEEPALIVE_PROBES: u32 = 9;
 pub const MAX_TCP_KEEPIDLE: u32 = 32767;
 pub const MAX_TCP_KEEPINTVL: u32 = 32767;
 pub const MAX_TCP_KEEPCNT: u32 = 127;
+
+/// How long an orphan waits on a peer that takes nothing: the eight probes
+/// `tcp_orphan_retries` allows, each waited out twice as long as the last
+/// from `TCP_RTO_MIN`'s 200 ms.
+const TCP_ORPHAN_TIMEOUT: Duration = Duration::from_millis(200 * ((1 << 9) - 1));
 
 /// When a socket probes an idle peer, as `tcp_sock` keeps `keepalive_time`,
 /// `keepalive_intvl`, and `keepalive_probes` beside `SOCK_KEEPOPEN`.
@@ -92,10 +100,26 @@ impl Phase {
     }
 }
 
+/// What a socket holds once released with bytes still to send, until they and
+/// the FIN leave, as Linux keeps an orphan in `FIN_WAIT1`.
+struct Orphan {
+    /// The socket itself, kept alive as nothing else may hold it.
+    _sock: Arc<TcpSock>,
+    /// When it gives a peer that took nothing since up.
+    deadline: Instant,
+    /// Runs the socket at `deadline`.
+    timer: Timer,
+    /// Its place among those sending past their Invocation, once that ended.
+    charge: Option<ConnectionCharge>,
+}
+
+/// The host socket, which a forked child closes, as its parent alone sends on
+/// it, and its place in the reactor.
+type Host = (CloseOnFork<mio::net::TcpStream>, Registration);
+
 struct State {
     phase: Phase,
-    /// The host socket, and its place in the reactor.
-    host: Option<(mio::net::TcpStream, Registration)>,
+    host: Option<Host>,
     /// What arrived and the guest has not read, as `sk_receive_queue`.
     receive_queue: SkBuffHead,
     /// The peer ended its side, as a read of zero answers.
@@ -113,9 +137,8 @@ struct State {
     /// Whether each write leaves without Nagle's delay, as `TCP_NODELAY`
     /// sets `tp->nonagle`; Linux's default waits.
     nodelay: bool,
-    /// The socket itself once released with bytes still to send, held until
-    /// they and the FIN leave, as Linux keeps an orphan in `FIN_WAIT1`.
-    orphan: Option<Arc<TcpSock>>,
+    /// Present while the socket sends on with nobody else holding it.
+    orphan: Option<Orphan>,
     /// The `net:connect` span of the guest's connect under way, closed as
     /// it settles, as `inet_sock_set_state` traces `TCP_SYN_SENT` leaving.
     connect_span: Option<Span>,
@@ -152,12 +175,9 @@ impl State {
 
 /// The host socket the guest's options reach, until `phase` closed the
 /// connection.
-fn connected_host<'a>(
-    host: &'a Option<(mio::net::TcpStream, Registration)>,
-    phase: &Phase,
-) -> Option<SockRef<'a>> {
+fn connected_host<'a>(host: &'a Option<Host>, phase: &Phase) -> Option<SockRef<'a>> {
     let (stream, _) = host.as_ref().filter(|_| !phase.is_closed())?;
-    Some(SockRef::from(stream))
+    Some(SockRef::from(&**stream))
 }
 
 /// One TCP socket, shared by the socket file and the reactor.
@@ -324,10 +344,10 @@ impl TcpSock {
             // host socket refuses as it dials is no part of the connect's
             // outcome, which is what the guest reads.
             let _ = Self::set_options(&SockRef::from(&stream), state);
-            let mut stream = mio::net::TcpStream::from_std(stream);
+            let mut stream = CloseOnFork::new(mio::net::TcpStream::from_std(stream));
             let ready: Weak<dyn Ready> = self.this.clone();
             // A connect settles as the host socket turns writable.
-            let registration = reactor.register(&mut stream, ready, true)?;
+            let registration = reactor.register(&mut *stream, ready, true)?;
             Ok((stream, registration))
         });
         match outcome {
@@ -415,12 +435,20 @@ impl TcpSock {
         state.inet.put_port();
     }
 
-    /// Let the host socket go, deregistered from the reactor.
+    /// Let the host socket go, ending the connection with a FIN.
     fn close_host(state: &mut State) {
-        if let Some((mut stream, registration)) = state.host.take() {
-            registration.deregister(&mut stream);
+        if let Some(stream) = Self::take_host(state) {
             let _ = stream.shutdown(Shutdown::Both);
         }
+    }
+
+    /// The host socket, deregistered from the reactor for its caller to end;
+    /// none in a forked child, which closed its copy as it started and whose
+    /// number may be another's by now.
+    fn take_host(state: &mut State) -> Option<CloseOnFork<mio::net::TcpStream>> {
+        let (mut stream, registration) = state.host.take()?;
+        registration.deregister(&mut *stream);
+        registration.is_own().then_some(stream)
     }
 
     /// Move what the host socket takes and holds now, without blocking, then
@@ -443,16 +471,20 @@ impl TcpSock {
         }
         let nospace = state.phase == Phase::Connecting || !state.write_queue.is_empty();
         if let Some((stream, registration)) = state.host.as_mut() {
-            registration.set_nospace(stream, nospace);
+            registration.set_nospace(&mut **stream, nospace);
         }
     }
 
     /// Read what arrived and write what is queued, until the host socket
     /// would block; a failure either way is the connection's end. What
     /// arrived before a write failed is read first, as `tcp_reset` leaves
-    /// the receive queue to be read.
+    /// the receive queue to be read. An orphan's peer sending on resets it, so
+    /// no FIN leaves ahead of that to read as a whole stream's end.
     fn move_bytes(state: &mut State) -> Result<(), Errno> {
         Self::receive(state)?;
+        if state.orphan.is_some() && !state.receive_queue.is_empty() {
+            return Ok(());
+        }
         Self::transmit(state).inspect_err(|err| Self::receive_past_failure(state, Some(err)))
     }
 
@@ -538,15 +570,18 @@ impl TcpSock {
     /// Move what can move, then wake every poller, since what a poll finds
     /// may have changed. An orphan whose bytes and FIN left, or whose
     /// connection ended, lets go of itself; one the peer sends to resets the
-    /// connection, as Linux resets data arriving after `__tcp_close`.
+    /// connection, as Linux resets data arriving after `__tcp_close`, and so
+    /// does one whose peer took nothing for `TCP_ORPHAN_TIMEOUT`.
     fn pump_and_wake(&self, mut state: MutexGuard<'_, State>) {
+        let queued = state.write_queue.len();
         self.pump(&mut state);
-        let arrived = state.orphan.is_some() && !state.receive_queue.is_empty();
-        if arrived {
+        let reset = state.orphan.is_some()
+            && (!state.receive_queue.is_empty() || self.has_timed_out(&mut state, queued));
+        if reset {
             Self::reset_host(&mut state);
         }
         let settled = state.orphan.is_some()
-            && (arrived
+            && (reset
                 || state.phase != Phase::Connected
                 || (state.write_queue.is_empty() && state.fin_sent));
         let orphan = settled.then(|| Self::let_go(&mut state)).flatten();
@@ -555,18 +590,59 @@ impl TcpSock {
         drop(orphan);
     }
 
+    /// Whether an orphan's deadline passed with none of its `queued` bytes
+    /// taken; bytes taken move the deadline on, as an acknowledgement clears
+    /// `icsk_probes_out`.
+    fn has_timed_out(&self, state: &mut State, queued: usize) -> bool {
+        let taken = state.write_queue.len() < queued;
+        let armed = taken.then(|| self.arm_orphan_timer(state)).flatten();
+        let Some(orphan) = state.orphan.as_mut() else {
+            return false;
+        };
+        if let Some((deadline, timer)) = armed {
+            (orphan.deadline, orphan.timer) = (deadline, timer);
+        }
+        Instant::now() >= orphan.deadline
+    }
+
+    /// A deadline `TCP_ORPHAN_TIMEOUT` from now, and the timer running the
+    /// socket then.
+    fn arm_orphan_timer(&self, state: &State) -> Option<(Instant, Timer)> {
+        let (_, registration) = state.host.as_ref()?;
+        let deadline = Instant::now() + TCP_ORPHAN_TIMEOUT;
+        Some((
+            deadline,
+            registration.repoll_at(deadline, self.this.clone()),
+        ))
+    }
+
+    /// Have the socket hold itself while it sends what is queued and then its
+    /// FIN, as `sock_orphan` leaves one in `__tcp_close`.
+    fn orphan(&self, state: &mut State) {
+        state.inet.mark_shutdown(Shutdown::Both);
+        if let Some(sock) = self.this.upgrade()
+            && let Some((deadline, timer)) = self.arm_orphan_timer(state)
+        {
+            state.orphan = Some(Orphan {
+                _sock: sock,
+                deadline,
+                timer,
+                charge: None,
+            });
+        }
+    }
+
     /// Close the host socket with a zero linger and no FIN, so its peer reads
     /// a reset.
     fn reset_host(state: &mut State) {
-        if let Some((mut stream, registration)) = state.host.take() {
-            registration.deregister(&mut stream);
-            let _ = SockRef::from(&stream).set_linger(Some(Duration::ZERO));
+        if let Some(stream) = Self::take_host(state) {
+            let _ = SockRef::from(&*stream).set_linger(Some(Duration::ZERO));
         }
     }
 
     /// Give back the socket's charge and memory and close the host socket,
-    /// answering the hold an orphan kept on itself.
-    fn let_go(state: &mut State) -> Option<Arc<TcpSock>> {
+    /// answering what an orphan held for its caller to drop past the lock.
+    fn let_go(state: &mut State) -> Option<Orphan> {
         // A connect under way ends with the socket, as `tcp_close` takes one
         // in `SYN_SENT` straight to `TCP_CLOSE`; its span closes as forced.
         state.connect_span = None;
@@ -589,18 +665,56 @@ impl TcpSock {
     #[cfg(test)]
     pub(crate) fn lock_host_send_buffer(&self, size: usize) {
         if let Some((stream, _)) = self.state().host.as_ref() {
-            SockRef::from(stream)
+            SockRef::from(&**stream)
                 .set_send_buffer_size(size)
                 .expect("the host socket takes a send buffer size");
         }
     }
 
-    /// End the socket from outside, as the Invocation's end does, the way
+    /// Close the socket as its Invocation ends, as `do_exit` closes a
+    /// process's files, waiting for nothing: whoever waits on it wakes with
+    /// `ECONNABORTED`, and bytes still queued leave from here on, within
+    /// what the process sends past its Invocations.
+    pub(crate) fn exit(&self) {
+        self.exit_within(orphans());
+    }
+
+    /// The same, a socket still sending charged to `orphans`: past its limit
+    /// the connection resets, as `__tcp_close` resets one where
+    /// `tcp_check_oom` finds too many.
+    fn exit_within(&self, orphans: &Arc<OpenConnections>) {
+        let mut state = self.state();
+        let is_sending = state.orphan.is_some()
+            || (state.phase == Phase::Connected
+                && !state.write_queue.is_empty()
+                && state.receive_queue.is_empty());
+        if is_sending && let Some(charge) = try_charge_each(vec![orphans.clone()]) {
+            if state.orphan.is_none() {
+                state.inet.err = Some(Errno::ConnectionAborted);
+                self.orphan(&mut state);
+            }
+            if let Some(orphan) = state.orphan.as_mut() {
+                orphan.charge = Some(charge);
+            }
+            self.pump_and_wake(state);
+            return;
+        }
+        if !std::mem::take(&mut state.receive_queue).is_empty() {
+            Self::reset_host(&mut state);
+        }
+        drop(state);
+        self.abort();
+    }
+
+    /// End the socket from outside, as the reactor stopping does, the way
     /// `tcp_abort` ends one: a connect under way or a connection fails with
-    /// `ECONNABORTED` and wakes whoever waits on it, and an orphan still
-    /// sending lets go of what it holds.
+    /// `ECONNABORTED` and wakes whoever waits on it, and one with bytes still
+    /// to send resets, so its peer never reads a cut stream as whole.
     pub(crate) fn abort(&self) {
         let mut state = self.state();
+        if !state.write_queue.is_empty() {
+            Self::reset_host(&mut state);
+        }
         if matches!(state.phase, Phase::Connecting | Phase::Connected) {
             Self::done_with_error(&mut state, Errno::ConnectionAborted);
         }
@@ -890,15 +1004,18 @@ impl ProtoOps for TcpSock {
     /// the last `fput` and `__tcp_close` closes it: bytes still queued leave
     /// before the FIN, the socket holding itself and its charge until then,
     /// as Linux's orphan holds no descriptor yet stays a connection, and
-    /// bytes that arrived unread reset the connection instead.
+    /// bytes that arrived unread reset the connection instead. One its
+    /// Invocation's end closed already goes on as that left it.
     fn release(&self) {
         let mut state = self.state();
+        if state.orphan.is_some() {
+            return;
+        }
         let unread = !std::mem::take(&mut state.receive_queue).is_empty();
         if unread {
             Self::reset_host(&mut state);
         } else if state.phase == Phase::Connected && !state.write_queue.is_empty() {
-            state.inet.mark_shutdown(Shutdown::Both);
-            state.orphan = self.this.upgrade();
+            self.orphan(&mut state);
             self.pump_and_wake(state);
             return;
         }
@@ -970,6 +1087,8 @@ mod tests {
         let sock = dial(listener.local_addr().unwrap());
         let file = sock_alloc_file(sock.clone(), &Arc::default());
         let (peer, _) = listener.accept().expect("the listener accepts");
+        peer.set_read_timeout(Some(crate::sched::testing::MAX_WAIT))
+            .expect("an open connection takes a read timeout");
         wait_for(|table| file.poll(table), PollMask::OUT);
         (sock, file, peer)
     }
@@ -1163,7 +1282,7 @@ mod tests {
         sock.state()
             .host
             .as_ref()
-            .map(|(stream, _)| SockRef::from(stream).keepalive().unwrap())
+            .map(|(stream, _)| SockRef::from(&**stream).keepalive().unwrap())
     }
 
     // @behavior RT-366
@@ -1243,7 +1362,7 @@ mod tests {
         )
         .expect("an uncapped socket connects");
         let host = sock.state().host.as_ref().map(|(stream, _)| {
-            let host = SockRef::from(stream);
+            let host = SockRef::from(&**stream);
             (
                 host.tcp_keepalive_time().unwrap(),
                 host.tcp_keepalive_interval().unwrap(),
@@ -1268,7 +1387,7 @@ mod tests {
             sock.state()
                 .host
                 .as_ref()
-                .map(|(stream, _)| SockRef::from(stream).ttl_v4().unwrap())
+                .map(|(stream, _)| SockRef::from(&**stream).ttl_v4().unwrap())
         };
         let default = sock.getsockopt(SockOpt::Ttl);
         let refused = [
@@ -1516,7 +1635,7 @@ mod tests {
         let polled_with = |queued: usize| {
             let mut state = sock.state();
             if let Some((mut stream, registration)) = state.host.take() {
-                registration.deregister(&mut stream);
+                registration.deregister(&mut *stream);
             }
             state.write_queue.purge();
             state.write_queue.push(&vec![0; queued]);
@@ -1937,6 +2056,137 @@ mod tests {
         );
     }
 
+    /// Read `peer` until its stream ends, answering how much came and the
+    /// failure that ended it, none for a FIN.
+    fn read_out(peer: &mut std::net::TcpStream) -> (usize, Option<io::ErrorKind>) {
+        let (mut got, mut chunk) = (0, vec![0; 64 * 1024]);
+        loop {
+            match peer.read(&mut chunk) {
+                Ok(0) => return (got, None),
+                Ok(n) => got += n,
+                Err(err) => return (got, Some(err.kind())),
+            }
+        }
+    }
+
+    /// More than a host's two ends of a connection ever hold unread, so a
+    /// socket with as much queued never drains.
+    const PAST_THE_HOSTS_BUFFERS: usize = 32 * 1024 * 1024;
+
+    /// How `peer`'s stream ends once the socket let its connection go, none
+    /// for a FIN. macOS may drop a reset meeting a full window, and answers
+    /// one to whatever the peer sends next, so a silent peer sends on.
+    fn read_reset(peer: &mut std::net::TcpStream) -> Option<io::ErrorKind> {
+        let _ = peer.set_read_timeout(Some(Duration::from_millis(20)));
+        let started = Instant::now();
+        loop {
+            match read_out(peer).1 {
+                Some(io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut)
+                    if started.elapsed() < crate::sched::testing::MAX_WAIT =>
+                {
+                    let _ = peer.write(b"?");
+                }
+                ended => return ended,
+            }
+        }
+    }
+
+    // @behavior RT-469
+    #[test]
+    fn a_released_socket_past_its_deadline_resets_and_lets_go() {
+        let (sock, mut file, mut peer) = connected_socket();
+        fill(&mut file);
+        let untaken = vec![7; PAST_THE_HOSTS_BUFFERS];
+        sock.state().write_queue.push(&untaken);
+        drop(file);
+        // The host may still take some, which moves the deadline on, so each
+        // look sets it again until a turn finds nothing taken.
+        let let_go = crate::sched::testing::holds_within_max_wait(|| {
+            let mut state = sock.state();
+            let State { host, orphan, .. } = &mut *state;
+            if let (Some((_, registration)), Some(orphan)) = (host, orphan) {
+                let now = Instant::now();
+                orphan.timer = registration.repoll_at(now, sock.this.clone());
+                orphan.deadline = now;
+            }
+            state.orphan.is_none()
+        });
+        assert_eq!(
+            (let_go, read_reset(&mut peer)),
+            (true, Some(io::ErrorKind::ConnectionReset)),
+            "a socket released with bytes its peer never took must, once its deadline passes, \
+             let go and reset the connection, so the peer reads a reset and not a clean end"
+        );
+    }
+
+    // @behavior RT-469
+    #[test]
+    fn a_byte_taken_starts_a_released_sockets_span_again() {
+        let (sock, mut file, _peer) = connected_socket();
+        fill(&mut file);
+        let mut state = sock.state();
+        sock.orphan(&mut state);
+        let queued = state.write_queue.len();
+        state.orphan.as_mut().unwrap().deadline = Instant::now();
+        let stalled = sock.has_timed_out(&mut state, queued);
+        let taken = sock.has_timed_out(&mut state, queued + 1);
+        let after = sock.has_timed_out(&mut state, queued);
+        let orphan = state.orphan.take();
+        drop(state);
+        drop(orphan);
+        assert_eq!(
+            (stalled, taken, after),
+            (true, false, false),
+            "a released socket past its deadline must be given up while its peer takes nothing, \
+             and have its whole span again once the peer takes a byte"
+        );
+    }
+
+    // @behavior NW-164
+    #[test]
+    fn an_invocations_end_resets_a_socket_holding_bytes_unread() {
+        let (sock, file, mut peer) = connected_socket();
+        peer.write_all(b"unread").unwrap();
+        wait_for(|table| file.poll(table), PollMask::IN);
+        sock.exit();
+        assert_eq!(
+            read_out(&mut peer),
+            (0, Some(io::ErrorKind::ConnectionReset)),
+            "an Invocation ending with bytes its guest never read must reset the connection, as \
+             a process's exit closes its sockets"
+        );
+    }
+
+    // @behavior NW-305
+    #[test]
+    fn a_socket_past_what_the_process_sends_on_resets_at_the_invocations_end() {
+        let orphans = OpenConnections::new(Some(1));
+        let full = || {
+            let (sock, mut file, peer) = connected_socket();
+            let sent = fill(&mut file) + PAST_THE_HOSTS_BUFFERS;
+            let mut state = sock.state();
+            state.write_queue.push(&vec![7; PAST_THE_HOSTS_BUFFERS]);
+            drop(state);
+            (sock, file, peer, sent)
+        };
+        let (first, _first_file, mut first_peer, sent) = full();
+        let (second, _second_file, mut second_peer, _) = full();
+        first.exit_within(&orphans);
+        second.exit_within(&orphans);
+        let refused = read_reset(&mut second_peer);
+        let whole = read_out(&mut first_peer);
+        let given_back = crate::sched::testing::holds_within_max_wait(|| {
+            try_charge_each(vec![orphans.clone()]).is_some()
+        });
+        assert_eq!(
+            (refused, whole, given_back),
+            (Some(io::ErrorKind::ConnectionReset), (sent, None), true),
+            "with room to send on past one Invocation, the first to end must have its peer read \
+             all {sent} bytes, the second its peer a reset, and the room come back once the first \
+             closes"
+        );
+    }
+
     // @behavior RT-379
     #[test]
     fn a_released_socket_the_peer_sends_to_resets_and_lets_go() {
@@ -1947,14 +2197,14 @@ mod tests {
         // the peer's bytes already in: the host would answer them a reset.
         {
             let mut state = sock.state();
-            state.orphan = Some(sock.clone());
+            sock.orphan(&mut state);
             state.write_queue.push(&[7]);
             state.receive_queue.push(b"after the close");
         }
         sock.pump_and_wake(sock.state());
         let held = {
             let state = sock.state();
-            (state.orphan.is_some(), state.host.is_some())
+            (state.orphan.is_some(), state.host.is_some(), state.fin_sent)
         };
         // The queued byte may reach the peer before the reset does.
         let read = loop {
@@ -1966,10 +2216,10 @@ mod tests {
         };
         assert_eq!(
             (held, read),
-            ((false, false), Err(io::ErrorKind::ConnectionReset)),
-            "a released socket its peer sends to must reset the connection, so the peer reads a \
-             reset, and let go of itself, bytes still queued or not, as Linux resets data \
-             arriving after __tcp_close"
+            ((false, false, false), Err(io::ErrorKind::ConnectionReset)),
+            "a released socket its peer sends to must reset the connection with no clean end \
+             before it, so the peer reads a reset, and let go of itself, bytes still queued or \
+             not, as Linux resets data arriving after __tcp_close"
         );
     }
 

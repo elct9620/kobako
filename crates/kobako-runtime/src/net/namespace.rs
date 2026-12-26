@@ -23,8 +23,7 @@ pub struct Namespace {
     /// TCP keeps its `bhash` and UDP its `udp_table`.
     tcp_ports: Arc<BindHash>,
     udp_ports: Arc<BindHash>,
-    /// Every TCP socket made here, so an orphan still sending ends with the
-    /// Invocation.
+    /// Every TCP socket made here, for the Invocation's end to close.
     tcp_sockets: Arc<TcpSockets>,
 }
 
@@ -50,12 +49,12 @@ impl Translations {
 }
 
 /// Every TCP socket an Invocation made, the guest's and the L7 proxy's
-/// upstream ones alike, so each one still open ends with the Invocation.
+/// upstream ones alike, so each one still open closes with the Invocation.
 #[derive(Default)]
 pub(crate) struct TcpSockets(Mutex<Vec<Weak<TcpSock>>>);
 
 impl TcpSockets {
-    /// Hold `sock`, so it ends with the Invocation should it still be open,
+    /// Hold `sock`, so it closes with the Invocation should it still be open,
     /// as a namespace's exit ends its sockets.
     pub(crate) fn hold(&self, sock: &Arc<TcpSock>) {
         let mut sockets = self.0.lock().unwrap_or_else(PoisonError::into_inner);
@@ -71,8 +70,8 @@ impl TcpSockets {
     }
 }
 
-/// The Invocation's end aborts every socket still open, so nothing it made
-/// outlives it and nothing waits on one for good.
+/// The Invocation's end closes every socket still open, so nothing waits on
+/// one for good, and leaves the process to send what they queued.
 impl Drop for Namespace {
     fn drop(&mut self) {
         let sockets = std::mem::take(
@@ -83,7 +82,7 @@ impl Drop for Namespace {
                 .unwrap_or_else(PoisonError::into_inner),
         );
         for sock in sockets.iter().filter_map(Weak::upgrade) {
-            sock.abort();
+            sock.exit();
         }
     }
 }
@@ -378,7 +377,7 @@ mod tests {
 
     // @behavior NW-164
     #[test]
-    fn the_invocations_end_lets_go_of_a_socket_still_sending() {
+    fn the_invocations_end_sends_what_its_sockets_queued() {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let mut entry = crate::egress::Builder::default();
         entry.endpoint(
@@ -389,32 +388,35 @@ mod tests {
         let egress = Egress::new("db", Arc::new(entry)).unwrap();
         let net = host_network(&egress, None);
         let cred = prepare_creds(&[], None);
-        let mut peers = Vec::new();
-        // The host may still take what was queued before the release, under
-        // load; each try releases a socket filled again until one holds bytes.
-        let held = (0..5)
-            .map(|_| {
-                let sock = dial(&net, &cred, listener.local_addr().unwrap()).unwrap();
-                peers.push(listener.accept().unwrap().0);
-                settle(&sock);
-                let mut file = crate::net::sock_alloc_file(sock.clone(), &cred);
-                while file.write(&[7; 16 * 1024]).is_ok() {}
-                let held = Arc::downgrade(&sock);
-                drop((sock, file));
-                held
-            })
-            .find(|held| held.upgrade().is_some());
-        let orphaned = held.is_some();
+        let full = || {
+            let sock = dial(&net, &cred, listener.local_addr().unwrap()).unwrap();
+            let (peer, _) = listener.accept().unwrap();
+            peer.set_read_timeout(Some(crate::sched::testing::MAX_WAIT))
+                .unwrap();
+            settle(&sock);
+            let mut file = crate::net::sock_alloc_file(sock, &cred);
+            let mut sent = 0;
+            while let Ok(n) = file.write(&[7; 16 * 1024]) {
+                sent += n;
+            }
+            (file, peer, sent)
+        };
+        let (released, released_peer, released_sent) = full();
+        let (open, open_peer, open_sent) = full();
+        drop(released);
         drop(net);
-        let held = held.unwrap_or_default();
-        // The reactor may hold the socket a moment longer for an event
-        // already under way.
-        let let_go = crate::sched::testing::holds_within_max_wait(|| held.strong_count() == 0);
+        let read = [released_peer, open_peer].map(|mut peer| {
+            let mut got = Vec::new();
+            std::io::Read::read_to_end(&mut peer, &mut got)
+                .map(|_| got.len())
+                .ok()
+        });
+        drop(open);
         assert_eq!(
-            (orphaned, let_go),
-            (true, true),
-            "a socket released with bytes still queued to send must hold itself while it sends, \
-             and the Invocation's namespace dropping must let it go"
+            read,
+            [Some(released_sent), Some(open_sent)],
+            "an Invocation ending with a released and an open TCP socket whose peers read nothing \
+             yet must leave each peer to read every byte the guest wrote, then the end"
         );
     }
 

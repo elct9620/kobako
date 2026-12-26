@@ -67,6 +67,7 @@ endpoint "api.example.com", port: 443
 - `test/e2e/test_network_http_response_failure.rb`
 - `test/e2e/test_network_http_body_timeout.rb`
 - `test/e2e/test_network_http_early_response.rb`
+- `test/e2e/test_network_run_end.rb`
 - `test/e2e/test_network_http_refused_body.rb`
 - `test/e2e/test_network_http_cruby.rb`
 - `test/e2e/test_network_http_dest.rb`
@@ -2080,18 +2081,18 @@ endpoint "api.example.com", port: 443
 | When | it sends a request with them |
 | Then | the call traps before the host judges the request, as wasmtime traps an unknown handle as it lifts one |
 
-## `NW-164` An Invocation's end lets go of a socket still sending
+## `NW-164` An Invocation's end sends what its sockets queued
 
 | Attribute | Value |
 | --- | --- |
 | refines | `NW-016` |
-| relates | `RT-378` |
+| relates | `RT-378`, `NW-296`, `NW-300`, `NW-305` |
 
 | Step | Statement |
 | --- | --- |
-| Given | a guest's TCP socket released with bytes its peer never read |
-| When | the Invocation ends |
-| Then | the socket lets go of what it still holds, so nothing the Invocation made outlives it |
+| Given | a guest's TCP socket, released or still open, holding bytes its peer has yet to read |
+| When | the Invocation ends, and the peer reads only then |
+| Then | the end waits for nothing, and the peer reads every byte and then the socket's end. A process's exit closes its sockets on Linux this way. Bytes the guest never read reset the connection instead |
 
 ## `NW-165` A stream read of nothing past its end answers closed
 
@@ -3842,3 +3843,29 @@ endpoint "api.example.com", port: 443
 | Given | a request's block whose read of the body raised, as the server closed inside a chunk or stalled past `read_timeout` |
 | When | the script rescues that error and reads the body again, in the block and after the request |
 | Then | in the block, the read raises that error again, and a `dest` holds what arrived. The request raises it too. After the request, the read raises `IOError`, as CRuby's does |
+
+## `NW-305` The process holds so many connections past their runs
+
+| Attribute | Value |
+| --- | --- |
+| refines | `NW-164` |
+| relates | `NW-022`, `RT-469` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a process holding 64 connections still sending past the Invocations that made them |
+| When | another Invocation ends with bytes its peer has yet to read |
+| Then | that connection resets at once, as Linux resets an orphan past `tcp_max_orphans`. Each connection that closes gives its place back |
+
+## `NW-306` A forked child keeps no connection its parent still sends on
+
+| Attribute | Value |
+| --- | --- |
+| refines | `NW-164` |
+| relates | `NW-237`, `RT-469` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a process still sending on a connection past the Invocation that made it |
+| When | it forks, then gives the connection up |
+| Then | the peer reads the reset while the child still runs, as the child holds no copy of the socket |

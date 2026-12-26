@@ -12,7 +12,7 @@ use std::collections::HashMap;
 use std::io;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
-use std::task::Waker;
+use std::task::{Wake, Waker};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -182,7 +182,6 @@ impl Reactor {
     /// for before, as `hrtimer_start` moves a task's one timer. The timer
     /// lasts until it is due or its `Timer` drops, so a wait that ends or is
     /// cancelled leaves none behind.
-    #[cfg(any(test, all(unix, not(target_os = "macos"))))]
     pub(crate) fn wake_at(self: &Arc<Self>, at: Instant, waker: Waker) -> Timer {
         self.disarm(&waker);
         self.timers
@@ -202,7 +201,6 @@ impl Reactor {
     }
 
     /// Drop the timer `waker`'s task holds, as `hrtimer_cancel` does.
-    #[cfg(any(test, all(unix, not(target_os = "macos"))))]
     fn disarm(&self, waker: &Waker) {
         self.timers
             .lock()
@@ -212,6 +210,17 @@ impl Reactor {
 
     fn repoll(&self) -> MutexGuard<'_, Vec<Weak<dyn Ready>>> {
         self.repoll.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Give `ready` a turn after the next round of events, once however often
+    /// it asks.
+    fn schedule_repoll(&self, ready: Weak<dyn Ready>) {
+        let mut repoll = self.repoll();
+        if !repoll.iter().any(|queued| queued.ptr_eq(&ready)) {
+            repoll.push(ready);
+        }
+        drop(repoll);
+        let _ = self.waker.wake();
     }
 
     /// How long the poll may wait before the soonest timer is due.
@@ -322,7 +331,7 @@ impl Registration {
     /// that found none sets `SOCK_NOSPACE` and one that wrote clears it. A
     /// forked child leaves its parent's watch as it was, as `deregister` does.
     pub(crate) fn set_nospace(&mut self, source: &mut impl Source, nospace: bool) {
-        if self.nospace == nospace || !self.pid.is_current() {
+        if self.nospace == nospace || !self.is_own() {
             return;
         }
         if self
@@ -340,9 +349,15 @@ impl Registration {
     /// registration be: the epoll instance is shared, and removing the one
     /// `<fd, file>` entry would stop the parent watching its own.
     pub(crate) fn deregister(&self, source: &mut impl Source) {
-        if self.pid.is_current() {
+        if self.is_own() {
             let _ = self.reactor.registry.deregister(source);
         }
+    }
+
+    /// Whether this process registered the host end, rather than inherited it
+    /// across a fork.
+    pub(crate) fn is_own(&self) -> bool {
+        self.pid.is_current()
     }
 
     /// Run `ready`'s `on_event` again after the reactor's next round of
@@ -350,12 +365,30 @@ impl Registration {
     /// spent its weight with more to take and `NAPI_STATE_SCHED` keeps it
     /// queued once; no further event may come for what already waits.
     pub(crate) fn repoll(&self, ready: Weak<dyn Ready>) {
-        let mut repoll = self.reactor.repoll();
-        if !repoll.iter().any(|queued| queued.ptr_eq(&ready)) {
-            repoll.push(ready);
-        }
-        drop(repoll);
-        let _ = self.reactor.waker.wake();
+        self.reactor.schedule_repoll(ready);
+    }
+
+    /// Run `ready`'s `on_event` once `at` passes, as a socket's own timer
+    /// does, unless the `Timer` drops first. The turn is only asked for then,
+    /// so `ready` may arm one holding its own lock.
+    pub(crate) fn repoll_at(&self, at: Instant, ready: Weak<dyn Ready>) -> Timer {
+        let turn = AsksForTurn {
+            reactor: self.reactor.clone(),
+            ready,
+        };
+        self.reactor.wake_at(at, Waker::from(Arc::new(turn)))
+    }
+}
+
+/// A waker asking the reactor for a turn of its owner's.
+struct AsksForTurn {
+    reactor: Arc<Reactor>,
+    ready: Weak<dyn Ready>,
+}
+
+impl Wake for AsksForTurn {
+    fn wake(self: Arc<Self>) {
+        self.reactor.schedule_repoll(self.ready.clone());
     }
 }
 
@@ -365,14 +398,12 @@ impl Drop for Registration {
     }
 }
 
-/// A task's armed timer, disarmed as it drops.
-#[cfg(any(test, all(unix, not(target_os = "macos"))))]
+/// A task's or a socket's armed timer, disarmed as it drops.
 pub(crate) struct Timer {
     reactor: Arc<Reactor>,
     waker: Waker,
 }
 
-#[cfg(any(test, all(unix, not(target_os = "macos"))))]
 impl Drop for Timer {
     fn drop(&mut self) {
         self.reactor.disarm(&self.waker);
