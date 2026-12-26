@@ -89,6 +89,26 @@ class TestE2EDispatchExceptionText < Minitest::Test
                  "reach the host as ArgumentError"
   end
 
+  # @behavior T-468
+  def test_a_message_holding_a_host_object_arrives_without_its_address
+    unnamed = Class.new
+    raised = [
+      raised_by { {}.fetch(Object.new) },
+      raised_by { raise IOError, "bad #{unnamed.new.inspect}" },
+      raised_by { raise ArgumentError, "bad #{Object.new.singleton_class}" }
+    ]
+
+    assert_equal ["KeyError: key not found: #<Object>", "IOError: bad #<#<Class>>", "bad #<Class:#<Object>>"], raised,
+                 "a service's exception whose message holds an object Ruby writes by its address must reach the " \
+                 "guest with the object's class and no address"
+  end
+
+  # @behavior T-468
+  def test_a_message_keeps_a_number_that_is_no_objects_address
+    assert_equal "IOError: bad page 0x00000001008505b0", raised_by { raise IOError, "bad page 0x00000001008505b0" },
+                 "a service's exception whose message says a number of its own must reach the guest as written"
+  end
+
   private
 
   # The message of the ServiceError an unrescued call ends the run with.

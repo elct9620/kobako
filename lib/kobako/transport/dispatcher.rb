@@ -110,9 +110,11 @@ module Kobako
         # where a Service's own #message raises: its class is then all there
         # is to report, as Ruby prints one it cannot ask. Wherever it says its
         # class, as one raised with no message does alone, it says +name+, the
-        # class as the guest is told it.
+        # class as the guest is told it. Any other object it holds loses its
+        # address, which would tell the guest where the host keeps its memory.
         def message_of(error, name)
-          to_utf8(error.message.to_s).gsub(to_utf8(Reflection.class_text_of(error))) { name }
+          text = to_utf8(error.message.to_s).gsub(to_utf8(Reflection.class_text_of(error))) { name }
+          Reflection.without_addresses(text)
         rescue StandardError
           nil
         end

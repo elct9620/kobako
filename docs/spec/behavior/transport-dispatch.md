@@ -1256,3 +1256,16 @@ Everything that answers on the fault arm rather than raising is here, since the 
 | Given | a Service raising a class no constant reaches or one under such a module. It has a message, none, or one naming its class |
 | When | the guest calls it and reads the failure |
 | Then | the failure names the nearest class above it that has a name, inside the message too. Ruby writes the class itself by its address in the host, which the guest never reads |
+
+## `T-468` A Service's exception carries no address of a host object
+
+| Attribute | Value |
+| --- | --- |
+| refines | `T-140` |
+| relates | `T-467` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Service raising an exception whose message holds an object Ruby writes by its address, as a `KeyError` does |
+| When | the guest calls it and reads the failure |
+| Then | the message names the object's class without the address, which would tell a guest where the host keeps its memory |
