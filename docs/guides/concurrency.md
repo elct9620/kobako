@@ -178,9 +178,8 @@ kobako adds no failure of its own and keeps no `Thread` off the scheduler.
 | 4.0.0 to 4.0.10 | a crash as the process ends |
 | the development version after 4.0 | none seen |
 
-On Ruby 4.0 the crash comes after every run answered. It follows `Thread`s
-started in rounds, or a `Thread` woken by `Thread#wakeup` as it waited. A
-process that ends through `exit!` showed none.
+On Ruby 4.0 the crash comes after every run answered. A process that ends
+through `exit!` showed none.
 
 ## Fiber Schedulers
 

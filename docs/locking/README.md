@@ -426,48 +426,24 @@ A run's caller never returns when its Fiber is left suspended in a callback or i
 
 The models check the group order and each edge's rule with TLC. A model of a broken rule must still deadlock or break its invariant, so each proves its rule holds the order up. Each `.cfg` opens with its expected outcome.
 
-| Model | Checks | Expect |
-|---|---|---|
-| `GroupOrder` | no cycle; a run's own state and a task's state take nothing | ok |
-| `VfsCallback` | vfs to ruby under release before wait | ok |
-| `VfsCallbackHoldingGvl` | the same wait keeping the GVL | deadlock |
-| `RequestPoll` | ruby to netg to request to sock, beside the reactor | ok |
-| `HostMutex` | a callback waiting on a Host App Mutex | deadlock |
-| `NestedRun` | a callback's run reaching back to another callback's Filesystem | deadlock |
-| `Handoff` | a guest's thread served by its caller, with a nested run and an interrupt | ok |
-| `HandoffThreadIdentity` | the same with each lock knowing its owner by thread | deadlock |
-| `HandoffNoJoin` | the caller returning before its guest ends | deadlock |
-| `HandoffScheduled` | a nested run on a Fiber a scheduler runs, left running | ok |
-| `HandoffScheduledShared` | the same owning locks as the outer run | violated |
-| `HandoffResumedScheduled` | a resumed nested run whose waits a scheduler takes | deadlock |
-| `HandoffIdle` | an idle thread ending beside a run taking it | ok |
-| `HandoffIdleUnlocked` | the same with the thread deciding apart from leaving the list | deadlock |
-| `HandoffOrphaned` | a guest's calls standing one in another as its caller goes for good | ok |
-| `HandoffOrphanedOneAnswer` | the same with only the innermost call ending | deadlock |
-| `ForkGate` | a fork beside runs that wait, nest, join it, or are collected | ok |
-| `ForkGateWaits` | the same with the fork waiting for the runs | deadlock |
-| `ForkGateCheckApart` | the same with the check and the close apart | deadlock |
-| `ForkGateCollectedEarly` | a collected run counted out before its guest ends | deadlock |
-| `ForkGateHookWaits` | a `_fork` hook inside the gate waiting for a run | deadlock |
-| `ForkGateHandler` | a trap handler running or leaving, as its Fiber's run waits | ok |
-| `ForkGateHandlerOnePlace` | the same with the first run to end taking the Fiber's place | deadlock |
-| `ForkGateHandlerQueues` | the same with the handler's run queueing for a guest thread | deadlock |
-| `ForkGateHandlerQueuesBehind` | the same with it queueing behind a queued run alone | deadlock |
-| `ForkGateHandlerKeeps` | the same with a collected run keeping its place | violated |
-| `ForkGateHandlerWaitsInside` | the same with a run inside the fork waiting for it | deadlock |
-| `ForkInherit` | a child's copy of what its parent lent a run | ok |
-| `ForkInheritTakesBack` | the same with a process taking back what another lent | violated |
-| `ForkInheritQueued` | the same with a fork beside its own Thread's queued run | violated |
-| `ForkInheritWaiting` | the same with a fork beside its own Thread's run waiting for one | violated |
-| `WaitSignal` | a Ruby Thread woken as it waits, asked at its entry | ok |
-| `WaitSignalInterrupt` | the same with nobody making the call again | violated |
-| `WaitSignalInPlace` | the same asked inside the wait | violated |
-| `Park` | a waiter sleeping through its parker, beside a waker and a signal | ok |
-| `ParkLostWake` | the same with a wake reaching only a thread asleep | deadlock |
-| `ParkStandsLate` | the same with the waiter standing after its look | deadlock |
-| `FiberWait` | two Fibers' callers on one Thread, one refused with no pipe left | ok |
-| `FiberWaitKeepsThread` | the same with that caller sleeping the whole Thread | deadlock |
-| `FiberWaitOneWorker` | the same with both sleeping on a scheduler's one worker | deadlock |
+| Model | Checks |
+|---|---|
+| `GroupOrder` | no cycle; a run's own state and a task's state take nothing |
+| `VfsCallback` | vfs to ruby under release before wait |
+| `RequestPoll` | ruby to netg to request to sock, beside the reactor |
+| `HostMutex` | the boundary: a callback waiting on a Host App Mutex |
+| `NestedRun` | the boundary: a callback's run reaching another callback's Filesystem |
+| `Handoff` | a guest's thread served by its caller, with a nested run and an interrupt |
+| `HandoffIdle` | an idle thread ending beside a run taking it |
+| `HandoffOrphaned` | a guest's calls standing one in another as its caller goes for good |
+| `ForkGate` | a fork beside runs that wait, nest, join it, or are collected |
+| `ForkGateHandler` | a trap handler running or leaving, as its Fiber's run waits |
+| `ForkInherit` | a child's copy of what its parent lent a run |
+| `WaitSignal` | a Ruby Thread woken as it waits, asked at its entry |
+| `Park` | a waiter sleeping through its parker, beside a waker and a signal |
+| `FiberWait` | two Fibers' callers on one Thread, one refused with no pipe left |
+
+A longer name is a variant, as `ParkLostWake` is of `Park`. Its module opens with what differs.
 
 `Locks.tla` is the thread model each edge's model builds on; `Handoff.tla` and `HandoffOrphaned.tla` stand apart, as they model one run's two threads. `ForkGate.tla`, `ForkGateHandler.tla`, and `ForkInherit.tla` stand apart too, as they model runs rather than locks, `WaitSignal.tla` as it models one Thread's calls, `Park.tla` as it models one wait, and `FiberWait.tla` as it models one Thread's Fibers.
 

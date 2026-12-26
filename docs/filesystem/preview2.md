@@ -85,19 +85,4 @@ kobako diverges from WASI only by refusing. These refusals are the whole of it.
 | Serving HTTP: an incoming request, an outgoing response | traps | the Wasm Driver |
 | An `@unstable` function but `network-error-code` | fails to link | the Wasm Driver |
 
-wasi-testsuite at the pinned commit fails only six tests, all for links. `testsuite-expected.txt` beside the harness names each failing test and why.
-
-## Testsuite Harness
-
-The harness is a Rust test, not wasi-testsuite's Python runner. It runs with the crate's other tests, over a suite fetched beforehand, since no test reaches the network.
-
-| Item | Value |
-|---|---|
-| Test | `testsuite.rs` in `kobako-wasmtime` |
-| Guest | each prebuilt preview1 test, wrapped in the preview1 adapter |
-| Root | a Bind at `/`, one copy per test |
-| Source | `WebAssembly/wasi-testsuite`, pinned commit |
-| Fetch | `rake crates:testsuite` |
-| Run | `rake crates:test` |
-
-The fetch takes the prebuilt preview1 tests at the commit `tasks/crates.rake` pins. A checkout that never fetched them runs nothing and says so, and CI fetches them first. Only the calls kobako deliberately refuses may fail.
+wasi-testsuite holds kobako to the rest. `testsuite-expected.txt` in `kobako-wasmtime` names each test a refusal fails.
