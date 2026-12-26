@@ -54,6 +54,8 @@ const BODY_BLOCK: &core::ffi::CStr = c"__body_block__";
 const ANSWERED: &core::ffi::CStr = c"__answered__";
 /// On a response handed to a block: the request it answers.
 const SENT: &core::ffi::CStr = c"__sent__";
+/// On a response whose request ended before its body was read: `true`.
+const UNFINISHED: &core::ffi::CStr = c"__unfinished__";
 
 /// A response's head as `wasi:http` answers it, and its body still to read.
 struct Answer {
@@ -74,12 +76,48 @@ struct UnreadBody {
     /// server closed inside ends at what arrived, as CRuby's `ignore_eof`
     /// reads it.
     sized: bool,
+    /// Why a read of the body failed, which every later read raises again, as
+    /// CRuby reads its socket again.
+    failure: Option<BodyFailure>,
+}
+
+/// Why a response's body never reached its end.
+#[derive(Clone, Copy)]
+enum BodyFailure {
+    TimedOut,
+    Reset,
+    TlsFailed,
+    CutShort,
+}
+
+impl BodyFailure {
+    fn of(code: Option<&ErrorCode>) -> Self {
+        match code {
+            Some(ErrorCode::ConnectionReadTimeout) => Self::TimedOut,
+            Some(ErrorCode::ConnectionTerminated) => Self::Reset,
+            Some(ErrorCode::TlsProtocolError) => Self::TlsFailed,
+            _ => Self::CutShort,
+        }
+    }
+
+    /// The error CRuby raises for it.
+    fn error(self, mrb: &Mrb) -> Error {
+        match self {
+            Self::TimedOut => net_error(mrb, c"ReadTimeout", "Net::ReadTimeout"),
+            Self::Reset => errno::error_alone(mrb, c"ECONNRESET"),
+            Self::TlsFailed => ssl_error(mrb, "SSL_read: TLS failed inside the response"),
+            Self::CutShort => errno::eof_error(mrb),
+        }
+    }
 }
 
 impl UnreadBody {
     /// The next chunk the body holds, `None` at its end; one slower than the
     /// read timeout the host bounds it by raises `Net::ReadTimeout`.
     fn read_chunk(&mut self, mrb: &Mrb) -> Result<Option<Vec<u8>>, Error> {
+        if let Some(failure) = self.failure {
+            return Err(failure.error(mrb));
+        }
         let Some(stream) = &self.stream else {
             return Ok(None);
         };
@@ -90,28 +128,44 @@ impl UnreadBody {
                 Ok(None)
             }
             Err(StreamError::LastOperationFailed(err)) => {
-                match http_error_code(&err) {
-                    Some(ErrorCode::ConnectionReadTimeout) => {
-                        Err(net_error(mrb, c"ReadTimeout", "Net::ReadTimeout"))
-                    }
-                    Some(ErrorCode::ConnectionTerminated) => {
-                        Err(errno::error_alone(mrb, c"ECONNRESET"))
-                    }
-                    // What arrived before TLS failed is not all the server
-                    // sent, so a sized body is no exception.
-                    Some(ErrorCode::TlsProtocolError) => {
-                        Err(ssl_error(mrb, "SSL_read: TLS failed inside the response"))
-                    }
+                match BodyFailure::of(http_error_code(&err).as_ref()) {
                     // A body that ended short: CRuby reads a sized one to what
-                    // arrived, and raises `EOFError` inside chunks.
-                    _ if self.sized => {
+                    // arrived, and raises `EOFError` inside chunks. What
+                    // arrived before TLS failed is not all the server sent, so
+                    // a sized body is no exception there.
+                    BodyFailure::CutShort if self.sized => {
                         self.finish();
                         Ok(None)
                     }
-                    _ => Err(errno::eof_error(mrb)),
+                    failure => {
+                        self.failure = Some(failure);
+                        Err(failure.error(mrb))
+                    }
                 }
             }
         }
+    }
+
+    /// Hand each chunk left to `each` as it arrives.
+    fn each_chunk(
+        &mut self,
+        mrb: &Mrb,
+        mut each: impl FnMut(Value) -> Result<(), Error>,
+    ) -> Result<(), Error> {
+        let mut since_collected = 0;
+        while let Some(chunk) = self.read_chunk(mrb)? {
+            // Each chunk is released once `each` returns, and collected as the
+            // stream goes on, since mruby counts objects rather than bytes; a
+            // body larger than the guest's memory streams through a block.
+            let _scope = mrb.arena_scope();
+            since_collected += chunk.len();
+            each(mrb.str_new(&chunk)?.as_value())?;
+            if since_collected >= BYTES_PER_COLLECTION {
+                mrb.gc_start();
+                since_collected = 0;
+            }
+        }
+        Ok(())
     }
 
     /// Every byte left, to the end, or `None` for a response that carries no
@@ -1162,13 +1216,15 @@ fn send_from(
     answer_uri(mrb, response, request)?;
     ivar_set(mrb, response, SENT, request)?;
     let stream = StreamingBody::new(response.object_id(), unread);
-    block.call::<_, Value>(mrb, [response])?;
     // What the block left unread is read once it returns, so `body` answers
     // after it, as CRuby reads the rest.
-    if let Some(mut unread) = stream.end() {
-        let body = unread.read_body(mrb)?;
-        ivar_set(mrb, response, c"@body", to_body(mrb, body.as_deref())?)?;
+    let read = block
+        .call::<_, Value>(mrb, [response])
+        .and_then(|_| read_body_into(mrb, response, None));
+    if stream.end().is_some() {
+        ivar_set(mrb, response, UNFINISHED, true.into_value(mrb))?;
     }
+    read?;
     Ok(response)
 }
 
@@ -1178,11 +1234,11 @@ struct StreamingBody(i64);
 
 impl StreamingBody {
     fn new(id: i64, unread: UnreadBody) -> Self {
-        STREAMING_BODIES.with_borrow_mut(|open| open.push((id, unread)));
+        keep_streaming_body(id, unread);
         Self(id)
     }
 
-    /// The body, unless `read_body` took it.
+    /// The body, unless it was read to its end.
     fn end(self) -> Option<UnreadBody> {
         take_streaming_body(self.0)
     }
@@ -1200,6 +1256,34 @@ fn take_streaming_body(id: i64) -> Option<UnreadBody> {
         let at = open.iter().position(|(other, _)| *other == id)?;
         Some(open.remove(at).1)
     })
+}
+
+/// Keep the unread body of the response `id` names for its block.
+fn keep_streaming_body(id: i64, unread: UnreadBody) {
+    STREAMING_BODIES.with_borrow_mut(|open| open.push((id, unread)));
+}
+
+/// Read `response`'s body with `read`, `None` once it was read. A read that
+/// fails leaves the body for the next one, as CRuby's sets `@read` only at the
+/// end; one after its request ended raises `IOError`, as CRuby's `stream_check`
+/// does.
+fn read_streaming_body<R>(
+    mrb: &Mrb,
+    response: Value,
+    read: impl FnOnce(&mut UnreadBody) -> Result<R, Error>,
+) -> Result<Option<R>, Error> {
+    if ivar_get(mrb, response, UNFINISHED)?.to_bool() {
+        return Err(errno::io_error(mrb, "attempt to read body out of block"));
+    }
+    let id = response.object_id();
+    let Some(mut unread) = take_streaming_body(id) else {
+        return Ok(None);
+    };
+    let answer = read(&mut unread);
+    if answer.is_err() {
+        keep_streaming_body(id, unread);
+    }
+    answer.map(Some)
 }
 
 fn method_of(method: &str) -> Method {
@@ -1334,6 +1418,7 @@ fn send(mrb: &Mrb, parts: &RequestParts<'_>) -> Result<Answer, Error> {
             body: Some(body),
             carried,
             sized,
+            failure: None,
         },
     })
 }
@@ -1615,20 +1700,25 @@ fn response_read_body(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, 
     }
 }
 
-/// `read_body(dest)` as a script calls it: the body appended to `dest` once,
-/// and `IOError` once it was read, as net-http's `@read` refuses a second
-/// `dest`. With no body, `dest` stays as it was and the answer is `nil`.
+/// `read_body(dest)` as a script calls it: the body appended to `dest` once, as
+/// it arrives, and `IOError` once it was read, as net-http's `@read` refuses a
+/// second `dest`. With no body, `dest` stays as it was and the answer is `nil`.
 fn read_body_once_to(mrb: &Mrb, response: Value, dest: Value) -> Result<Value, Error> {
-    let Some(mut unread) = take_streaming_body(response.object_id()) else {
+    let body = read_streaming_body(mrb, response, |unread| {
+        if !unread.carried {
+            unread.finish();
+            return Ok(qnil().as_value());
+        }
+        unread.each_chunk(mrb, |chunk| {
+            dest.funcall::<_, _, Value>(mrb, c"<<", [chunk]).map(drop)
+        })?;
+        Ok(dest)
+    })?;
+    let Some(body) = body else {
         return Err(called_twice(mrb, response)?);
     };
-    let Some(bytes) = unread.read_body(mrb)? else {
-        ivar_set(mrb, response, c"@body", qnil().as_value())?;
-        return Ok(qnil().as_value());
-    };
-    dest.funcall::<_, _, Value>(mrb, c"<<", [mrb.str_new(&bytes)?.as_value()])?;
-    ivar_set(mrb, response, c"@body", dest)?;
-    Ok(dest)
+    ivar_set(mrb, response, c"@body", body)?;
+    Ok(body)
 }
 
 /// The `IOError` net-http raises when a read of a body already read names
@@ -1662,31 +1752,21 @@ fn dest_of(
 /// The body of `response`, or each chunk of it handed to `block`. Once the
 /// body is read, a block raises `IOError`, as CRuby's second `read_body` does.
 fn read_body_into(mrb: &Mrb, response: Value, block: Option<Proc>) -> Result<Value, Error> {
-    let Some(mut unread) = take_streaming_body(response.object_id()) else {
-        if block.is_some() {
-            return Err(called_twice(mrb, response)?);
+    let body = read_streaming_body(mrb, response, |unread| {
+        let Some(block) = block.filter(|_| unread.carried) else {
+            return to_body(mrb, unread.read_body(mrb)?.as_deref());
+        };
+        unread.each_chunk(mrb, |chunk| block.call::<_, Value>(mrb, [chunk]).map(drop))?;
+        Ok(qnil().as_value())
+    })?;
+    match body {
+        Some(body) => {
+            ivar_set(mrb, response, c"@body", body)?;
+            Ok(body)
         }
-        return ivar_get(mrb, response, c"@body");
-    };
-    let Some(block) = block.filter(|_| unread.carried) else {
-        let body = to_body(mrb, unread.read_body(mrb)?.as_deref())?;
-        ivar_set(mrb, response, c"@body", body)?;
-        return Ok(body);
-    };
-    let mut since_collected = 0;
-    while let Some(chunk) = unread.read_chunk(mrb)? {
-        // Each chunk is released once the block returns, and collected as the
-        // stream goes on, since mruby counts objects rather than bytes; a body
-        // larger than the guest's memory streams through the block.
-        let _scope = mrb.arena_scope();
-        since_collected += chunk.len();
-        block.call::<_, Value>(mrb, [mrb.str_new(&chunk)?.as_value()])?;
-        if since_collected >= BYTES_PER_COLLECTION {
-            mrb.gc_start();
-            since_collected = 0;
-        }
+        None if block.is_some() => Err(called_twice(mrb, response)?),
+        None => ivar_get(mrb, response, c"@body"),
     }
-    Ok(qnil().as_value())
 }
 
 /// `value`: `nil` for a success, else the error CRuby raises for the
@@ -1745,7 +1825,8 @@ fn response_inspect(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
     let code = to_text(mrb, ivar_get(mrb, self_, c"@code")?)?;
     let message = to_text(mrb, ivar_get(mrb, self_, c"@message")?)?;
     let id = self_.object_id();
-    let read = !STREAMING_BODIES.with_borrow(|open| open.iter().any(|(other, _)| *other == id));
+    let read = !ivar_get(mrb, self_, UNFINISHED)?.to_bool()
+        && !STREAMING_BODIES.with_borrow(|open| open.iter().any(|(other, _)| *other == id));
     format!("#<{class} {code} {message} readbody={read}>").try_into_value(mrb)
 }
 
