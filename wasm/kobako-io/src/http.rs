@@ -18,7 +18,7 @@ use beni::{
 use crate::convert::{obj_as_bytes, obj_as_string};
 use crate::errno;
 use crate::errno::argument_error;
-use crate::gc::str_from_read;
+use crate::gc::{collect_descriptors, str_from_read};
 use crate::io::{current_block, split_options, time_interval_of};
 use crate::socket;
 use crate::values::{ivar_get, ivar_set};
@@ -1296,6 +1296,7 @@ fn method_of(method: &str) -> Method {
 /// header WASI refuses raises `ArgumentError`, among them one the host frames
 /// itself, such as `host` or `content-length`.
 fn send(mrb: &Mrb, parts: &RequestParts<'_>) -> Result<Answer, Error> {
+    collect_descriptors(mrb);
     let fields = Fields::new();
     for (name, value) in &parts.headers {
         fields

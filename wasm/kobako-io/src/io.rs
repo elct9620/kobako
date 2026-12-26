@@ -28,6 +28,7 @@
 //! Reading, seeking, and closing live in `crate::stream`.
 
 use std::cell::RefCell;
+use std::os::fd::AsRawFd;
 use std::time::Duration;
 
 use beni::prelude::*;
@@ -39,6 +40,7 @@ use beni::{
 };
 
 use crate::convert::{num2int, obj_as_string, to_int};
+use crate::descriptors::SharedFd;
 use crate::errno::argument_error;
 use crate::{descriptors, errno};
 
@@ -51,9 +53,7 @@ pub(crate) struct Stream(RefCell<State>);
 #[derive(Clone)]
 pub(crate) struct State {
     /// `None` once `close` released it.
-    pub fd: Option<i32>,
-    /// The opening of `fd` this stream stands for, which a copy keeps.
-    pub opening: u64,
+    pub fd: Option<SharedFd>,
     /// Where a `File` was opened, which its errors name.
     pub path: Option<String>,
     pub sync: bool,
@@ -93,11 +93,9 @@ impl Stream {
 }
 
 /// Points `self_` at `fd`, and at `path` when one is given.
-pub(crate) fn point_at(mrb: &Mrb, self_: Value, fd: i32, path: Option<String>) {
-    let opening = descriptors::opening(fd).unwrap_or_default();
+pub(crate) fn point_at(mrb: &Mrb, self_: Value, fd: SharedFd, path: Option<String>) {
     Stream::update(mrb, self_, |state| {
         state.fd = Some(fd);
-        state.opening = opening;
         if path.is_some() {
             state.path = path;
         }
@@ -110,7 +108,6 @@ pub(crate) fn point_at(mrb: &Mrb, self_: Value, fd: i32, path: Option<String>) {
 fn io_s_new(mrb: &Mrb, class: RClass, args: &[Value]) -> Result<Value, Error> {
     let stream = Stream(RefCell::new(State {
         fd: None,
-        opening: 0,
         path: None,
         sync: false,
         rbuf: Vec::new(),
@@ -242,15 +239,15 @@ fn io_initialize(mrb: &Mrb, self_: Value, _args: &[Value]) -> Result<(), Error> 
     let args = scan_args::<(i32,), (Option<Value>,), (), (), (), ()>(mrb)?;
     let (fd,) = args.required;
     let (mode,) = args.optional;
-    if descriptors::opening(fd).is_none() {
+    let Some(held) = SharedFd::of(fd) else {
         return Err(argument_error(
             mrb,
             "kobako IO only supports fd 0 (stdin), fd 1 (stdout), fd 2 (stderr), or a file this guest opened",
         ));
-    }
+    };
 
     let Some(mode) = mode.filter(|mode| !mode.is_nil()) else {
-        point_at(mrb, self_, fd, None);
+        point_at(mrb, self_, held, None);
         return Ok(());
     };
     if descriptors::is_stdout_or_stderr(fd) {
@@ -266,7 +263,7 @@ fn io_initialize(mrb: &Mrb, self_: Value, _args: &[Value]) -> Result<(), Error> 
         }
     }
 
-    point_at(mrb, self_, fd, None);
+    point_at(mrb, self_, held, None);
     Ok(())
 }
 
@@ -694,7 +691,7 @@ pub(crate) fn time_interval_of(mrb: &Mrb, sec: Value) -> Result<Option<Duration>
 fn fd_of(mrb: &Mrb, self_: Value) -> i32 {
     Stream::state(mrb, self_)
         .and_then(|state| state.fd)
-        .unwrap_or(0)
+        .map_or(0, |fd| fd.as_raw_fd())
 }
 
 /// Whether `self_` stands for no descriptor: `close` released it, or no
@@ -703,24 +700,23 @@ pub(crate) fn is_closed(mrb: &Mrb, self_: Value) -> bool {
     Stream::state(mrb, self_).is_none_or(|state| state.fd.is_none())
 }
 
-/// Releases `self_`'s descriptor from the stream, as `close` does.
-pub(crate) fn release(mrb: &Mrb, self_: Value) {
-    Stream::update(mrb, self_, |state| state.fd = None);
+/// Takes `self_`'s descriptor from the stream, as `close` does, or `None` for
+/// one that stands for none.
+pub(crate) fn release(mrb: &Mrb, self_: Value) -> Option<SharedFd> {
+    let mut released = None;
+    Stream::update(mrb, self_, |state| released = state.fd.take());
+    released
 }
 
 /// The descriptor `self_` stands for, checked again where it reaches a
 /// syscall: a closed stream is an `IOError`, and one whose descriptor this
 /// guest may no longer reach is `refusal`.
 pub(crate) fn checked_fd(mrb: &Mrb, self_: Value, refusal: &str) -> Result<i32, Error> {
-    if is_closed(mrb, self_) {
-        return Err(errno::io_error(mrb, "closed stream"));
-    }
-    let Some(state) = Stream::state(mrb, self_) else {
+    let Some(fd) = Stream::state(mrb, self_).and_then(|state| state.fd) else {
         return Err(errno::io_error(mrb, "closed stream"));
     };
-    let fd = state.fd.unwrap_or_default();
-    if !descriptors::is_reachable(fd, state.opening) {
+    if !fd.is_open() {
         return Err(argument_error(mrb, refusal));
     }
-    Ok(fd)
+    Ok(fd.as_raw_fd())
 }

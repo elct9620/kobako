@@ -529,12 +529,6 @@ fn io_advise(mrb: &Mrb, self_: Value, _args: &[Value]) -> Result<Value, Error> {
     Ok(qnil().as_value())
 }
 
-unsafe extern "C" {
-    /// wasi-libc `close(2)`: dropping a `std::fs::File` closes it but
-    /// discards the failure a Filesystem reports.
-    fn close(fd: core::ffi::c_int) -> core::ffi::c_int;
-}
-
 /// Closing a file this guest opened releases its descriptor, raising what
 /// the Filesystem reported if releasing it failed; closing one already
 /// closed, or a copy whose descriptor another closed, only marks it
@@ -542,25 +536,11 @@ unsafe extern "C" {
 /// its IO closed and keeps its descriptor, as CRuby's
 /// `fptr_finalize_flush` keeps 0 to 2, so no later file takes its number.
 fn io_close(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
-    if is_closed(mrb, self_) {
-        return Ok(qnil().as_value());
+    if let Some(fd) = release(mrb, self_) {
+        fd.close()
+            .map_err(|err| errno::from_io(mrb, &err, &label_of(mrb, self_)))?;
     }
-    let fd = match checked_fd(mrb, self_, REACH_REFUSAL) {
-        Ok(fd) if !descriptors::is_standard(fd) => fd,
-        _ => {
-            release(mrb, self_);
-            return Ok(qnil().as_value());
-        }
-    };
-    // SAFETY: this guest opened `fd` and has just stopped tracking it, so
-    // nothing else closes it.
-    let failed = descriptors::forget(fd) && unsafe { close(fd) } != 0;
-    let refusal = failed.then(io::Error::last_os_error);
-    release(mrb, self_);
-    match refusal {
-        Some(err) => Err(errno::from_io(mrb, &err, &label_of(mrb, self_))),
-        None => Ok(qnil().as_value()),
-    }
+    Ok(qnil().as_value())
 }
 
 fn io_closed_p(mrb: &Mrb, self_: Value) -> bool {

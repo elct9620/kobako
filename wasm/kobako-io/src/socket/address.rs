@@ -11,6 +11,7 @@ use super::{EAI_AGAIN, EAI_FAIL, EAI_NONAME, EAI_SERVICE, resolution_error, to_e
 use crate::convert::{cstr_bytes_of, out_of_range, string_bytes_of};
 use crate::errno;
 use crate::errno::argument_error;
+use crate::gc::retry_after_gc;
 use crate::wasi::wait_within;
 use crate::wasi::wasi::sockets::instance_network::instance_network;
 use crate::wasi::wasi::sockets::ip_name_lookup::resolve_addresses;
@@ -41,7 +42,12 @@ fn resolve(
         }
         code => to_error(mrb, code, call),
     };
-    let stream = resolve_addresses(&instance_network(), name).map_err(to_lookup_error)?;
+    let stream = retry_after_gc(
+        mrb,
+        |code| matches!(code, ErrorCode::NewSocketLimit),
+        || resolve_addresses(&instance_network(), name),
+    )
+    .map_err(to_lookup_error)?;
     let pollable = stream.subscribe();
     let mut addresses = Vec::new();
     loop {

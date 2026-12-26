@@ -55,6 +55,7 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 - `test/e2e/test_memory_budget.rb`
 - `test/e2e/test_memory_of_reads.rb`
 - `test/e2e/test_open_file_limit.rb`
+- `test/e2e/test_descriptors_let_go.rb`
 - `test/e2e/test_output_cap.rb`
 - `test/e2e/test_reference_memory.rb`
 - `test/e2e/test_lifecycle.rb`
@@ -3474,3 +3475,28 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 | Given | a file, a socket, or responses holding far more than the default memory cap |
 | When | a run reads them to the end, letting go of each read |
 | Then | its memory peak stays within that cap |
+
+## `S-340` What a script let go of unclosed takes no open file for long
+
+| Attribute | Value |
+| --- | --- |
+| refines | `S-200` |
+| relates | `NW-252` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a script that let go of more files or sockets than its caps hold, closing none |
+| When | it opens a file, lists a directory, looks a name up, connects a socket, or sends an HTTP request |
+| Then | the call lands, as CRuby collects and opens again |
+
+## `S-341` A descriptor stays open while anything stands for it
+
+| Attribute | Value |
+| --- | --- |
+| relates | `S-340` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a file or a socket, and a `dup` of it or an `IO` made from its number |
+| When | either is let go of and collected |
+| Then | the other still reads and writes |

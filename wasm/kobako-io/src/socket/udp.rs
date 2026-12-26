@@ -19,15 +19,16 @@ use super::basic::{
 };
 use super::ip::local_end_of;
 use super::{AF_INET, family_of, sys};
-use crate::descriptors::SocketFd;
+use crate::descriptors::SharedFd;
 use crate::errno;
+use crate::gc::{is_out_of_descriptors, retry_after_gc};
 use crate::io::Direction;
 
 /// A datagram received, and the end that sent it.
 type Datagram = (Vec<u8>, (Ipv4Addr, u16));
 
 struct OpenSocket {
-    fd: SocketFd,
+    fd: SharedFd,
     /// The peer the last `connect` reached, as the guest named it.
     peer: Option<(Ipv4Addr, u16)>,
     /// `shutdown` shut the sending side, so a send answers `EPIPE`. WASI 0.2
@@ -154,7 +155,10 @@ impl SocketIo for Datagrams {
     }
 
     fn close(&self) {
-        self.open.borrow_mut().take();
+        if let Some(open) = self.open.borrow_mut().take() {
+            // A socket's close reports nothing of what it left unsent.
+            let _ = open.fd.close();
+        }
     }
 
     fn is_closed(&self) -> bool {
@@ -219,8 +223,8 @@ fn udp_socket_s_new(mrb: &Mrb, class: RClass, args: &[Value]) -> Result<Value, E
             "socket(2) - udp",
         ));
     }
-    let fd = sys::open_udp()
-        .map(SocketFd::new)
+    let fd = retry_after_gc(mrb, is_out_of_descriptors, sys::open_udp)
+        .map(SharedFd::new)
         .map_err(|err| errno::from_io(mrb, &err, "socket(2) - udp"))?;
     let datagrams = Datagrams {
         open: RefCell::new(Some(OpenSocket {
@@ -263,7 +267,8 @@ fn udp_socket_connect(mrb: &Mrb, self_: Value, host: Value, port: Value) -> Resu
         open.peer = None;
         let mut last = None;
         for ip in ips {
-            match sys::connect(open.fd.as_raw_fd(), (ip, port)) {
+            let fd = open.fd.as_raw_fd();
+            match retry_after_gc(mrb, is_out_of_descriptors, || sys::connect(fd, (ip, port))) {
                 Ok(()) => {
                     open.peer = Some((ip, port));
                     return Ok(());
