@@ -171,7 +171,9 @@ impl GuestYielder {
         let YieldAnswer { reply, seq } = self
             .block_run
             .reenter(|mailboxes| {
-                crate::caller::run_on_guest_stack(mailboxes, || yielder.yield_to_block(request))
+                crate::caller::run_on_guest_stack(mailboxes, move || {
+                    yielder.yield_to_block(request)
+                })
             })
             .map_err(|t| {
                 self.block_run.take().map_or_else(

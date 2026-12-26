@@ -61,9 +61,9 @@ where
     let (guest, parker) = take_guest_thread(ruby, caller_id, waiting_runs, release)?;
     // Nothing calls Ruby from the thread's taking until `Run::new` has the run
     // in progress, or a trap handler's or a finalizer's run would miss it.
+    let scheduler_waits = release && caller_id.is_scheduled();
     let caller = ruby.obj_wrap(RunCaller {
-        run: run::Run::new(caller_id, release && caller_id.is_scheduled(), parker),
-        unstarted: Mutex::new(Some(guest)),
+        run: run::Run::new(caller_id, scheduler_waits, guest, parker),
         waiting: Mutex::new(None),
     });
     let returning = Returning(&caller);
@@ -100,6 +100,8 @@ fn run_parker(ruby: &Ruby, scheduled: bool) -> Result<Arc<RunParker>, MagnusErro
 ///
 /// What the run sleeps on comes first: Ruby may collect garbage to make it,
 /// and a run a finalizer starts then would wait for the thread this one held.
+/// A scheduler takes the wait for a fork whether the run gives the GVL up or
+/// not, so with one under way the run needs a pipe either way.
 ///
 /// Runs left on a `Thread` that ended give their threads back first, to the
 /// runs queued before this one. A suspended `Fiber` of a living `Thread` may
@@ -112,11 +114,11 @@ fn take_guest_thread(
     release: bool,
 ) -> Result<(handoff::GuestThread, Arc<RunParker>), MagnusError> {
     let scheduled = caller_id.is_scheduled();
-    let mut parker = run_parker(ruby, release && scheduled)?;
+    let mut parker = run_parker(ruby, scheduled && (release || run::is_fork_under_way()))?;
     if let Some(guest) = handoff::GuestThread::take() {
         return Ok((guest, parker));
     }
-    run::reap_runs_of_ended_threads(ruby)?;
+    run::reap_ended_threads(ruby)?;
     if run::starts_under_another(caller_id) {
         return Err(errors::trap_err(
             ruby,
@@ -134,11 +136,11 @@ fn take_guest_thread(
         Err(queued_run) => queued_run,
     };
     let waiter = ruby.obj_wrap(RunWaiter {
-        queued_run,
         guards: Mutex::new(Some((
             WaitingRunGuard::new(waiting_runs),
-            run::QueuedRunGuard::new(caller_id),
+            run::QueuedRunGuard::new(caller_id, queued_run.clone()),
         ))),
+        queued_run,
     });
     let guest = loop {
         // Ruby woke the `Thread` with no thread handed over: what it woke it
@@ -166,38 +168,22 @@ fn take_guest_thread(
 /// A run waiting for a guest thread as Ruby's collector sees it, counted
 /// among its Sandbox's runs waiting. It stands on the caller's stack while
 /// the caller waits, so the collector frees it with a `Fiber` left suspended in
-/// the wait and never resumed, and the wait ends the same way as one the
-/// caller left.
+/// the wait and never resumed, and its guards end the wait the same way as one
+/// the caller left.
 #[magnus::wrap(class = "Kobako::RunWaiter", free_immediately, size)]
 struct RunWaiter {
     queued_run: Arc<handoff::QueuedRun>,
-    /// What counts the run among its Sandbox's waiting and its `Thread` among
-    /// those with a run queued, held until the wait ends.
+    /// What counts the run among its Sandbox's waiting and keeps its place in
+    /// the queue, held until the wait ends.
     guards: Mutex<Option<(WaitingRunGuard, run::QueuedRunGuard)>>,
 }
 
 impl RunWaiter {
     /// End the wait once: the run is counted waiting no more, and its place
-    /// goes to the next one waiting. A forked child gives no place up, as the
-    /// run waited in its parent's queue, whose locks a guest's thread left
-    /// behind may hold.
+    /// goes to the next one waiting.
     fn end(&self) {
-        let guards = self
-            .guards
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .take();
-        if let Some((_waiting, mut queued_thread)) = guards
-            && queued_thread.end()
-        {
-            self.queued_run.leave();
-        }
-    }
-}
-
-impl Drop for RunWaiter {
-    fn drop(&mut self) {
-        self.end();
+        let guards = lock(&self.guards).take();
+        drop(guards);
     }
 }
 
@@ -214,13 +200,10 @@ fn serve<R: Send + 'static>(
     f: impl FnOnce() -> R + Send + 'static,
 ) -> Result<(R, Delay), MagnusError> {
     let run = &caller.run;
-    let guest = lock(&caller.unstarted)
-        .take()
-        .expect("a run starts its guest once");
     let slot = Arc::new(Mutex::new(None));
     let guest_slot = slot.clone();
     let mailboxes = handoff::start(
-        guest,
+        run.take_unstarted(),
         run.parker(),
         run.task(),
         !release,
@@ -254,8 +237,6 @@ fn serve<R: Send + 'static>(
 #[magnus(class = "Kobako::RunCaller", free_immediately, mark, size)]
 struct RunCaller {
     run: run::Run,
-    /// The guest thread the run took, until its guest starts.
-    unstarted: Mutex<Option<handoff::GuestThread>>,
     /// What counts the run among its Sandbox's waiting while it waits for a
     /// fork.
     waiting: Mutex<Option<WaitingRunGuard>>,
@@ -287,7 +268,6 @@ struct Returning<'a>(&'a RunCaller);
 impl Drop for Returning<'_> {
     fn drop(&mut self) {
         self.0.run.end();
-        lock(&self.0.unstarted).take();
     }
 }
 
@@ -489,12 +469,13 @@ mod tests {
         testing::kobako(&ruby);
         let parker = RunParker::new(&ruby, false).expect("a parker opens");
         let caller_id = run::CallerId::current(&ruby).expect("the Fiber takes a number");
+        let queued_run = handoff::QueuedRun::unserved(Arc::new(parker));
         let waiter = RunWaiter {
-            queued_run: handoff::QueuedRun::unserved(Arc::new(parker)),
             guards: Mutex::new(Some((
                 WaitingRunGuard::new(&Arc::default()),
-                run::QueuedRunGuard::new(caller_id),
+                run::QueuedRunGuard::new(caller_id, queued_run.clone()),
             ))),
+            queued_run,
         };
         let max_wait = testing::MAX_WAIT
             .as_secs()

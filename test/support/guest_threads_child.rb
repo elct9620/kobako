@@ -108,6 +108,30 @@ module GuestThreadsChild
     print [runs - answers.count(1), answers.count(:refused)].inspect
   RUBY
 
+  # A Fiber scheduler that suspends a Fiber at its first wait and never resumes
+  # it. The wait reaches it as a wait on a descriptor, or on Windows as a
+  # blocking operation it is offered.
+  NEVER_RESUMES = <<~RUBY
+    class NeverResumes
+      def fiber(&) = Fiber.new(blocking: false, &).tap(&:resume)
+      def io_wait(*) = Fiber.yield
+      def blocking_operation_wait(*) = Fiber.yield
+      def kernel_sleep(*) = Fiber.yield
+      def block(*) = Fiber.yield
+      def unblock(*) = nil
+      def fiber_interrupt(*) = nil
+      def close = nil
+    end
+
+    # Leave a run of +sandbox+ at its first wait, on a Thread that ends.
+    def leave_waiting(sandbox)
+      Thread.new do
+        Fiber.set_scheduler(NeverResumes.new)
+        Fiber.schedule { sandbox.eval("1") }
+      end.join
+    end
+  RUBY
+
   # What +script+ prints as a child of its own, after the prelude, run with
   # +args+.
   def run_guest_threads_child(script, *)

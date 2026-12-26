@@ -239,14 +239,15 @@ A run that starts under another raises where no thread is free. The outer one ke
 
 One Thread nesting one run is never refused, as two threads cover it.
 
-### Abandoned Fibers
+### Orphaned Runs
 
-A Service may suspend its run's Fiber, and nothing may resume it again. The run keeps its thread meanwhile. A run that finds no thread free ends each one it can tell is over.
+A run's Fiber may be suspended in a Service or in a wait, and nothing may resume it again. The run keeps its thread or its place meanwhile. A run that finds no thread free ends each one it can tell is over.
 
 | The suspended Fiber's Thread | Its run |
 |---|---|
-| ended | ends at once, as Ruby resumes no Fiber on another Thread |
+| ended | ends at once, queued or started, as Ruby resumes no Fiber on another Thread |
 | is living | keeps its thread, as the Fiber may go on yet |
+| is the one looking | is living, whatever Ruby lists as the process exits |
 
 Only Ruby's collector can tell a dropped Fiber of a living Thread. kobako never asks for that collection here. It would stop every Thread of the process, and a busy process would ask again for each run that waits. A run may be slow, but it never stops the others.
 
@@ -261,6 +262,7 @@ A fork never waits for an invocation. It raises while any is in progress, or whi
 | check and close | one step |
 | while closed | idle caches are let go, and no run enters |
 | open | the waiter is handed the gate in the same step |
+| forking Thread ended | the next run to wait opens it, as that fork never returns |
 
 Opening that only woke a waiter would let repeated forks keep it out for ever. Locking's `ForkGate` model proves the gate.
 
@@ -353,7 +355,7 @@ Each tier but the fork gate has one model, and the whole has two. The fork gate'
 |---|---|
 | `ResourceOrder` | every edge added to `GroupOrder` still runs downward |
 | `Assembly` | the promises alone leave nobody jammed |
-| `GuestThreads` | the fixed count, the queue, the refused nested run, and the abandoned Fiber |
+| `GuestThreads` | the fixed count, the queue, the refused nested run, and the orphaned run |
 | `SleepingLocks` | the handoff and the bounded operation |
 | `Reactor` | the bounded turn and its order |
 | `Gvl` | the yield without a guest's help |

@@ -30,7 +30,7 @@ use magnus::{Error as MagnusError, Integer, Object, RArray, Ruby, Value};
 
 use super::errors;
 use super::gvl;
-use super::handoff::{self, Mailboxes};
+use super::handoff::{self, GuestThread, Mailboxes, QueuedRun};
 use super::park::{self, RunParker};
 
 /// The runs in progress, each under the `Fiber` that started it, and the forks
@@ -44,9 +44,9 @@ struct Runs {
     /// The guests of runs whose caller was collected, in progress until each
     /// ends.
     ending_mailboxes: Vec<Arc<Mailboxes>>,
-    /// The caller of each run queued for a guest thread, or handed one and not
-    /// entered.
-    queued_callers: Vec<CallerId>,
+    /// Each run queued for a guest thread, or handed one and not entered, with
+    /// its caller.
+    queued_runs: Vec<(CallerId, Arc<QueuedRun>)>,
     /// Who makes each fork under way, which found no run in progress: none for
     /// a frozen `Thread` or `Fiber`, which starts no run either.
     forking_callers: Vec<Option<CallerId>>,
@@ -68,9 +68,9 @@ impl Runs {
     /// a fork under way. Its child would go on with that run, waiting for a
     /// thread or a fork that stayed behind.
     fn is_waiting_on(&self, thread: ThreadId) -> bool {
-        self.queued_callers
+        self.queued_runs
             .iter()
-            .any(|caller| caller.thread == thread)
+            .any(|(caller, _)| caller.thread == thread)
             || self
                 .fork_waiters
                 .values()
@@ -99,44 +99,47 @@ impl Runs {
             .values()
             .chain(self.fork_waiters.values())
             .map(|state| state.caller)
-            .chain(self.queued_callers.iter().copied())
+            .chain(self.queued_runs.iter().map(|&(caller, _)| caller))
+    }
+
+    /// Let the runs waiting for a fork in once no fork is under way, answering
+    /// them for their callers to be woken.
+    fn enter_fork_waiters(&mut self) -> Vec<Arc<RunState>> {
+        if !self.forking_callers.is_empty() {
+            return Vec::new();
+        }
+        let fork_waiters = std::mem::take(&mut self.fork_waiters);
+        let entered = fork_waiters.values().cloned().collect();
+        self.by_fiber.extend(fork_waiters);
+        entered
     }
 }
 
 /// Counts a run among those queued for a guest thread until it drops, so its
 /// `Thread` is refused a fork and a run a trap handler starts on it finds it.
-/// A run queued on another `Thread` refuses neither.
-pub(super) struct QueuedRunGuard(Loan<CallerId>);
+/// A run queued on another `Thread` refuses neither. The run gives its place
+/// in the queue up with it, or the thread handed to it.
+pub(super) struct QueuedRunGuard(Loan<Arc<QueuedRun>>);
 
 impl QueuedRunGuard {
-    /// Counts the run `caller` has queued.
-    pub(super) fn new(caller: CallerId) -> Self {
-        with_runs(|runs| runs.queued_callers.push(caller));
-        Self(Loan::new(caller))
-    }
-
-    /// End the guard, answering whether it was this process's to end. A forked
-    /// child only holds a copy of its parent's.
-    pub(super) fn end(&mut self) -> bool {
-        let Some(caller) = self.0.take_back() else {
-            return false;
-        };
-        with_runs(|runs| {
-            if let Some(at) = runs
-                .queued_callers
-                .iter()
-                .position(|&other| other == caller)
-            {
-                runs.queued_callers.swap_remove(at);
-            }
-        });
-        true
+    /// Counts `run`, which `caller` has queued.
+    pub(super) fn new(caller: CallerId, run: Arc<QueuedRun>) -> Self {
+        with_runs(|runs| runs.queued_runs.push((caller, run.clone())));
+        Self(Loan::new(run))
     }
 }
 
 impl Drop for QueuedRunGuard {
+    /// A forked child gives no place up, as the run waited in its parent's
+    /// queue, whose locks a guest's thread left behind may hold.
     fn drop(&mut self) {
-        self.end();
+        if let Some(run) = self.0.take_back() {
+            with_runs(|runs| {
+                runs.queued_runs
+                    .retain(|(_, other)| !Arc::ptr_eq(other, &run))
+            });
+            run.leave();
+        }
     }
 }
 
@@ -173,14 +176,13 @@ pub(super) fn let_runs_in(ruby: &Ruby) {
         {
             forking.swap_remove(at);
         }
-        if !forking.is_empty() {
-            return Vec::new();
-        }
-        let fork_waiters = std::mem::take(&mut runs.fork_waiters);
-        let entered = fork_waiters.values().cloned().collect();
-        runs.by_fiber.extend(fork_waiters);
-        entered
+        runs.enter_fork_waiters()
     });
+    wake(entered);
+}
+
+/// Wake the callers of the runs `entered`, which waited for a fork.
+fn wake(entered: Vec<Arc<RunState>>) {
     for state in entered {
         let activations = lock(&state.activations).clone();
         for activation in activations {
@@ -217,6 +219,8 @@ struct Activation {
     pending_error: PendingErrorSlot,
     /// Whether `pending_error` holds an error, read by the guest's own thread.
     pending: Arc<AtomicBool>,
+    /// The guest thread the run took, until its guest starts.
+    unstarted: Mutex<Option<GuestThread>>,
     /// The mailboxes the run shares with its guest, once its caller serves it.
     mailboxes: OnceLock<Arc<Mailboxes>>,
     /// What the run's caller sleeps on, until the run ends.
@@ -224,9 +228,10 @@ struct Activation {
 }
 
 impl Activation {
-    fn new(task: Task, parker: Arc<RunParker>) -> Self {
+    fn new(task: Task, guest: GuestThread, parker: Arc<RunParker>) -> Self {
         Self {
             task,
+            unstarted: Mutex::new(Some(guest)),
             parker,
             pending_error: PendingErrorSlot::default(),
             pending: Arc::default(),
@@ -250,10 +255,13 @@ impl Activation {
 }
 
 impl RunState {
-    /// End the run of `activation` once, handing back what it held. Its `Fiber`
-    /// is out of a run with the last one to end there.
+    /// End the run of `activation` once, handing back what it held, and giving
+    /// a guest thread it started nothing on to the next run. Its `Fiber` is out
+    /// of a run with the last one to end there.
     fn end(self: &Arc<Self>, activation: &Arc<Activation>) -> Option<PendingError> {
         activation.parker.leave();
+        let unstarted = lock(&activation.unstarted).take();
+        drop(unstarted);
         let is_last = {
             let mut activations = lock(&self.activations);
             activations.retain(|other| !Arc::ptr_eq(other, activation));
@@ -334,8 +342,14 @@ impl Run {
     /// the scheduler.
     ///
     /// An outermost run is in progress at once, or waits while a fork is
-    /// under way, which `wait_for_forks` sees to. Its caller sleeps on `parker`.
-    pub(super) fn new(caller: CallerId, scheduler_waits: bool, parker: Arc<RunParker>) -> Self {
+    /// under way, which `wait_for_forks` sees to. Its guest starts on `guest`,
+    /// and its caller sleeps on `parker`.
+    pub(super) fn new(
+        caller: CallerId,
+        scheduler_waits: bool,
+        guest: GuestThread,
+        parker: Arc<RunParker>,
+    ) -> Self {
         let fiber = caller.fiber;
         let outer = with_runs(|runs| runs.on_fiber(fiber).cloned());
         let is_nested = outer.is_some();
@@ -345,7 +359,7 @@ impl Run {
         } else {
             state.owner.clone()
         };
-        let activation = Arc::new(Activation::new(task, parker));
+        let activation = Arc::new(Activation::new(task, guest, parker));
         lock(&state.activations).push(activation.clone());
         if !is_nested {
             with_runs(|runs| {
@@ -373,8 +387,12 @@ impl Run {
     /// interrupt ends the wait, and the run gives back its place as it ends,
     /// whether still waiting or entered as the interrupt came. A run a trap
     /// handler starts meanwhile enters with this one and ends first, so this
-    /// one is still in progress once the handler returns.
+    /// one is still in progress once the handler returns. A fork whose `Thread`
+    /// ended never returns, so it is let go first.
     pub(super) fn wait_for_forks(&self, ruby: &Ruby) -> Result<(), MagnusError> {
+        if self.waits_for_forks() {
+            reap_ended_threads(ruby)?;
+        }
         while self.waits_for_forks() {
             self.activation.parker.wait()?;
             gvl::keep_held_jump(|| ruby.thread_check_ints())?;
@@ -385,6 +403,13 @@ impl Run {
     /// What the run's caller sleeps on.
     pub(super) fn parker(&self) -> Arc<RunParker> {
         self.activation.parker.clone()
+    }
+
+    /// The guest thread the run took, for its caller to start its guest on.
+    pub(super) fn take_unstarted(&self) -> GuestThread {
+        lock(&self.activation.unstarted)
+            .take()
+            .expect("a run starts its guest once")
     }
 
     pub(super) fn state(&self) -> &RunState {
@@ -421,21 +446,42 @@ impl Drop for Run {
     }
 }
 
-/// End each run whose `Thread` ended with the run's `Fiber` suspended in it.
+/// Whether a fork is under way, which a run that starts now waits for.
+pub(super) fn is_fork_under_way() -> bool {
+    with_runs(|runs| !runs.forking_callers.is_empty())
+}
+
+/// End each run and fork whose `Thread` ended with its `Fiber` suspended in
+/// it, a run still queued for a guest thread or waiting for a fork included.
 /// Ruby resumes no `Fiber` on another `Thread`, so its caller never comes
-/// back, and its guest thread need not wait for the collector.
-pub(super) fn reap_runs_of_ended_threads(ruby: &Ruby) -> Result<(), MagnusError> {
+/// back, and what it holds need not wait for the collector.
+///
+/// The calling `Thread` is living whatever Ruby lists: as a process exits,
+/// Ruby runs the finalizers left on its main `Thread` once it counts that one
+/// ended.
+pub(super) fn reap_ended_threads(ruby: &Ruby) -> Result<(), MagnusError> {
     let threads: RArray = ruby.class_thread().funcall("list", ())?;
     let living: HashSet<u64> = threads
         .into_iter()
+        .chain([ruby.thread_current().as_value()])
         .filter_map(|thread| number_of(thread.as_raw()))
         .collect();
-    let left: Vec<_> = with_runs(|runs| {
-        runs.by_fiber
+    let has_ended = |caller: CallerId| !living.contains(&caller.thread.0);
+    let (left, queued, entered) = with_runs(|runs| {
+        let left: Vec<_> = runs
+            .by_fiber
             .values()
-            .filter(|state| !living.contains(&state.caller.thread.0))
+            .chain(runs.fork_waiters.values())
+            .filter(|state| has_ended(state.caller))
             .cloned()
-            .collect()
+            .collect();
+        let queued: Vec<_> = runs
+            .queued_runs
+            .extract_if(.., |(caller, _)| has_ended(*caller))
+            .collect();
+        runs.forking_callers
+            .retain(|caller| !caller.is_some_and(has_ended));
+        (left, queued, runs.enter_fork_waiters())
     });
     for state in left {
         let activations = lock(&state.activations).clone();
@@ -443,6 +489,10 @@ pub(super) fn reap_runs_of_ended_threads(ruby: &Ruby) -> Result<(), MagnusError>
             state.reap(&activation);
         }
     }
+    for (_, run) in queued {
+        run.leave();
+    }
+    wake(entered);
     Ok(())
 }
 

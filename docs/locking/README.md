@@ -417,7 +417,7 @@ A run's caller never returns when its Fiber is left suspended in a callback or i
 | nothing reaches the caller any more | the object it kept on its stack, `RunCaller`, goes too |
 | the collector frees `RunCaller` | the pipe its caller slept on closes |
 | it frees one before the guest started | its place at the gate, its count, and its guest thread are given back |
-| it frees one whose guest runs | the guest is interrupted, and its calls into Ruby answer nothing |
+| it frees one whose guest runs | the guest is interrupted, and its calls into Ruby answer nothing, those standing included |
 | the guest ends | its locks go, and the run is no longer in progress |
 
 `RunCaller` marks the Ruby objects the run pinned rather than rooting them, so none of them keeps the Fiber alive.
@@ -442,6 +442,8 @@ The models check the group order and each edge's rule with TLC. A model of a bro
 | `HandoffResumedScheduled` | a resumed nested run whose waits a scheduler takes | deadlock |
 | `HandoffIdle` | an idle thread ending beside a run taking it | ok |
 | `HandoffIdleUnlocked` | the same with the thread deciding apart from leaving the list | deadlock |
+| `HandoffOrphaned` | a guest's calls standing one in another as its caller goes for good | ok |
+| `HandoffOrphanedOneAnswer` | the same with only the innermost call ending | deadlock |
 | `ForkGate` | a fork beside runs that wait, nest, join it, or are collected | ok |
 | `ForkGateWaits` | the same with the fork waiting for the runs | deadlock |
 | `ForkGateCheckApart` | the same with the check and the close apart | deadlock |
@@ -467,7 +469,7 @@ The models check the group order and each edge's rule with TLC. A model of a bro
 | `FiberWaitKeepsThread` | the same with that caller sleeping the whole Thread | deadlock |
 | `FiberWaitOneWorker` | the same with both sleeping on a scheduler's one worker | deadlock |
 
-`Locks.tla` is the thread model each edge's model builds on; `Handoff.tla` stands apart, as it models one run's two threads. `ForkGate.tla`, `ForkGateHandler.tla`, and `ForkInherit.tla` stand apart too, as they model runs rather than locks, `WaitSignal.tla` as it models one Thread's calls, `Park.tla` as it models one wait, and `FiberWait.tla` as it models one Thread's Fibers.
+`Locks.tla` is the thread model each edge's model builds on; `Handoff.tla` and `HandoffOrphaned.tla` stand apart, as they model one run's two threads. `ForkGate.tla`, `ForkGateHandler.tla`, and `ForkInherit.tla` stand apart too, as they model runs rather than locks, `WaitSignal.tla` as it models one Thread's calls, `Park.tla` as it models one wait, and `FiberWait.tla` as it models one Thread's Fibers.
 
 ### Model Checks
 

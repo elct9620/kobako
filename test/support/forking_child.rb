@@ -77,8 +77,8 @@ module ForkingChild
     require_fork
   end
 
-  # What +script+ prints, run after the prelude in a child.
-  def run_forking_child(script)
-    run_ruby(PRELUDE + script)
+  # What +script+ prints, run with +args+ after the prelude in a child.
+  def run_forking_child(script, *)
+    run_ruby(PRELUDE + script, *)
   end
 end

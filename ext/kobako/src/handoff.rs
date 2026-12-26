@@ -275,8 +275,8 @@ impl Mailboxes {
         delay
     }
 
-    /// Have the guest go on without its caller: what it waits on is answered
-    /// with nothing, and nothing more is handed over.
+    /// Have the guest go on without its caller: everything it waits on is
+    /// answered with nothing, and nothing more is handed over.
     pub(crate) fn orphan(&self) {
         self.orphaned.store(true, Ordering::SeqCst);
         self.interrupt.interrupt();
@@ -358,17 +358,28 @@ impl Mailboxes {
     /// Hand `f` to the guest's thread, which waits for an answer of its own,
     /// to run on the guest's stack, while `serve` serves the mailboxes until
     /// `Message::Answer` and hands back the panic it carried.
+    ///
+    /// A caller whose Fiber is collected in `serve` never returns, and its
+    /// stack goes while the guest still runs `f`. So what `f` answers is kept
+    /// apart from that stack, and `f` borrows nothing that stands on it.
     pub(crate) fn hand_guest<R>(
         &self,
         f: impl FnOnce() -> R,
         serve: impl FnOnce() -> Option<Panic>,
     ) -> R {
-        let mut result = None;
-        let job: Box<dyn FnOnce() + Send + '_> =
-            Box::new(AssertSend(|| result = Some(f())).into_fn());
+        let result = Arc::new(Mutex::new(None));
+        let guest_result = result.clone();
+        let job: Box<dyn FnOnce() + Send + '_> = Box::new(
+            AssertSend(move || {
+                let answer = f();
+                *guest_result.lock().unwrap_or_else(PoisonError::into_inner) = Some(answer);
+            })
+            .into_fn(),
+        );
         // SAFETY: only the lifetime is erased; `serve` returns only once the
-        // guest ran the job or caught its panic, so nothing it borrows is gone
-        // first.
+        // guest ran the job or caught its panic, and a caller that never
+        // returns lent `f` nothing of its own stack, so nothing the job
+        // borrows is gone first.
         let job: Job = unsafe { std::mem::transmute(job) };
         // The guest runs again until it answers, then waits as before.
         let answering = self.answering.swap(false, Ordering::SeqCst);
@@ -378,15 +389,19 @@ impl Mailboxes {
         if let Some(panic) = panic {
             resume_unwind(panic);
         }
-        result.expect("an answered job ran")
+        let answer = result.lock().unwrap_or_else(PoisonError::into_inner).take();
+        answer.expect("an answered job ran")
     }
 
     /// Hand `message` to the caller and wait for its answer, running on this
-    /// stack what the caller hands over meanwhile.
+    /// stack what the caller hands over meanwhile. Asks stand one inside
+    /// another where a guest block asks in its turn, and one answer wakes the
+    /// innermost alone, so each looks for its caller being gone before it
+    /// waits.
     fn ask(&self, message: Message) {
         *self.asked_at.lock().unwrap_or_else(PoisonError::into_inner) = Some(Instant::now());
         self.tell_caller(message);
-        loop {
+        while !self.is_orphaned() {
             match self.to_guest.take() {
                 Reply::Answer(panic) => {
                     if let Some(panic) = panic {
