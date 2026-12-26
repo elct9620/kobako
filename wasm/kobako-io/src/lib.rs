@@ -22,6 +22,7 @@ mod dir;
 mod errno;
 mod exit;
 mod file;
+mod gc;
 mod http;
 mod io;
 mod kernel_ext;

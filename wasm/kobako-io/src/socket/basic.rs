@@ -20,6 +20,7 @@ use crate::convert::to_int;
 use crate::convert::{string_bytes_of, string_value_of};
 use crate::errno::argument_error;
 use crate::errno::{self, eof_error};
+use crate::gc::str_from_read;
 use crate::io::{Direction, split_options, strbuf_length_of, would_wait};
 
 /// Whether one call waits for the socket, as Linux's `MSG_DONTWAIT` chooses
@@ -626,7 +627,7 @@ pub(super) fn receive_past_buffer(
     let Some((bytes, sender)) = received_bytes else {
         return Ok(qnil().as_value());
     };
-    let mesg = fill(mrb, outbuf, mrb.str_new(&bytes)?.as_value())?;
+    let mesg = fill(mrb, outbuf, str_from_read(mrb, &bytes)?.as_value())?;
     if !recv_type.with_sender {
         return Ok(mesg);
     }
@@ -652,7 +653,7 @@ fn socket_sysread(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Erro
     let source = reader_of(mrb, self_)?;
     recv_args.ensure_takes(mrb, source, "sysread for buffered IO")?;
     match ready_of(source.receive(mrb, maxlen, Wait::Blocking)?) {
-        Some(bytes) => fill(mrb, outbuf, mrb.str_new(&bytes)?.as_value()),
+        Some(bytes) => fill(mrb, outbuf, str_from_read(mrb, &bytes)?.as_value()),
         None => Err(eof_error(mrb)),
     }
 }

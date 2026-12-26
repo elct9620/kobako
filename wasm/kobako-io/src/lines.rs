@@ -10,6 +10,7 @@ use beni::{Error, Mrb, RHash, RString, Symbol, TryConvert, Value};
 use crate::convert::to_int;
 use crate::convert::{responds_to, string_bytes_of};
 use crate::errno::argument_error;
+use crate::gc::str_from_read;
 use crate::io::required_block;
 
 /// What a stream reads lines from: the next bytes it has, `None` at the end,
@@ -94,7 +95,7 @@ pub(crate) fn gets<S: LineSource>(
     let line_args = line_args_of(mrb, args)?;
     let line = take_line(mrb, &mut source()?, &line_args)?;
     Ok(match line {
-        Some(line) => mrb.str_new(&line)?.as_value(),
+        Some(line) => str_from_read(mrb, &line)?.as_value(),
         None => qnil().as_value(),
     })
 }
@@ -113,7 +114,7 @@ pub(crate) fn each_line<S: LineSource>(
     let mut source = source()?;
     while let Some(line) = take_line(mrb, &mut source, &line_args)? {
         let _scope = mrb.arena_scope();
-        block.call::<_, Value>(mrb, [mrb.str_new(&line)?.as_value()])?;
+        block.call::<_, Value>(mrb, [str_from_read(mrb, &line)?.as_value()])?;
     }
     Ok(self_)
 }
@@ -130,7 +131,7 @@ pub(crate) fn readlines<S: LineSource>(
     let mut source = source()?;
     let lines = mrb.ary_new();
     while let Some(line) = take_line(mrb, &mut source, &line_args)? {
-        lines.push(mrb, mrb.str_new(&line)?.as_value())?;
+        lines.push(mrb, str_from_read(mrb, &line)?.as_value())?;
     }
     Ok(lines.as_value())
 }

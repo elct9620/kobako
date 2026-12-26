@@ -53,6 +53,7 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 - `test/e2e/sandbox/test_stat.rb`
 - `test/e2e/test_caps.rb`
 - `test/e2e/test_memory_budget.rb`
+- `test/e2e/test_memory_of_reads.rb`
 - `test/e2e/test_open_file_limit.rb`
 - `test/e2e/test_output_cap.rb`
 - `test/e2e/test_reference_memory.rb`
@@ -3461,3 +3462,15 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 | Given | an exiting process, a guest thread kept by a run going on, or by a Fiber whose Thread then ends |
 | When | another Thread's `ensure` starts a run that waits for it |
 | Then | the run answers, and the process exits |
+
+## `S-339` A run reads more than its memory holds
+
+| Attribute | Value |
+| --- | --- |
+| refines | `S-263` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a file, a socket, or responses holding far more than the default memory cap |
+| When | a run reads them to the end, letting go of each read |
+| Then | its memory peak stays within that cap |
