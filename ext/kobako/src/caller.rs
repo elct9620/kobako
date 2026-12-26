@@ -101,10 +101,10 @@ fn run_parker(ruby: &Ruby, scheduled: bool) -> Result<Arc<RunParker>, MagnusErro
 /// What the run sleeps on comes first: Ruby may collect garbage to make it,
 /// and a run a finalizer starts then would wait for the thread this one held.
 ///
-/// A `Fiber` nothing refers to keeps its run's thread until the collector
-/// comes to it, which nothing hurries while every `Thread` waits. So Ruby
-/// collects once first where a suspended `Fiber` has a run, as `rb_gc_for_fd`
-/// has `IO.pipe` do.
+/// Runs left on a `Thread` that ended give their threads back first, to the
+/// runs queued before this one. A suspended `Fiber` of a living `Thread` may
+/// go on yet, so its run keeps its thread, and nothing here has Ruby collect
+/// to find out: a collection stops every `Thread` of the process.
 fn take_guest_thread(
     ruby: &Ruby,
     caller_id: run::CallerId,
@@ -116,12 +116,7 @@ fn take_guest_thread(
     if let Some(guest) = handoff::GuestThread::take() {
         return Ok((guest, parker));
     }
-    if run::has_suspended_caller(ruby)? {
-        ruby.gc_start();
-        if let Some(guest) = handoff::GuestThread::take() {
-            return Ok((guest, parker));
-        }
-    }
+    run::abandon_runs_of_ended_threads(ruby)?;
     if run::starts_under_another(caller_id) {
         return Err(errors::trap_err(
             ruby,

@@ -84,7 +84,12 @@ A run keeps its guest thread until it ends, whatever it waits on meanwhile.
 | waits in a service, as on a remote API | for as long as the service takes |
 | never ends, with `timeout: nil` | for good, once as many as the guest threads |
 | starts another run in a callback | while that run is refused or runs |
-| is on a suspended `Fiber` you dropped | until Ruby collects it, which the next run left without a thread asks for |
+| is on a suspended `Fiber` whose `Thread` ended | until another run finds no thread free |
+| is on a suspended `Fiber` you dropped, its `Thread` living | until Ruby collects it, which may be never in an idle process |
+
+kobako never has Ruby collect garbage to free a thread, as that stops every
+`Thread` of the process. So finish a `Fiber` you suspend in a run rather than
+drop it.
 
 The run a callback starts under keeps its thread until the callback returns.
 So waiting there would never end, and the nested run raises instead. Set the

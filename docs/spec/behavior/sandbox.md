@@ -3343,7 +3343,7 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 | When | a trap handler, a finalizer, or the hook itself starts a run on that Thread |
 | Then | it raises `Kobako::TrapError`, as the fork goes on only once that run returns. The fork goes on, and a later run answers. A run on another Fiber a scheduler runs waits for the fork instead |
 
-## `S-330` A run takes the guest thread a Fiber nothing refers to keeps
+## `S-330` A run takes the guest thread a Fiber of an ended Thread keeps
 
 | Attribute | Value |
 | --- | --- |
@@ -3352,6 +3352,6 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 
 | Step | Statement |
 | --- | --- |
-| Given | runs that hold every guest thread, each on a Fiber a Service suspended and nothing refers to |
-| When | a run starts, on another Thread or on the Thread of those Fibers |
-| Then | it answers, as Ruby collects those Fibers first. A run that waits behind runs still going on has Ruby collect nothing |
+| Given | runs that hold every guest thread, each on a Fiber a Service suspended, whose Thread then ended |
+| When | a run starts on another Thread |
+| Then | it answers, as those Fibers never go on. Where their Threads are living, it waits for them and has Ruby collect nothing |

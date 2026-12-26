@@ -241,15 +241,16 @@ One Thread nesting one run is never refused, as two threads cover it.
 
 ### Abandoned Fibers
 
-A Service may suspend its run's Fiber, and the host app may then drop it. The run keeps its thread until Ruby collects the Fiber, which nothing hurries while every Thread waits. So a run that finds no thread free has Ruby collect once, before it is queued or refused.
+A Service may suspend its run's Fiber, and nothing may resume it again. The run keeps its thread meanwhile. A run that finds no thread free ends each one it can tell is over.
 
-| Where every thread carries a run | Ruby collects |
+| The suspended Fiber's Thread | Its run |
 |---|---|
-| one run's Fiber is suspended, with no Fiber scheduler | once |
-| each run's Fiber is its Thread's current one | no |
-| a Fiber scheduler has the suspended ones to resume | no |
+| ended | ends at once, as Ruby resumes no Fiber on another Thread |
+| is living | keeps its thread, as the Fiber may go on yet |
 
-A Fiber dropped after a run was queued waits for the next run or for Ruby's own collection.
+Only Ruby's collector can tell a dropped Fiber of a living Thread. kobako never asks for that collection here. It would stop every Thread of the process, and a busy process would ask again for each run that waits. A run may be slow, but it never stops the others.
+
+So a Fiber dropped on a living Thread waits for Ruby's own collection. One whose Thread ends after a run was queued waits for that, or for the next run.
 
 ## Fork Gate
 

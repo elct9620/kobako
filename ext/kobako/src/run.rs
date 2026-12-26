@@ -26,7 +26,7 @@ use kobako_runtime::fork::{Loan, ProcessLocal};
 use kobako_runtime::sched::Task;
 use magnus::rb_sys::{AsRawId, AsRawValue, FromRawValue};
 use magnus::value::{BoxValue, ReprValue};
-use magnus::{Error as MagnusError, Integer, Object, RArray, Ruby, Thread, Value};
+use magnus::{Error as MagnusError, Integer, Object, RArray, Ruby, Value};
 
 use super::errors;
 use super::gvl;
@@ -250,6 +250,42 @@ impl Activation {
 }
 
 impl RunState {
+    /// End the run of `activation` once, handing back what it held. Its `Fiber`
+    /// is out of a run with the last one to end there.
+    fn end(self: &Arc<Self>, activation: &Arc<Activation>) -> Option<PendingError> {
+        activation.parker.leave();
+        let is_last = {
+            let mut activations = lock(&self.activations);
+            activations.retain(|other| !Arc::ptr_eq(other, activation));
+            activations.is_empty()
+        };
+        if is_last {
+            let fiber = self.caller.fiber;
+            with_runs(|runs| {
+                for registry in [&mut runs.by_fiber, &mut runs.fork_waiters] {
+                    if registry
+                        .get(&fiber)
+                        .is_some_and(|state| Arc::ptr_eq(state, self))
+                    {
+                        registry.remove(&fiber);
+                    }
+                }
+            });
+        }
+        activation.take()
+    }
+
+    /// End the run of `activation` as its caller never comes back: a guest
+    /// that started goes on without its caller, every wait of it interrupted,
+    /// and is in progress until it ends.
+    fn abandon(self: &Arc<Self>, activation: &Arc<Activation>) {
+        if let Some(mailboxes) = activation.guest_mailboxes() {
+            mailboxes.abandon();
+            with_runs(|runs| runs.ending_mailboxes.push(mailboxes.clone()));
+        }
+        self.end(activation);
+    }
+
     /// The innermost run in progress.
     fn innermost_activation(&self) -> Option<Arc<Activation>> {
         lock(&self.activations).last().cloned()
@@ -373,45 +409,41 @@ impl Run {
     }
 
     /// End this run once, handing back what it held for its caller to raise.
-    /// Its `Fiber` is out of a run with the last one to end there.
     pub(super) fn end(&self) -> Option<PendingError> {
-        self.activation.parker.leave();
-        let is_last = {
-            let mut activations = lock(&self.state.activations);
-            activations.retain(|activation| !Arc::ptr_eq(activation, &self.activation));
-            activations.is_empty()
-        };
-        if is_last {
-            with_runs(|runs| {
-                for registry in [&mut runs.by_fiber, &mut runs.fork_waiters] {
-                    if registry
-                        .get(&self.fiber)
-                        .is_some_and(|state| Arc::ptr_eq(state, &self.state))
-                    {
-                        registry.remove(&self.fiber);
-                    }
-                }
-            });
-        }
-        self.activation.take()
-    }
-
-    /// End this run as the collector freed its caller, its `Fiber` suspended
-    /// in it: a guest that started goes on without its caller, every wait of
-    /// it interrupted, and is in progress until it ends.
-    fn abandon(&self) {
-        if let Some(mailboxes) = self.activation.guest_mailboxes() {
-            mailboxes.abandon();
-            with_runs(|runs| runs.ending_mailboxes.push(mailboxes.clone()));
-        }
-        self.end();
+        self.state.end(&self.activation)
     }
 }
 
 impl Drop for Run {
+    /// The collector freed the run's caller, its `Fiber` suspended in it.
     fn drop(&mut self) {
-        self.abandon();
+        self.state.abandon(&self.activation);
     }
+}
+
+/// End each run whose `Thread` ended with the run's `Fiber` suspended in it.
+/// Ruby resumes no `Fiber` on another `Thread`, so its caller never comes
+/// back, and its guest thread need not wait for the collector.
+pub(super) fn abandon_runs_of_ended_threads(ruby: &Ruby) -> Result<(), MagnusError> {
+    let threads: RArray = ruby.class_thread().funcall("list", ())?;
+    let living: HashSet<u64> = threads
+        .into_iter()
+        .filter_map(|thread| number_of(thread.as_raw()))
+        .collect();
+    let left: Vec<_> = with_runs(|runs| {
+        runs.by_fiber
+            .values()
+            .filter(|state| !living.contains(&state.caller.thread.0))
+            .cloned()
+            .collect()
+    });
+    for state in left {
+        let activations = lock(&state.activations).clone();
+        for activation in activations {
+            state.abandon(&activation);
+        }
+    }
+    Ok(())
 }
 
 /// Start an outermost run of `caller`'s. Unless a `Fiber` scheduler takes its
@@ -464,16 +496,9 @@ impl CallerId {
     /// The calling `Fiber` and its `Thread`, each numbered by its first run. A
     /// frozen one takes no number, and raises `FrozenError`.
     pub(super) fn current(ruby: &Ruby) -> Result<Self, MagnusError> {
-        let (fiber, thread) = (ruby.fiber_current(), ruby.thread_current());
-        let thread_number = assign_number(thread)?;
-        let is_numbered = number_of(fiber.as_raw()).is_some();
-        let fiber_number = assign_number(fiber)?;
-        if !is_numbered {
-            thread.local_aset(NUMBER_LOCAL, fiber_number)?;
-        }
         Ok(Self {
-            fiber: FiberId(fiber_number),
-            thread: ThreadId(thread_number),
+            fiber: FiberId(assign_number(ruby.fiber_current())?),
+            thread: ThreadId(assign_number(ruby.thread_current())?),
             scheduled: park::scheduler_takes_waits(),
         })
     }
@@ -490,22 +515,6 @@ impl CallerId {
     fn keeps_waiting(self, other: Self) -> bool {
         self.fiber == other.fiber || (!self.scheduled && self.thread == other.thread)
     }
-}
-
-/// Whether a run's caller is a `Fiber` its `Thread` left suspended, and no
-/// `Fiber` scheduler has it to resume. Such a `Fiber` may be garbage, its run
-/// keeping a guest thread until the collector comes to it.
-pub(super) fn has_suspended_caller(ruby: &Ruby) -> Result<bool, MagnusError> {
-    let threads: RArray = ruby.class_thread().funcall("list", ())?;
-    let mut current = HashSet::new();
-    for thread in threads.into_iter().filter_map(Thread::from_value) {
-        // `Thread#[]` reads what the `Fiber` the `Thread` runs now keeps.
-        current.extend(thread.local_aref::<_, Option<u64>>(NUMBER_LOCAL)?);
-    }
-    Ok(with_runs(|runs| {
-        runs.callers()
-            .any(|caller| !caller.scheduled && !current.contains(&caller.fiber.0))
-    }))
 }
 
 /// The calling `Fiber`, asked while holding the GVL, or `None` for one that
@@ -550,10 +559,6 @@ fn number_of(object: rb_sys::VALUE) -> Option<u64> {
 /// The name a `Fiber` and a `Thread` keep their number under, hidden from Ruby
 /// as it is no instance variable's name.
 const NUMBER_IVAR: &str = "kobako_number";
-
-/// The fiber-local a `Fiber` keeps its number under too, which another `Thread`
-/// may read. Host code may copy it to another `Fiber`, so it identifies none.
-const NUMBER_LOCAL: &str = "kobako_fiber_number";
 
 /// Refuse a run the calling `Fiber` starts while its own run's guest runs, as
 /// what Ruby runs between two callbacks starts one: a trap handler or a
