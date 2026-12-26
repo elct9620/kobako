@@ -148,9 +148,10 @@ nothing.
 | a socket to a name already looked up | 1 | 49 sockets after the first |
 
 What every sandbox holds together is the host app's to size, through how many
-runs it lets in at once times `open_connection_limit`. Only a Rust host app sets
-the process's limit. Lowering it closes nothing already open, and the next
-connection is refused.
+runs it lets in at once times `open_connection_limit`. Up to 64 more may still
+be [sending past their runs](#unsent-bytes). Only a Rust host app sets the
+process's limit, which counts those too. Lowering it closes nothing already
+open, and the next connection is refused.
 
 ```rust
 kobako::net::process_connections().set_limit(Some(2048));
