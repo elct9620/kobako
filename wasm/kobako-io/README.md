@@ -35,7 +35,7 @@ lookup and HTTP through its own bindings. Any guest shell exporting
 
 ```toml
 [dependencies]
-kobako-io = "0.26.0" # x-release-please-version
+kobako-io = "0.27.0" # x-release-please-version
 ```
 
 ```rust

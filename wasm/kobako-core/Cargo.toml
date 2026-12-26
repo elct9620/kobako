@@ -13,7 +13,7 @@
 
 [package]
 name = "kobako-core"
-version = "0.26.0"
+version = "0.27.0"
 edition = "2024"
 # The toolchain this crate is built and tested on.
 rust-version = "1.100"
@@ -29,11 +29,11 @@ categories = ["wasm"]
 # needs the envelope and the ABI's values; it needs no payload codec, so
 # a guest that speaks another schema reaches MessagePack through neither
 # this crate nor its graph.
-kobako-transport = { version = "0.26.0", path = "../../crates/kobako-transport" }
+kobako-transport = { version = "0.27.0", path = "../../crates/kobako-transport" }
 
 [build-dependencies]
 # The ABI's names, which the build script spells into the WIT world.
-kobako-transport = { version = "0.26.0", path = "../../crates/kobako-transport" }
+kobako-transport = { version = "0.27.0", path = "../../crates/kobako-transport" }
 # Parse that world and encode it as the `component-type` section a WASI
 # 0.2 link reads, at the version wit-bindgen in this workspace uses.
 wit-parser = "0.264.0"
