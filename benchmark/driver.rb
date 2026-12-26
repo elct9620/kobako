@@ -8,6 +8,7 @@ require "tmpdir"
 
 require_relative "build"
 require_relative "fingerprint"
+require_relative "load"
 require_relative "registry"
 require_relative "result"
 require_relative "timing"
@@ -39,15 +40,14 @@ module Kobako
 
       # +rows+ names the rows to run by id, every registered row when +nil+;
       # an id no row has is refused before any worker starts. +pace+ may set
-      # +:stall+, the seconds a worker running rows may be quiet before it is
-      # taken as hung, +:run_duration+, the seconds a sample runs at least,
+      # +:stall+, the seconds a row may take, past its wait, before its worker
+      # is taken as hung, +:run_duration+, the seconds a sample runs at least,
       # +:wait+, the seconds a row waits at most for the load to fall, and
       # +:attempts+, how often a loaded sample is taken.
       def initialize(roots:, rows: nil, starts: STARTS, requires: [], pace: {})
         @roots = roots
         @starts = starts
-        @stall = pace.fetch(:stall, STALL)
-        @pace = { run_duration: Timing.run_duration, **pace.except(:stall) }
+        @pace = { run_duration: Timing.run_duration, wait: Load.wait, stall: STALL, **pace }
         @requires = requires.map { |file| File.expand_path(file) }
         [*Dir[ROWS], *@requires].each { |file| require file }
         @rows = rows ? rows.map { |id| Bench.fetch_row(id) } : Bench.rows
@@ -115,7 +115,7 @@ module Kobako
         env = { "BUNDLE_GEMFILE" => File.join(root, "Gemfile"), "XDG_CACHE_HOME" => cache, **pacing }.compact
         arguments = ["--root", root, "--mode", mode, "--out", out, *rows.flat_map { |id| ["--row", id] },
                      *@requires.flat_map { |file| ["--require", file] }]
-        run(env, arguments, "#{@roots.key(root)} #{mode}", mode == "prime" ? STALL : @stall)
+        run(env, arguments, "#{@roots.key(root)} #{mode}", mode == "prime" ? STALL : @pace.values_at(:stall, :wait).sum)
         JSON.parse(File.read(out))
       end
 
