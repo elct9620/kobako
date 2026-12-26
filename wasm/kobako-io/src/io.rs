@@ -84,9 +84,10 @@ impl Stream {
     }
 
     /// Holds `bytes` in front of what `value` already holds, for the next read.
-    pub(crate) fn hold(mrb: &Mrb, value: Value, bytes: Vec<u8>) {
+    pub(crate) fn hold(mrb: &Mrb, value: Value, mut bytes: Vec<u8>) {
         Self::update(mrb, value, |state| {
-            state.rbuf.splice(0..0, bytes);
+            bytes.append(&mut state.rbuf);
+            state.rbuf = bytes;
         });
     }
 }

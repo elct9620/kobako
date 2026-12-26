@@ -189,13 +189,18 @@ fn read_partial(
 struct SocketLines<'a>(&'a dyn SocketIo);
 
 impl LineSource for SocketLines<'_> {
-    fn fill(&mut self, mrb: &Mrb) -> Result<Option<Vec<u8>>, Error> {
-        Ok(ready_of(read_some(mrb, self.0, MAX_READ, Wait::Blocking)?))
-    }
-
-    fn give_back(&mut self, _mrb: &Mrb, rest: Vec<u8>) -> Result<(), Error> {
-        self.0.io().rbuf.borrow_mut().splice(0..0, rest);
-        Ok(())
+    fn read_chunk(
+        &mut self,
+        mrb: &Mrb,
+        take: &mut dyn FnMut(&[u8]) -> usize,
+    ) -> Result<bool, Error> {
+        if !ready_of(refill(mrb, self.0, Wait::Blocking)?) {
+            return Ok(false);
+        }
+        let mut held = self.0.io().rbuf.borrow_mut();
+        let taken = take(&held);
+        held.drain(..taken);
+        Ok(true)
     }
 }
 

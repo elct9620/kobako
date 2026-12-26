@@ -13,12 +13,16 @@ use crate::errno::argument_error;
 use crate::gc::str_from_read;
 use crate::io::required_block;
 
-/// What a stream reads lines from: the next bytes it has, `None` at the end,
-/// and a way to hand back bytes read past a line for the next read.
+/// What a stream reads lines from, a chunk at a time.
 pub(crate) trait LineSource {
-    fn fill(&mut self, mrb: &Mrb) -> Result<Option<Vec<u8>>, Error>;
-
-    fn give_back(&mut self, mrb: &Mrb, rest: Vec<u8>) -> Result<(), Error>;
+    /// Show `take` the next bytes the stream has, and keep for the next read
+    /// those past the count it answers. `false` at the end, where `take` sees
+    /// none.
+    fn read_chunk(
+        &mut self,
+        mrb: &Mrb,
+        take: &mut dyn FnMut(&[u8]) -> usize,
+    ) -> Result<bool, Error>;
 }
 
 /// What `gets` and its kin take: the separator, `None` to read to the end,
@@ -159,14 +163,15 @@ pub(crate) fn take_line(
     };
     let mut line = Vec::new();
     loop {
-        if let Some(end) = line_end_of(&line, separator, *limit) {
-            let rest = line.split_off(end);
-            source.give_back(mrb, rest)?;
+        let mut end = None;
+        let read = source.read_chunk(mrb, &mut |chunk| {
+            end = line_end_in(chunk, &line, separator, *limit);
+            let taken = end.unwrap_or(chunk.len());
+            line.extend_from_slice(&chunk[..taken]);
+            taken
+        })?;
+        if end.is_some() || !read {
             break;
-        }
-        match source.fill(mrb)? {
-            Some(bytes) => line.extend(bytes),
-            None => break,
         }
     }
     if line.is_empty() {
@@ -191,25 +196,38 @@ pub(crate) fn take_line(
 /// Drop the newlines that stand next, reading on until another byte or the
 /// end comes, as CRuby's `swallow` does around a paragraph.
 fn skip_newlines(mrb: &Mrb, source: &mut dyn LineSource) -> Result<(), Error> {
-    while let Some(mut bytes) = source.fill(mrb)? {
-        let newlines = bytes.iter().take_while(|byte| **byte == b'\n').count();
-        if newlines < bytes.len() {
-            source.give_back(mrb, bytes.split_off(newlines))?;
-            break;
+    loop {
+        let mut past = false;
+        let read = source.read_chunk(mrb, &mut |chunk| {
+            let newlines = chunk.iter().take_while(|byte| **byte == b'\n').count();
+            past = newlines < chunk.len();
+            newlines
+        })?;
+        if past || !read {
+            return Ok(());
         }
     }
-    Ok(())
 }
 
-/// Where the line `line` starts ends: past its separator, or at its limit,
-/// whichever comes first; `None` while neither is in it.
-fn line_end_of(line: &[u8], separator: Option<&[u8]>, limit: Option<usize>) -> Option<usize> {
+/// Where in `chunk` the line `line` began ends: past its separator, or at its
+/// limit, whichever comes first; `None` while neither is in it. `line` holds
+/// neither yet, so only `chunk` is searched, for a separator that may begin in
+/// `line`.
+fn line_end_in(
+    chunk: &[u8],
+    line: &[u8],
+    separator: Option<&[u8]>,
+    limit: Option<usize>,
+) -> Option<usize> {
     let by_separator = separator.and_then(|separator| {
-        line.windows(separator.len())
-            .position(|window| window == separator)
-            .map(|at| at + separator.len())
+        (1..=chunk.len()).find(|end| {
+            let begun = separator.len().saturating_sub(*end);
+            chunk[..*end].ends_with(&separator[begun..]) && line.ends_with(&separator[..begun])
+        })
     });
-    let by_limit = limit.filter(|limit| line.len() >= *limit);
+    let by_limit = limit
+        .map(|limit| limit - line.len())
+        .filter(|left| chunk.len() >= *left);
     match (by_separator, by_limit) {
         (Some(a), Some(b)) => Some(a.min(b)),
         (end, None) | (None, end) => end,

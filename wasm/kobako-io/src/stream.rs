@@ -206,16 +206,21 @@ pub(crate) struct FileLines {
 }
 
 impl LineSource for FileLines {
-    fn fill(&mut self, mrb: &Mrb) -> Result<Option<Vec<u8>>, Error> {
-        let held = Stream::take_held(mrb, self.stream);
-        if !held.is_empty() {
-            return Ok(Some(held));
+    fn read_chunk(
+        &mut self,
+        mrb: &Mrb,
+        take: &mut dyn FnMut(&[u8]) -> usize,
+    ) -> Result<bool, Error> {
+        let mut chunk = Stream::take_held(mrb, self.stream);
+        if chunk.is_empty() {
+            match read_chunk(self.fd).map_err(|err| read_error(mrb, self.stream, &err))? {
+                Some(bytes) => chunk = bytes,
+                None => return Ok(false),
+            }
         }
-        read_chunk(self.fd).map_err(|err| read_error(mrb, self.stream, &err))
-    }
-
-    fn give_back(&mut self, mrb: &Mrb, rest: Vec<u8>) -> Result<(), Error> {
-        give_back(mrb, self.fd, self.stream, rest)
+        let taken = take(&chunk);
+        give_back(mrb, self.fd, self.stream, chunk.split_off(taken))?;
+        Ok(true)
     }
 }
 
