@@ -73,6 +73,7 @@ The runtime and the kernel are the invocation's overhead, as a virtual machine's
 | a socket's queues | `open_connection_limit` | `sk_rcvbuf` and `sk_sndbuf` |
 | a TLS session, an exchange's buffers | `open_connection_limit` | the library's own buffers |
 | a host socket's buffers | `open_connection_limit` | the host's autotuning maximum |
+| a connection sending past its run | 64 for the process, as `tcp_max_orphans` | its send queue, and the host socket's buffers |
 | a listing, an overlay's merge | `open_file_limit` | the directory's own names |
 | a request's body, a response's head | `open_file_limit` | one socket buffer, and one head |
 | a resource that keeps no file open | wasmtime's `ResourceTable`, 1,000,000 | one table entry |
@@ -292,7 +293,9 @@ The reactor serves every invocation's sockets, and on Unix its host pipes, on on
 | starvation freedom | leftover work goes behind new events, and none is dropped |
 | forward progress | a bounded share for each socket or pipe, one waiter for each source |
 
-A closed connection returns once its peer takes it, or at the latest as its invocation ends. Until then it keeps its charge to the invocation's connections.
+A closed connection returns once its peer takes what is queued or is given up as silent. Until then it keeps its charge to the invocation's connections.
+
+One still sending as its invocation ends moves to a few places every invocation shares, each held for one fixed span. Linux instead starts an orphan's span again as its peer responds. Fairness decides here, so no peer keeps a place by taking a byte at a time.
 
 ## GVL
 

@@ -115,7 +115,8 @@ open with every connection open.
 
 Besides each run's own, the process's `Bind`s keep up to 64 host directories
 between them for walks. Those give way whenever the host runs out, and a `Bind`
-the host app let go of holds its root until Ruby collects it.
+the host app let go of holds its root until Ruby collects it. Up to 64
+connections more go on [sending past their runs](#unsent-bytes).
 
 | Choose | Because |
 |---|---|
@@ -154,6 +155,19 @@ connection is refused.
 ```rust
 kobako::net::process_connections().set_limit(Some(2048));
 ```
+
+### Unsent Bytes
+
+A run ends without waiting for a slow peer. The process sends what its
+connections still hold, so the peer reads all a script wrote.
+
+| What cuts it short | The peer reads |
+|---|---|
+| about 102 seconds pass since the run ended | a reset |
+| 64 other connections already send past their runs | a reset |
+| the host app's process exits | a plain end, with up to 64 KiB missing |
+
+A script that must know its bytes arrived reads its peer's answer before it ends.
 
 ## Usage Report
 

@@ -292,7 +292,9 @@ One reactor thread per process waits on every host socket, as a softirq fills a 
 | a guest's timeout | a clock the guest polls beside the socket |
 | an HTTP request's timeout | the exchange's next deadline, read as the wait turns |
 
-A lookup, a response, and a request body are each a file on one anonymous inode, as an eventfd is. A Wasm Driver therefore waits on files alone, and the profile decides when a clock beside them is due. The reactor's timers bound only the resolver's own retries. A wait the run's deadline ends traps the run, and the run's end aborts every socket it held.
+A lookup, a response, and a request body are each a file on one anonymous inode, as an eventfd is. A Wasm Driver therefore waits on files alone, and the profile decides when a clock beside them is due. The reactor's timers bound only the resolver's own retries and a closed socket's silent peer. A wait the run's deadline ends traps the run.
+
+A run's end closes every socket it held and waits for none. The reactor goes on sending what a socket still holds, within [bounds every invocation shares](../resources/README.md#reactor). A stream those bounds cut short ends with a reset, so its peer never takes it for whole.
 
 ### Request Timeouts
 

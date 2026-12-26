@@ -166,7 +166,7 @@ A group edge is an edge that leaves a group. Each states what the group holds as
 | request to sock | the request's `task_future` | a socket takes only leaf locks |
 | ruby to sock | the GVL, under `:hold` | a socket takes only leaf locks |
 | netg to sock | the guest's open socket | a socket takes only leaf locks |
-| sock to cache | a host pipe's buffer, as it lets its host pipe go | the descriptors a forked child closes take nothing |
+| sock to cache | a socket's state or a host pipe's buffer, as its host end comes or goes | the descriptors a forked child closes take nothing |
 | gate to ruby, runs, cache | the closed gate | the gate closes beside no run, and a waiter holds nothing |
 
 ### Release Before Wait

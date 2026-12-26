@@ -129,8 +129,11 @@ Edges ==
                          "wq_waiters", "wq_tasks", "mock_state", "ready_waker",
                          "CURRENT", "timers", "sockets", "tcp_sockets", "open_conn",
                          "query_ctx", "request_body"})
-  \* sock: a socket registering on the reactor
-  \cup E("tcp_state", {"CURRENT", "sockets", "mock_state", "bindhash", "open_conn"})
+  \* sock: a socket registering on the reactor, arming the timer that gives a
+  \* silent peer up, which asks for a turn at once on a reactor that stopped,
+  \* and marking or letting go a host socket a forked child closes
+  \cup E("tcp_state", {"CURRENT", "sockets", "timers", "repoll", "mock_state", "bindhash",
+                       "open_conn", "CLOSE_ON_FORK"})
   \cup E("udp_state", {"mock_state", "repoll", "sockets", "bindhash", "open_conn"})
   \* sock: a host pipe the guest closes leaves the reactor, and the
   \* descriptors a forked child closes, under its buffer
