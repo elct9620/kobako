@@ -16,7 +16,7 @@ class TestE2EFileStreams < Minitest::Test
   # Runs the block on each built-in Filesystem a script writes.
   def on_each_filesystem
     yield Kobako::Filesystem::Tmpfs.new
-    Dir.mktmpdir { |dir| yield Kobako::Filesystem::Bind.new(dir) }
+    TestPaths.host_directory { |dir| yield Kobako::Filesystem::Bind.new(dir) }
   end
 
   GROWS_UNDER_A_READER = <<~RUBY
