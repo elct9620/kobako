@@ -1,8 +1,6 @@
 module Kobako
   module Codec
     module Boundary
-      def self.assert_utf8: (String string, String label) -> void
-
       def self.within: [T] () { () -> T } -> T
     end
   end

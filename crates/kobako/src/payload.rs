@@ -8,7 +8,7 @@
 //!
 //! The verb takes this type rather than a codec's shape, so which schema
 //! spells a payload is a choice made here — at a constructor — instead of
-//! at the verb. `values` is the bundled codec's spelling; a host with its
+//! at the verb. `from_values` is the bundled codec's spelling; a host with its
 //! own schema builds its bytes and hands them over.
 
 use std::borrow::Cow;

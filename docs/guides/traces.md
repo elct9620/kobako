@@ -69,7 +69,8 @@ A span's prefix names who did the work.
 | `sandbox:instantiate`, `sandbox:guest` | starting the guest, then the guest running |
 | `service:call`, `service:yield` | a service answering one call, and the guest's block it yields to |
 | `net:http_request`, `net:name_lookup`, `net:connect` | the network moving bytes for the guest |
-| `filesystem:call`, `mount:policy`, `egress:policy`, `egress:credential` | a Ruby object of yours being asked |
+| `egress:policy`, `egress:headers`, `egress:credential` | an egress entry's Ruby object being asked |
+| `filesystem:call`, `mount:policy` | a mount's Ruby object being asked |
 | `guest:instrument` | a block the guest marked |
 
 ## Subscribers

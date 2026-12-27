@@ -720,8 +720,8 @@ disable_file flag -> no File constant
 | Step | Statement |
 | --- | --- |
 | Given | a script holding a file of 5 bytes open to read |
-| When | it reads 3 bytes and then 0 bytes from offset 10 with `pread` |
-| Then | the first raises `EOFError`, and the second answers an empty String |
+| When | it reads 3 bytes and then 0 bytes from offset 10 with `pread`, alone and into a String |
+| Then | the first raises `EOFError` and empties the String. The second answers an empty String, or the one given unchanged |
 
 ## `FL-066` A positioned read or write the stream cannot take raises what CRuby raises
 
@@ -901,8 +901,8 @@ disable_file flag -> no File constant
 | Step | Statement |
 | --- | --- |
 | Given | an invocation handed a Mount |
-| When | the script asks `extname` of `foo.` and `..rb`, joins `a//` with `/b` and `a` with an Array. It asks `basename` of bytes not UTF-8 |
-| Then | they answer `.`, nothing, `a/b`, the parts joined, and the bytes as they stand |
+| When | the script asks `extname` of `foo.` and `..rb`, joins `a//` with `/b` and `a` with an Array. It asks `basename` of bytes not UTF-8, and `dirname` of `//a///b` |
+| Then | they answer `.`, nothing, `a/b`, the parts joined, the bytes as they stand, and `/a` |
 
 ## `FL-084` A file reads lines as a socket does
 
@@ -1196,3 +1196,28 @@ disable_file flag -> no File constant
 | Given | an argument to `write`, `pwrite`, `read`, or `pread`, or a block to `each_line` |
 | When | converting or yielding to it closes the stream and opens another file |
 | Then | the call raises `IOError`, as CRuby's does. The file opened since is neither read nor written |
+
+## `FL-123` An append leaves the position where it landed
+
+| Attribute | Value |
+| --- | --- |
+| refines | `FL-036` |
+| relates | `FL-113` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a file opened `a+` that wrote, before another writer appended or a truncate cut the file |
+| When | the script reads on, and asks its position |
+| Then | both go on from the end of its own write, as Linux's `write` moves the position there |
+
+## `FL-124` An open takes a permission and keeps none
+
+| Attribute | Value |
+| --- | --- |
+| relates | `FL-047`, `FL-071` |
+
+| Step | Statement |
+| --- | --- |
+| Given | an invocation handed a read-write Mount |
+| When | the script creates a file with an Integer permission, one with `nil`, and one with a String |
+| Then | the first two open, with no permission to read back. The last raises `TypeError` and makes no file |

@@ -1,11 +1,11 @@
 //! The guest `MatchData` class — a CDATA carrier over an owned snapshot
 //! of one match.
 //!
-//! The snapshot keeps the subject string plus each group's byte range, so
-//! every accessor answers from owned Rust data without borrowing the
+//! The snapshot keeps each group's byte range, so no accessor borrows the
 //! engine's `Captures` (which borrows the subject). Offsets and slices are
-//! byte-based, as fancy-regex reports them. The originating
-//! `Regexp` is held as the `@regexp` ivar so the mruby GC keeps it alive.
+//! byte-based, as fancy-regex reports them. The subject and the originating
+//! `Regexp` are held as ivars so the mruby GC keeps them alive; the subject's
+//! bytes are the ones the matched String holds, not a copy.
 
 use crate::errors::{index_error, no_method_error, undefined_group_name};
 use crate::regexp;
@@ -15,15 +15,16 @@ use beni::value::qnil;
 use beni::{
     Error, Integer, IntoValue, Mrb, RArray, RHash, RString, Symbol, TryConvert, TypedData, Value,
 };
-use std::sync::Arc;
+use core::ffi::CStr;
+
+/// The String matched against. A name with no `@` is one no script reads,
+/// so none can change it under the group ranges.
+const SUBJECT: &CStr = c"__subject__";
 
 /// Owned snapshot of one successful match.
 #[derive(Clone)]
 #[beni::wrap(class = "MatchData", name = "Kobako::MatchData")]
 pub(crate) struct MatchState {
-    /// The string the pattern matched against, shared with every other match
-    /// one method found in it.
-    pub subject: Arc<String>,
     /// Byte `(start, end)` of each group; index 0 is the whole match,
     /// `None` for a group that did not participate.
     pub groups: Vec<Option<(usize, usize)>>,
@@ -39,17 +40,27 @@ impl MatchState {
     }
 }
 
-pub(crate) fn read_state(mrb: &Mrb, value: Value) -> Option<&MatchState> {
-    <&MatchState>::try_convert(value, mrb).ok()
+/// The snapshot and the subject of `value`, or `None` for one that is no
+/// `MatchData`.
+pub(crate) fn read(mrb: &Mrb, value: Value) -> Result<Option<(Obj<MatchState>, RString)>, Error> {
+    match Obj::<MatchState>::try_convert(value, mrb) {
+        Ok(md) => Ok(Some((md, subject_of(mrb, md)?))),
+        Err(_) => Ok(None),
+    }
 }
 
-/// `regexp` is kept as the `@regexp` ivar so the GC keeps the originating
-/// pattern reachable.
-pub(crate) fn build(mrb: &Mrb, regexp: Value, state: MatchState) -> Value {
+/// `subject` must be a String no script holds, so nothing changes it under
+/// the ranges in `state`.
+pub(crate) fn build(mrb: &Mrb, regexp: Value, subject: RString, state: MatchState) -> Value {
     let md = mrb.wrap(state);
-    // Fresh MatchData, never frozen — storing `@regexp` cannot raise.
+    // Fresh MatchData, never frozen — storing an ivar cannot raise.
     let _ = md.ivar_set(mrb, c"@regexp", regexp);
+    let _ = md.ivar_set(mrb, SUBJECT, subject.as_value());
     md.as_value()
+}
+
+fn subject_of(mrb: &Mrb, md: Obj<MatchState>) -> Result<RString, Error> {
+    md.ivar_get(mrb, SUBJECT)
 }
 
 pub(crate) fn init(mrb: &Mrb) -> Result<(), beni::Error> {
@@ -73,8 +84,8 @@ pub(crate) fn init(mrb: &Mrb) -> Result<(), beni::Error> {
     cls.define_method(mrb, c"to_s", beni::method!(md_to_s, 0))?;
     // A copy carries a clone of the match snapshot; a carrier's payload
     // cannot be replaced after the fact, so the copy is made where it is
-    // allocated. `dup` carries `@regexp` across itself, since a fresh
-    // carrier starts with no instance variables.
+    // allocated. `dup` carries the ivars across itself, since a fresh
+    // carrier starts with none.
     cls.define_method(mrb, c"dup", beni::method!(md_dup, 0))?;
     cls.define_method(
         mrb,
@@ -84,15 +95,14 @@ pub(crate) fn init(mrb: &Mrb) -> Result<(), beni::Error> {
     Ok(())
 }
 
-/// `@regexp` is copied so the duplicate still names its pattern. Unlike
-/// `clone` it carries no frozen state, as mruby's own `dup` does not.
+/// The ivars are copied so the duplicate still names its pattern and reads
+/// its subject. Unlike `clone` it carries no frozen state, as mruby's own
+/// `dup` does not.
 fn md_dup(mrb: &Mrb, rb_self: Obj<MatchState>) -> Result<Obj<MatchState>, Error> {
     let copy = mrb.obj_wrap((*rb_self).clone());
-    copy.ivar_set(
-        mrb,
-        c"@regexp",
-        rb_self.ivar_get::<_, Value>(mrb, c"@regexp")?,
-    )?;
+    for name in [c"@regexp", SUBJECT] {
+        copy.ivar_set(mrb, name, rb_self.ivar_get::<_, Value>(mrb, name)?)?;
+    }
     Ok(copy)
 }
 
@@ -102,13 +112,19 @@ fn md_new_forbidden(mrb: &Mrb, _self: Value, _args: &[Value]) -> Result<Value, E
     Err(no_method_error(mrb, "undefined method 'new' for MatchData"))
 }
 
-fn group_str(mrb: &Mrb, state: &MatchState, index: usize) -> Result<Value, Error> {
-    Ok(match state.groups.get(index).copied().flatten() {
-        Some((begin, end)) => mrb
-            .str_new(&state.subject.as_bytes()[begin..end])?
-            .as_value(),
-        None => qnil().as_value(),
-    })
+/// A group's text, as a String of its own, so one kept past its match does
+/// not keep the whole subject.
+fn group_str(mrb: &Mrb, md: Obj<MatchState>, index: usize) -> Result<Value, Error> {
+    let Some((begin, end)) = md.groups.get(index).copied().flatten() else {
+        return Ok(qnil().as_value());
+    };
+    let subject = subject_of(mrb, md)?;
+    // SAFETY: `md` keeps the subject alive and no script holds it, so its
+    // buffer stays put while `str_new` copies the group out.
+    let bytes = unsafe { subject.as_slice(mrb) };
+    Ok(mrb
+        .str_new(bytes.get(begin..end).unwrap_or_default())?
+        .as_value())
 }
 
 /// The Integer index `arg` names: an Integer as itself, a capture name as
@@ -137,13 +153,13 @@ fn numeric_index(mrb: &Mrb, state: &MatchState, arg: Value) -> Result<Option<Val
 /// Slicing mirrors `Array#[]` over `#to_a`, but for a lone negative index:
 /// that one counts back over the groups and never reaches the whole match, as
 /// in MRI.
-fn md_aref(mrb: &Mrb, state: &MatchState, args: &[Value]) -> Result<Value, Error> {
-    let array = to_a(mrb, state)?.as_value();
+fn md_aref(mrb: &Mrb, md: Obj<MatchState>, args: &[Value]) -> Result<Value, Error> {
+    let array = to_a(mrb, md)?.as_value();
     if let [arg] = args
-        && let Some(index) = numeric_index(mrb, state, *arg)?
+        && let Some(index) = numeric_index(mrb, &md, *arg)?
     {
         let from_end = usize::try_from(i64::try_convert(index, mrb)?.saturating_neg());
-        if from_end.is_ok_and(|back| back > 0 && back >= state.groups.len()) {
+        if from_end.is_ok_and(|back| back > 0 && back >= md.groups.len()) {
             return Ok(qnil().as_value());
         }
         return array.funcall(mrb, c"[]", [index]);
@@ -160,6 +176,28 @@ fn group_at(mrb: &Mrb, state: &MatchState, arg: Value) -> Result<Option<(usize, 
         .ok()
         .and_then(|at| state.groups.get(at).copied())
         .ok_or_else(|| index_error(mrb, &format!("index {index} out of matches")))
+}
+
+/// The byte range `str[regexp, group] = x` replaces. A negative index counts
+/// back over the groups and never reaches the whole match, as in MRI's
+/// `rb_str_subpat_set`.
+pub(crate) fn span_to_replace(
+    mrb: &Mrb,
+    state: &MatchState,
+    group: Value,
+) -> Result<(usize, usize), Error> {
+    let index = i64::try_convert(numeric_index(mrb, state, group)?.unwrap_or(group), mrb)?;
+    let count = i64::try_from(state.groups.len()).unwrap_or(i64::MAX);
+    let from_start = if index < 0 && index + count > 0 {
+        index + count
+    } else {
+        index
+    };
+    let span = usize::try_from(from_start)
+        .ok()
+        .and_then(|at| state.groups.get(at))
+        .ok_or_else(|| index_error(mrb, &format!("index {index} out of regexp")))?;
+    span.ok_or_else(|| index_error(mrb, &format!("regexp group {from_start} not matched")))
 }
 
 fn md_begin(mrb: &Mrb, state: &MatchState, arg: Value) -> Result<Value, Error> {
@@ -191,26 +229,26 @@ fn md_offset(mrb: &Mrb, state: &MatchState, arg: Value) -> Result<Value, Error> 
     Ok(pair.as_value())
 }
 
-fn md_captures(mrb: &Mrb, state: &MatchState) -> Result<Value, Error> {
+fn md_captures(mrb: &Mrb, md: Obj<MatchState>) -> Result<Value, Error> {
     let captures = mrb.ary_new();
-    for index in 1..state.groups.len() {
-        captures.push(mrb, group_str(mrb, state, index)?)?;
+    for index in 1..md.groups.len() {
+        captures.push(mrb, group_str(mrb, md, index)?)?;
     }
     Ok(captures.as_value())
 }
 
-fn md_named_captures(mrb: &Mrb, state: &MatchState, args: &[Value]) -> Result<Value, Error> {
+fn md_named_captures(mrb: &Mrb, md: Obj<MatchState>, args: &[Value]) -> Result<Value, Error> {
     let symbolize = symbolize_names_requested(mrb, args)?;
     let map = mrb.hash_new();
-    for (name, indexes) in &state.names {
+    for (name, indexes) in &md.names {
         let key = mrb.str_new(name.as_bytes())?.as_value();
         let key = if symbolize {
             key.funcall(mrb, c"to_sym", ())?
         } else {
             key
         };
-        let value = match state.group_of(indexes) {
-            Some(index) => group_str(mrb, state, index)?,
+        let value = match md.group_of(indexes) {
+            Some(index) => group_str(mrb, md, index)?,
             None => qnil().as_value(),
         };
         map.aset(mrb, key, value)?;
@@ -246,40 +284,43 @@ fn md_size(mrb: &Mrb, state: &MatchState) -> Value {
     state.groups.len().into_value(mrb)
 }
 
-fn md_pre_match(mrb: &Mrb, state: &MatchState) -> Result<Value, Error> {
-    Ok(match state.groups.first().copied().flatten() {
-        Some((begin, _)) => mrb.str_new(&state.subject.as_bytes()[..begin])?.as_value(),
-        None => mrb.str_new_static(b"").as_value(),
-    })
+fn md_pre_match(mrb: &Mrb, md: Obj<MatchState>) -> Result<Option<RString>, Error> {
+    let whole = md.groups.first().copied().flatten();
+    cut(mrb, md, 0, whole.map_or(0, |(begin, _)| begin))
 }
 
-fn md_post_match(mrb: &Mrb, state: &MatchState) -> Result<Value, Error> {
-    Ok(match state.groups.first().copied().flatten() {
-        Some((_, end)) => mrb.str_new(&state.subject.as_bytes()[end..])?.as_value(),
-        None => mrb.str_new_static(b"").as_value(),
-    })
+fn md_post_match(mrb: &Mrb, md: Obj<MatchState>) -> Result<Option<RString>, Error> {
+    let whole = md.groups.first().copied().flatten();
+    cut(mrb, md, whole.map_or(0, |(_, end)| end), usize::MAX)
 }
 
-fn md_string(mrb: &Mrb, state: &MatchState) -> Result<Value, Error> {
-    Ok(mrb.str_new(state.subject.as_bytes())?.as_value())
+fn md_string(mrb: &Mrb, md: Obj<MatchState>) -> Result<Option<RString>, Error> {
+    cut(mrb, md, 0, usize::MAX)
+}
+
+/// The subject's bytes from `start`, `len` of them or as many as there are,
+/// in a String that shares them rather than copying.
+fn cut(mrb: &Mrb, md: Obj<MatchState>, start: usize, len: usize) -> Result<Option<RString>, Error> {
+    let start = isize::try_from(start).unwrap_or(isize::MAX);
+    Ok(subject_of(mrb, md)?.substr(mrb, start, len))
 }
 
 fn md_regexp(mrb: &Mrb, rb_self: Obj<MatchState>) -> Result<Value, Error> {
     rb_self.ivar_get(mrb, c"@regexp")
 }
 
-fn md_to_a(mrb: &Mrb, state: &MatchState) -> Result<Value, Error> {
-    Ok(to_a(mrb, state)?.as_value())
+fn md_to_a(mrb: &Mrb, md: Obj<MatchState>) -> Result<Value, Error> {
+    Ok(to_a(mrb, md)?.as_value())
 }
 
-fn to_a(mrb: &Mrb, state: &MatchState) -> Result<RArray, Error> {
+fn to_a(mrb: &Mrb, md: Obj<MatchState>) -> Result<RArray, Error> {
     let all = mrb.ary_new();
-    for index in 0..state.groups.len() {
-        all.push(mrb, group_str(mrb, state, index)?)?;
+    for index in 0..md.groups.len() {
+        all.push(mrb, group_str(mrb, md, index)?)?;
     }
     Ok(all)
 }
 
-fn md_to_s(mrb: &Mrb, state: &MatchState) -> Result<Value, Error> {
-    group_str(mrb, state, 0)
+fn md_to_s(mrb: &Mrb, md: Obj<MatchState>) -> Result<Value, Error> {
+    group_str(mrb, md, 0)
 }

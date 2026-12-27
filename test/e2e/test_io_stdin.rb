@@ -66,23 +66,17 @@ class TestE2EIoStdin < Minitest::Test
                  "Sandbox#eval of $stdout.close then puts must read closed and raise IOError, as CRuby's does"
   end
 
-  # @behavior IO-069
-  def test_the_kernel_readers_reach_a_rebound_stdin
-    script = <<~RUBY
-      source = Object.new
-      def source.gets(*) = "rebound"
-      $stdin = source
-      [gets, $_]
-    RUBY
-
-    assert_equal %w[rebound rebound], @sandbox.eval(script).value,
-                 "Kernel#gets through Sandbox#eval must read the object bound to $stdin and keep its line in $_"
-  end
-
   # @behavior IO-070
   def test_gets_reads_the_next_line_and_keeps_it
     assert_equal '["a\n", "a\n"]', output_of("a\nb\n", "print [gets, $_].inspect"),
                  "Kernel#gets through Sandbox#open must answer the first line of the input and keep it in $_"
+  end
+
+  # CRuby answers nil, since the method's `$_` is its own.
+  # @behavior IO-087
+  def test_the_last_line_read_is_one_for_the_whole_script
+    assert_equal '"a\n"', output_of("a\nb\n", "def take = gets; take; print $_.inspect"),
+                 "a line a method reads through Sandbox#open must stand in its caller's $_"
   end
 
   # @behavior IO-071

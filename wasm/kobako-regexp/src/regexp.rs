@@ -18,7 +18,7 @@ mod globals;
 mod render;
 mod replace;
 
-pub(crate) use globals::{Subject, set_span_globals, settle_span_globals};
+pub(crate) use globals::{Subject, clear_globals, set_span_globals, settle_span_globals};
 pub(crate) use replace::{MatchSpan, expand_replacement, matches};
 
 use engine::Engine;
@@ -126,6 +126,8 @@ pub(crate) fn init(mrb: &Mrb) -> Result<(), beni::Error> {
     cls.define_method(mrb, c"inspect", beni::method!(rx_inspect, 0))?;
     cls.define_method(mrb, c"to_s", beni::method!(rx_to_s, 0))?;
     cls.define_method(mrb, c"==", beni::method!(rx_eq, 1))?;
+    cls.define_method(mrb, c"eql?", beni::method!(rx_eq, 1))?;
+    cls.define_method(mrb, c"hash", beni::method!(rx_hash, 0))?;
     // A copy carries a clone of the compiled pattern rather than
     // recompiling it; a carrier's payload cannot be replaced after the
     // fact, so the copy is made where it is allocated.
@@ -149,7 +151,7 @@ fn rx_compile(mrb: &Mrb, _self: Value, args: &[Value]) -> Result<Value, Error> {
     if let Some(state) = read_state(mrb, pattern) {
         return compile(mrb, state.source.clone(), state.options);
     }
-    let source = string_text(mrb, pattern)?;
+    let source = to_chars(mrb, RString::try_convert(pattern, mrb)?)?;
     let options = parse_options(mrb, options)?;
     compile(mrb, source, options)
 }
@@ -203,7 +205,7 @@ fn parse_options(mrb: &Mrb, flags: Option<Value>) -> Result<i64, Error> {
         return Ok(0);
     };
     if let Some(mask) = Integer::from_value(value) {
-        mask.to_i64(mrb)
+        Ok(mask.to_i64(mrb)? & translate::OPTION_MASK)
     } else if RString::from_value(value).is_some() {
         let flags = to_text(mrb, value)?;
         translate::parse_flag_string(&flags)
@@ -242,13 +244,15 @@ fn rx_match(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
     let block = crate::args::block(mrb)?;
     let pos = integer_arg(mrb, pos)?;
     if arg.is_nil() {
+        clear_globals(mrb);
         return Ok(qnil().as_value());
     }
-    let subject = string_or_symbol_text(mrb, arg)?;
+    let subject = Subject::new(mrb, string_or_symbol(mrb, arg)?)?;
     let Some(pos) = resolve_pos(&subject, pos) else {
+        clear_globals(mrb);
         return Ok(qnil().as_value());
     };
-    let md = do_match(mrb, self_, subject, pos)?;
+    let md = do_match(mrb, self_, &subject, pos)?;
     yield_match(mrb, md, block)
 }
 
@@ -266,7 +270,7 @@ fn rx_match_p(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<bool, Error> {
     if arg.is_nil() {
         return Ok(false);
     }
-    let subject = string_or_symbol_text(mrb, arg)?;
+    let subject = Subject::new(mrb, string_or_symbol(mrb, arg)?)?;
     let Some(pos) = resolve_pos(&subject, pos) else {
         return Ok(false);
     };
@@ -281,10 +285,11 @@ fn rx_match_p(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<bool, Error> {
 
 fn rx_eqtilde(mrb: &Mrb, self_: Value, arg: Value) -> Result<Value, Error> {
     if arg.is_nil() {
+        clear_globals(mrb);
         return Ok(qnil().as_value());
     }
-    let subject = string_or_symbol_text(mrb, arg)?;
-    let md = do_match(mrb, self_, subject, 0)?;
+    let subject = Subject::new(mrb, string_or_symbol(mrb, arg)?)?;
+    let md = do_match(mrb, self_, &subject, 0)?;
     if md.is_nil() {
         Ok(qnil().as_value())
     } else {
@@ -296,10 +301,11 @@ fn rx_eqtilde(mrb: &Mrb, self_: Value, arg: Value) -> Result<Value, Error> {
 /// while text whose bytes are not UTF-8 is refused as every match refuses it.
 fn rx_eqq(mrb: &Mrb, self_: Value, arg: Value) -> Result<bool, Error> {
     if RString::from_value(arg).is_none() && Symbol::from_value(arg).is_none() {
+        clear_globals(mrb);
         return Ok(false);
     }
-    let subject = string_or_symbol_text(mrb, arg)?;
-    Ok(!do_match(mrb, self_, subject, 0)?.is_nil())
+    let subject = Subject::new(mrb, string_or_symbol(mrb, arg)?)?;
+    Ok(!do_match(mrb, self_, &subject, 0)?.is_nil())
 }
 
 fn rx_source(mrb: &Mrb, state: &RegexpState) -> Result<Value, Error> {
@@ -409,6 +415,15 @@ fn rx_eq(mrb: &Mrb, self_: Value, arg: Value) -> bool {
     this.source == other.source && this.options == other.options
 }
 
+/// Equal for two patterns `==` calls equal, so either finds the other's entry
+/// in a Hash.
+fn rx_hash(mrb: &Mrb, state: &RegexpState) -> Result<Value, Error> {
+    let identity = mrb.ary_new();
+    identity.push(mrb, mrb.str_new(state.source.as_bytes())?.as_value())?;
+    identity.push(mrb, state.options.into_value(mrb))?;
+    identity.as_value().funcall(mrb, c"hash", ())
+}
+
 /// Read straight from `$~`: MRI keeps the two in lock-step and every match
 /// refreshes `$~`, so no separate state is needed. `last_match(group)` answers
 /// that capture, as `$~[group]` does, or `nil` with no match.
@@ -439,23 +454,20 @@ fn rx_escape(mrb: &Mrb, _self: Value, text: Value) -> Result<Value, Error> {
 pub(crate) fn do_match(
     mrb: &Mrb,
     regexp: Value,
-    subject: String,
+    subject: &Subject,
     pos: usize,
 ) -> Result<Value, Error> {
     let Some(state) = read_state(mrb, regexp) else {
         return Ok(qnil().as_value());
     };
-    match state.engine.captures(&subject, pos) {
+    match state.engine.captures(subject, pos) {
         Ok(Some(captures)) => {
             let count = state.engine.regex().captures_len();
             let groups: Vec<Option<(usize, usize)>> = (0..count)
                 .map(|i| captures.get(i).map(|m| (m.start(), m.end())))
                 .collect();
             let names = match_names(state);
-            // `captures` (and its borrow of `subject`) ends here, so the match
-            // can take ownership of `subject` instead of cloning it.
-            let subject = Subject::new(mrb, subject)?;
-            Ok(globals::finalize(mrb, regexp, &subject, groups, names))
+            Ok(globals::finalize(mrb, regexp, subject, groups, names))
         }
         Ok(None) => {
             globals::clear_globals(mrb);
@@ -467,6 +479,13 @@ pub(crate) fn do_match(
 
 pub(crate) fn is_regexp(mrb: &Mrb, value: Value) -> bool {
     read_state(mrb, value).is_some()
+}
+
+/// Whether CRuby's `literal_split_pattern` splits by `regexp` without
+/// matching it: an empty pattern splits every character, and a lone space
+/// splits as that String does.
+pub(crate) fn splits_as_literal(mrb: &Mrb, regexp: Value) -> bool {
+    read_state(mrb, regexp).is_some_and(|state| matches!(state.source.as_str(), "" | " "))
 }
 
 /// A `String` pattern compiles as its literal characters, as scanning and
@@ -513,21 +532,23 @@ fn not_a_pattern(mrb: &Mrb, arg: Value) -> Error {
     )
 }
 
-/// A String's own characters, or another value's `to_s`, as MRI renders a
-/// value it needs as text; a `to_s` that answers no String gives way to the
-/// value's default description, as `rb_obj_as_string` does.
+/// The characters of what `obj_as_string` answers.
 pub(crate) fn to_text(mrb: &Mrb, val: Value) -> Result<String, Error> {
-    let string = match RString::from_value(val) {
-        Some(string) => string,
-        None => {
-            let text = val.funcall(mrb, c"to_s", ())?;
-            match RString::from_value(text) {
-                Some(text) => text,
-                None => val.any_to_s(mrb)?,
-            }
-        }
-    };
-    to_chars(mrb, string)
+    to_chars(mrb, obj_as_string(mrb, val)?)
+}
+
+/// A String itself, or another value's `to_s`, as MRI renders a value it
+/// needs as text; a `to_s` that answers no String gives way to the value's
+/// default description, as `rb_obj_as_string` does.
+pub(crate) fn obj_as_string(mrb: &Mrb, val: Value) -> Result<RString, Error> {
+    if let Some(string) = RString::from_value(val) {
+        return Ok(string);
+    }
+    let text = val.funcall(mrb, c"to_s", ())?;
+    match RString::from_value(text) {
+        Some(text) => Ok(text),
+        None => val.any_to_s(mrb),
+    }
 }
 
 /// Everything here works over `&str`, so non-UTF-8 bytes are refused rather
@@ -541,17 +562,17 @@ fn not_text(mrb: &Mrb) -> Error {
     argument_error(mrb, "invalid byte sequence in UTF-8")
 }
 
-/// A `String`'s characters; anything else raises the `TypeError` mruby
-/// raises for a value it cannot convert to a String.
-fn string_text(mrb: &Mrb, val: Value) -> Result<String, Error> {
-    to_chars(mrb, RString::try_convert(val, mrb)?)
+/// The characters of what `string_or_symbol` answers.
+pub(crate) fn string_or_symbol_text(mrb: &Mrb, arg: Value) -> Result<String, Error> {
+    to_chars(mrb, string_or_symbol(mrb, arg)?)
 }
 
-/// A `String`'s characters or a `Symbol`'s name, as MRI reads a match
-/// subject or a text to escape; anything else raises `TypeError`.
-pub(crate) fn string_or_symbol_text(mrb: &Mrb, arg: Value) -> Result<String, Error> {
+/// A `String` itself or a `Symbol`'s name, as MRI reads a match subject or a
+/// text to escape; anything else raises the `TypeError` mruby raises for a
+/// value it cannot convert to a String.
+fn string_or_symbol(mrb: &Mrb, arg: Value) -> Result<RString, Error> {
     match Symbol::from_value(arg) {
-        Some(symbol) => to_chars(mrb, symbol.to_r_string(mrb)?),
-        None => string_text(mrb, arg),
+        Some(symbol) => symbol.to_r_string(mrb),
+        None => RString::try_convert(arg, mrb),
     }
 }

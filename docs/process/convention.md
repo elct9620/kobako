@@ -283,7 +283,7 @@ Files and tests are named for what they hold.
 
 | What | Its name | As in |
 |---|---|---|
-| A Ruby file | the constant it defines | `value_budget.rb` → `ValueBudget` |
+| A Ruby file | the constant it defines | `handle_walk.rb` → `HandleWalk` |
 | A Rust module | what it makes or does | `descriptors.rs`, `namei.rs` |
 | A fixture | a noun, its situation in a comment | `minimal_abi_ok.wat` |
 | A Rust test | the behaviour as a sentence | `the_guest_wall_clock_reads_the_unix_epoch` |

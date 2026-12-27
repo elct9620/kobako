@@ -18,7 +18,8 @@ use beni::scan_args::{get_kwargs, scan_args};
 use beni::value::qnil;
 use beni::{Error, IntoValue, Mrb, RArray, RHash, RString, Value};
 
-use crate::io::{is_closed, p_to, print_to, printf_to, puts_lines};
+use crate::convert::responds_to;
+use crate::io::{is_closed, p_to, print_to, printf_to, putc_to, puts_lines, puts_to};
 use crate::values::{ivar_get, ivar_set};
 
 /// The gem-init step named after mruby's own `mrb_init_kernel`.
@@ -36,9 +37,27 @@ pub(crate) fn init(mrb: &Mrb) -> Result<(), beni::Error> {
     Ok(())
 }
 
+/// Refuse a reader called on what `$stdin` holds: an object bound there with
+/// no `reader` of its own answers with Kernel's private one, which would ask
+/// it again. CRuby's `ARGF` calls it as a public method, which refuses.
+fn ensure_not_stdin(mrb: &Mrb, self_: Value, reader: &str) -> Result<(), Error> {
+    if !is_same_object(self_, global(mrb, c"$stdin")?) {
+        return Ok(());
+    }
+    Err(crate::errno::to_error(
+        mrb,
+        mrb.exception_no_method_error(),
+        &format!(
+            "private method '{reader}' called for {}",
+            self_.classname(mrb)
+        ),
+    ))
+}
+
 /// The next line Kernel's readers read, kept in `$_` too, as `rb_f_gets`
 /// keeps it.
-fn kernel_gets(mrb: &Mrb, _self: Value, args: &[Value]) -> Result<Value, Error> {
+fn kernel_gets(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
+    ensure_not_stdin(mrb, self_, "gets")?;
     let line = if reads_files(mrb)? {
         take_file_line(mrb, args)?
     } else {
@@ -49,7 +68,8 @@ fn kernel_gets(mrb: &Mrb, _self: Value, args: &[Value]) -> Result<Value, Error> 
 }
 
 /// As `gets`, raising `EOFError` at the end.
-fn kernel_readline(mrb: &Mrb, _self: Value, args: &[Value]) -> Result<Value, Error> {
+fn kernel_readline(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
+    ensure_not_stdin(mrb, self_, "readline")?;
     let line = if reads_files(mrb)? {
         take_file_line(mrb, args)?
     } else {
@@ -63,7 +83,8 @@ fn kernel_readline(mrb: &Mrb, _self: Value, args: &[Value]) -> Result<Value, Err
 }
 
 /// Every line left to read.
-fn kernel_readlines(mrb: &Mrb, _self: Value, args: &[Value]) -> Result<Value, Error> {
+fn kernel_readlines(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
+    ensure_not_stdin(mrb, self_, "readlines")?;
     if !reads_files(mrb)? {
         return global(mrb, c"$stdin")?.funcall(mrb, c"readlines", args);
     }
@@ -150,15 +171,46 @@ fn global(mrb: &Mrb, name: &core::ffi::CStr) -> Result<Value, Error> {
     mrb.gv_get(name)
 }
 
+/// The stream `$stdout` or `$stderr` holds, refused where it has no `write`,
+/// as CRuby's `must_respond_to` refuses the assignment. mruby assigns a
+/// global with no hook, so the first writer to use it is what refuses.
+fn writable(mrb: &Mrb, name: &core::ffi::CStr) -> Result<Value, Error> {
+    let out = global(mrb, name)?;
+    if out.respond_to(mrb, c"write") || responds_to(mrb, out, "write")? {
+        return Ok(out);
+    }
+    Err(crate::errno::to_error(
+        mrb,
+        mrb.exception_type_error(),
+        &format!(
+            "{} must have write method, {} given",
+            name.to_string_lossy(),
+            out.classname(mrb)
+        ),
+    ))
+}
+
 /// Each argument written to `$stdout` through its `write`, as `rb_f_print`.
 fn kernel_print(mrb: &Mrb, _self: Value, args: &[Value]) -> Result<Value, Error> {
-    print_to(mrb, global(mrb, c"$stdout")?, args)?;
+    print_to(mrb, writable(mrb, c"$stdout")?, args)?;
     Ok(qnil().as_value())
 }
 
 /// Handed to `$stdout.puts`, as `rb_f_puts` forwards to a rebound `$stdout`.
-fn kernel_puts(mrb: &Mrb, _self: Value, args: &[Value]) -> Result<Value, Error> {
-    global(mrb, c"$stdout")?.funcall(mrb, c"puts", args)
+/// One with no `puts` of its own answers with this very method, which then
+/// writes through its `write`.
+fn kernel_puts(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
+    let out = writable(mrb, c"$stdout")?;
+    if is_same_object(self_, out) {
+        puts_to(mrb, out, args)?;
+        return Ok(qnil().as_value());
+    }
+    out.funcall(mrb, c"puts", args)
+}
+
+/// Whether `a` and `b` are one object, whatever `==` says of them.
+fn is_same_object(a: Value, b: Value) -> bool {
+    a.object_id() == b.object_id()
 }
 
 /// Nothing for no arguments; a leading String formats to `$stdout`, and
@@ -167,7 +219,7 @@ fn kernel_printf(mrb: &Mrb, _self: Value, args: &[Value]) -> Result<Value, Error
     match args {
         [] => {}
         [format, ..] if RString::from_value(*format).is_some() => {
-            printf_to(mrb, global(mrb, c"$stdout")?, args)?;
+            printf_to(mrb, writable(mrb, c"$stdout")?, args)?;
         }
         [out, rest @ ..] => printf_to(mrb, *out, rest)?,
     }
@@ -175,12 +227,17 @@ fn kernel_printf(mrb: &Mrb, _self: Value, args: &[Value]) -> Result<Value, Error
 }
 
 fn kernel_p(mrb: &Mrb, _self: Value, args: &[Value]) -> Result<Value, Error> {
-    p_to(mrb, global(mrb, c"$stdout")?, args)
+    p_to(mrb, writable(mrb, c"$stdout")?, args)
 }
 
-/// Answers `obj`, as `Kernel#putc` answers what `IO#putc` does.
-fn kernel_putc(mrb: &Mrb, _self: Value, obj: Value) -> Result<Value, Error> {
-    global(mrb, c"$stdout")?.funcall(mrb, c"putc", [obj])
+/// Answers `obj`, as `Kernel#putc` answers what `IO#putc` does, and reaches
+/// a rebound `$stdout` as `puts` does.
+fn kernel_putc(mrb: &Mrb, self_: Value, obj: Value) -> Result<Value, Error> {
+    let out = writable(mrb, c"$stdout")?;
+    if is_same_object(self_, out) {
+        return putc_to(mrb, out, obj);
+    }
+    out.funcall(mrb, c"putc", [obj])
 }
 
 /// The messages laid out as `puts` lays them out, written to `$stderr` in one
@@ -231,6 +288,6 @@ fn write_error(mrb: &Mrb, text: &[u8]) -> Result<(), Error> {
         return Ok(());
     }
     let text = mrb.str_new(text)?.as_value();
-    out.funcall::<_, _, Value>(mrb, c"write", [text])?;
+    writable(mrb, c"$stderr")?.funcall::<_, _, Value>(mrb, c"write", [text])?;
     Ok(())
 }

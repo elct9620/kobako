@@ -24,6 +24,7 @@ endpoint "api.example.com", port: 443
 - `test/e2e/test_egress.rb`
 - `test/e2e/test_egress_builder.rb`
 - `test/e2e/test_egress_entry_text.rb`
+- `test/e2e/test_egress_wildcard.rb`
 - `test/e2e/test_network_tcp.rb`
 - `test/e2e/test_network_call_counts.rb`
 - `test/e2e/test_network_dial_counts.rb`
@@ -3973,3 +3974,66 @@ endpoint "api.example.com", port: 443
 | Given | a UDP socket holding several datagrams |
 | When | they are read as one batch, and a failure reaches the socket meanwhile |
 | Then | the batch is whole. The next read answers the failure once, as Linux's `do_recvmmsg` keeps it in `sk_err` |
+
+## `NW-315` A wildcard alone names every name and no address
+
+| Attribute | Value |
+| --- | --- |
+| refines | `NW-029` |
+| relates | `NW-013` |
+
+| Step | Statement |
+| --- | --- |
+| Given | an endpoint whose host is `*` |
+| When | the guest looks a name up and connects to it, or connects to a literal address |
+| Then | any name may be looked up, and led to a public address or a CIDR written beside it. No literal address passes, so another endpoint's literal address meets no denial of this one. No credential binds to it |
+
+## `NW-316` A wildcard no name could match is refused
+
+| Attribute | Value |
+| --- | --- |
+| refines | `NW-008` |
+| relates | `NW-313` |
+
+| Step | Statement |
+| --- | --- |
+| Given | an endpoint whose host holds a `*` other than alone or as its first label |
+| When | the invocation compiles it |
+| Then | it is refused as the Host App's argument error, since a denial matching nothing would deny nothing |
+
+## `NW-317` An endpoint written as a mapped address holds the IPv4 one
+
+| Attribute | Value |
+| --- | --- |
+| refines | `NW-013` |
+| relates | `NW-012` |
+
+| Step | Statement |
+| --- | --- |
+| Given | an endpoint whose host or `addresses` is an IPv4-mapped address or prefix |
+| When | the guest connects to the IPv4 address inside |
+| Then | the endpoint holds it, as every address is judged as the IPv4 one it carries. A host carrying one as a compatible or a NAT64 address is refused |
+
+## `NW-318` A UDP socket reaches a second peer wherever the first was
+
+| Attribute | Value |
+| --- | --- |
+| refines | `NW-088` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a UDP socket connected to a loopback peer, under a cap of one connection |
+| When | it connects to a peer the host cannot repoint that socket at, as Linux answers `EINVAL` |
+| Then | the connect succeeds from a fresh host socket and port, as WASI's `stream` disconnects first |
+
+## `NW-319` An egress name is UTF-8 text the entry keeps
+
+| Attribute | Value |
+| --- | --- |
+| relates | `NW-002`, `MT-071` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox |
+| When | an egress entry is named by a binary String whose bytes are UTF-8 |
+| Then | the entry holds that text, and the String stays the Host App's to change. Bytes that are not UTF-8 are refused |

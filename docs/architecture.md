@@ -106,7 +106,7 @@ A guest's files and sockets share wasi-libc's one descriptor table, as Linux's d
 
 - The dotted edge is optional: the Rust SDK builds without `kobako-wasmtime`.
 - `lib/` reaches the rest only through `ext/`, the Ruby gem's native half and part of its host model.
-- `kobako-codec` sits beside `kobako-transport`; the Rust SDK and `kobako-mruby` take it optionally, and the Ruby gem writes its own.
+- `kobako-codec` sits beside `kobako-transport`; the Rust SDK and `kobako-mruby` take it optionally. The Ruby gem builds values with the msgpack gem and asks `kobako-codec` which payloads it may build.
 - The Guest Binary's variants are in [`guides/variants.md`](guides/variants.md).
 
 ### Part Ownership
@@ -124,7 +124,7 @@ Each part owns one concern. Its dependencies on other kobako parts may only poin
 | `kobako-wasmtime` | one Wasm Driver, `kobako_wasmtime::Driver`, its WASI 0.2 encoding, and its preview1 adapter | runtime, transport |
 | `kobako` | the Rust SDK: `Sandbox`, `Receiver`, `Handles`, `Execution` | transport, runtime, wasmtime *(optional)*, codec *(optional)* |
 | `lib/` | the Ruby gem, its own Codec, and its OpenTelemetry subscriber | the native ext |
-| `ext/` | the magnus bridge: Ruby values to Envelopes, objects to a Filesystem or egress entry | runtime, transport, wasmtime *(to build the runtime)*, the error and `Egress` value classes `lib/` defines |
+| `ext/` | the magnus bridge: Ruby values to Envelopes, objects to a Filesystem or egress entry | runtime, transport, codec, wasmtime *(to build the runtime)*, value classes `lib/` defines |
 | `kobako-core` | the guest ABI: `Guest`, `export_guest!`, the dispatch proxy, the Sandbox's Panic | transport |
 | `kobako-mruby` | the mruby guest model: `MrbGuest` flows and the bridge gem | core, transport, codec *(optional)* |
 | `kobako-io` · `-regexp` · `-json` | capability gems: guest-local behavior, no wire | none |

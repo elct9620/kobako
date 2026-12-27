@@ -25,6 +25,10 @@ categories = ["wasm"]
 # class-definition and value-conversion seams the JSON surface uses.
 beni = "0.33.0"
 
+# The visitor traits the parsed tree is built through, already in the build
+# as serde_json's own.
+serde = { version = "1", default-features = false, features = ["std"] }
+
 # Pure-Rust JSON engine. `preserve_order` makes a parsed object an
 # insertion-ordered map (CRuby member-order parity). `arbitrary_precision`
 # keeps each number's original literal, so an integer of any length reads

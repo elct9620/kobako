@@ -11,6 +11,7 @@
 
 mod calls;
 mod classes;
+mod emptiness;
 mod fold;
 mod pieces;
 mod repeat;
@@ -19,6 +20,7 @@ mod set;
 use std::fmt::Write as _;
 use std::ops::Range;
 
+use emptiness::Emptiness;
 use pieces::{Charset, Piece, Pieces};
 use repeat::Quantity;
 use set::FoldedSet;
@@ -28,6 +30,10 @@ use set::FoldedSet;
 pub(crate) const IGNORECASE: i64 = 1;
 pub(crate) const EXTENDED: i64 = 2;
 pub(crate) const MULTILINE: i64 = 4;
+
+/// The bits MRI keeps of the options it is given: the three above, then
+/// `FIXEDENCODING` and `NOENCODING`, which change no match here.
+pub(crate) const OPTION_MASK: i64 = IGNORECASE | EXTENDED | MULTILINE | 16 | 32;
 
 /// Each option bit beside its letter, in the `m`, `i`, `x` order MRI's
 /// `Regexp#inspect` appends them.
@@ -157,12 +163,57 @@ fn collect_names(source: &str, extended: bool) -> Vec<(&str, Vec<usize>)> {
     names
 }
 
-/// An open group: where it starts, and the `)` its isolated options each owe
-/// when it closes.
+#[derive(Clone, Copy, PartialEq)]
+enum GroupKind {
+    Plain,
+    LookAround,
+    /// `(?(n)a|b)`, whose choices are at most two.
+    Condition,
+}
+
+/// An open group: where it and what it holds start, and the `)` its isolated
+/// options each owe when it closes.
 struct OpenGroup {
     start: usize,
+    body_start: usize,
     owed_closes: usize,
-    look_around: bool,
+    kind: GroupKind,
+    /// What its alternatives before the one being read may take, and what the
+    /// units of that one may.
+    earlier: Option<Emptiness>,
+    current: Emptiness,
+}
+
+impl OpenGroup {
+    fn new(start: usize, body_start: usize, kind: GroupKind) -> Self {
+        Self {
+            start,
+            body_start,
+            owed_closes: 0,
+            kind,
+            earlier: None,
+            current: Emptiness::PLAIN,
+        }
+    }
+
+    fn emptiness(&self) -> Emptiness {
+        if self.kind == GroupKind::LookAround {
+            return Emptiness::PLAIN;
+        }
+        self.earlier
+            .map_or(self.current, |earlier| earlier.or(self.current))
+    }
+
+    /// An isolated option holds every alternative after it as a group of its
+    /// own, so a condition that has one takes no more here.
+    fn begin_alternative(&mut self) -> Result<(), String> {
+        if self.kind == GroupKind::Condition && self.earlier.is_some() && self.owed_closes == 0 {
+            return Err(pieces::INVALID_CONDITION.to_string());
+        }
+        self.earlier = Some(self.emptiness());
+        self.current = Emptiness::PLAIN;
+        Ok(())
+    }
 }
 
 /// What a written piece means to the repeatable unit a later quantifier reaches
@@ -175,11 +226,9 @@ enum Role {
     /// An alternation or an isolated option leaves nothing to repeat.
     Boundary,
     Unit,
-    /// An anchor written with a look-around, repeated as one is.
+    /// An anchor the engine repeats no more than a look-around.
     LookAround,
-    Opening {
-        look_around: bool,
-    },
+    Opening(GroupKind),
     Closing,
 }
 
@@ -219,6 +268,8 @@ struct Rewriter<'n, 's> {
     groups: Vec<OpenGroup>,
     /// Where the last repeatable unit starts in `out`.
     unit_start: Option<usize>,
+    /// What that unit may take, before any quantifier on it.
+    unit_emptiness: Emptiness,
     /// The engine refuses to repeat a look-around itself.
     unit_is_look_around: bool,
     /// The look-around a skippable quantifier turned into an alternative,
@@ -236,6 +287,13 @@ struct Rewriter<'n, 's> {
     folded_class: Option<FoldedClass>,
     /// Whether the piece being written reads case-insensitively.
     folding: bool,
+}
+
+/// The one quantified unit a group holds, as it stood before the group closed.
+struct GroupedRepeat {
+    unit: String,
+    emptiness: Emptiness,
+    quantities: Vec<Quantity>,
 }
 
 /// A case-insensitive class being read.
@@ -262,12 +320,9 @@ impl<'n, 's> Rewriter<'n, 's> {
             has_calls,
             exact_line_start,
             out,
-            groups: vec![OpenGroup {
-                start: 0,
-                owed_closes: 0,
-                look_around: false,
-            }],
+            groups: vec![OpenGroup::new(0, 0, GroupKind::Plain)],
             unit_start: None,
+            unit_emptiness: Emptiness::PLAIN,
             unit_is_look_around: false,
             optional_look_around: None,
             quantified_unit: String::new(),
@@ -312,6 +367,8 @@ impl<'n, 's> Rewriter<'n, 's> {
         }
         let closes_class = matches!(piece, Piece::ClassClose);
         let writes_in_class = piece.writes_in_class();
+        let begins_alternative = matches!(piece, Piece::Text("|"));
+        let emptiness = Emptiness::of(&piece);
         let role = self.push_piece(piece)?;
         if let Some(class) = self.folded_class.as_mut().filter(|_| writes_in_class) {
             class.written.push_str(&self.out[start..]);
@@ -319,11 +376,13 @@ impl<'n, 's> Rewriter<'n, 's> {
         if closes_class {
             self.close_folded_class()?;
         }
+        let holds_one_look_around = self.holds_one_look_around();
         let grouped_repeat = match role {
             Role::Closing => self.take_grouped_repeat(),
             _ => None,
         };
         if !matches!(role, Role::Inert | Role::Repeat) {
+            self.settle_unit();
             self.repeat = Repeat::None;
             self.unit_is_look_around = false;
             self.optional_look_around = None;
@@ -331,18 +390,23 @@ impl<'n, 's> Rewriter<'n, 's> {
         }
         match role {
             Role::Inert | Role::Repeat => {}
-            Role::Boundary => self.unit_start = None,
-            Role::Unit => self.unit_start = Some(start),
+            Role::Boundary => {
+                self.unit_start = None;
+                if let Some(group) = self.groups.last_mut().filter(|_| begins_alternative) {
+                    group.begin_alternative()?;
+                }
+            }
+            Role::Unit => {
+                self.unit_start = Some(start);
+                self.unit_emptiness = emptiness;
+            }
             Role::LookAround => {
                 self.unit_start = Some(start);
                 self.unit_is_look_around = true;
             }
-            Role::Opening { look_around } => {
-                self.groups.push(OpenGroup {
-                    start,
-                    owed_closes: 0,
-                    look_around,
-                });
+            Role::Opening(kind) => {
+                self.groups
+                    .push(OpenGroup::new(start, self.out.len(), kind));
                 self.unit_start = None;
             }
             Role::Closing => {
@@ -352,12 +416,24 @@ impl<'n, 's> Rewriter<'n, 's> {
                     None
                 };
                 let owed = group.as_ref().map_or(0, |group| group.owed_closes);
+                self.unit_is_look_around = group.as_ref().is_some_and(|group| {
+                    group.kind == GroupKind::LookAround || holds_one_look_around
+                });
+                // The engine repeats a choice of nothing, but not nothing.
+                if group.as_ref().is_some_and(|group| {
+                    group.kind == GroupKind::Plain && group.body_start == self.out.len()
+                }) {
+                    self.out.push('|');
+                }
                 self.out.push_str(&")".repeat(owed + 1));
-                self.unit_is_look_around = group.as_ref().is_some_and(|group| group.look_around);
+                if let Some(group) = &group {
+                    self.unit_emptiness = group.emptiness();
+                }
                 self.unit_start = group.map(|group| group.start);
-                if let Some((unit, quantities)) = grouped_repeat {
-                    self.quantified_unit = unit;
-                    self.quantities = quantities;
+                if let Some(repeat) = grouped_repeat {
+                    self.quantified_unit = repeat.unit;
+                    self.unit_emptiness = repeat.emptiness;
+                    self.quantities = repeat.quantities;
                     self.repeat = Repeat::Settled;
                 }
             }
@@ -365,11 +441,37 @@ impl<'n, 's> Rewriter<'n, 's> {
         Ok(())
     }
 
+    /// Adds the last unit, repeated as it finally is, to the alternative it
+    /// stands in, and leaves none.
+    fn settle_unit(&mut self) {
+        let emptiness = self
+            .quantities
+            .iter()
+            .fold(self.unit_emptiness, |emptiness, quantity| {
+                emptiness.repeated(*quantity)
+            });
+        if let Some(group) = self.groups.last_mut() {
+            group.current = group.current.then(emptiness);
+        }
+        self.unit_emptiness = Emptiness::PLAIN;
+    }
+
+    /// Whether the innermost group captures nothing and holds a look-around
+    /// alone, which the engine repeats no more than the look-around itself.
+    fn holds_one_look_around(&self) -> bool {
+        self.unit_is_look_around
+            && self.groups.last().is_some_and(|group| {
+                group.earlier.is_none()
+                    && self.unit_start == Some(group.body_start)
+                    && self.out[group.start..group.body_start].ends_with(':')
+            })
+    }
+
     /// A non-capturing group that holds nothing but one quantified unit is
     /// that quantified unit to MRI, so a quantifier after the group folds
     /// with the ones inside it. Called as the group closes, before its
     /// quantifiers are forgotten.
-    fn take_grouped_repeat(&mut self) -> Option<(String, Vec<Quantity>)> {
+    fn take_grouped_repeat(&mut self) -> Option<GroupedRepeat> {
         let group = self.groups.last().filter(|_| self.groups.len() > 1)?;
         let opener = "(?:";
         let holds_one_unit = group.owed_closes == 0
@@ -378,10 +480,11 @@ impl<'n, 's> Rewriter<'n, 's> {
         if !holds_one_unit || self.quantities.is_empty() {
             return None;
         }
-        Some((
-            std::mem::take(&mut self.quantified_unit),
-            std::mem::take(&mut self.quantities),
-        ))
+        Some(GroupedRepeat {
+            unit: std::mem::take(&mut self.quantified_unit),
+            emptiness: self.unit_emptiness,
+            quantities: std::mem::take(&mut self.quantities),
+        })
     }
 
     fn push_piece(&mut self, piece: Piece) -> Result<Role, String> {
@@ -504,19 +607,22 @@ impl<'n, 's> Rewriter<'n, 's> {
                 scoped: true,
             } => {
                 push_options(letters, &mut self.out);
-                Role::Opening { look_around: false }
+                Role::Opening(GroupKind::Plain)
             }
             Piece::Open(text) => {
                 self.out.push_str(text);
-                Role::Opening {
-                    look_around: ["(?=", "(?!", "(?<=", "(?<!"]
-                        .iter()
-                        .any(|opener| text.starts_with(opener)),
-                }
+                let looks_around = ["(?=", "(?!", "(?<=", "(?<!"]
+                    .iter()
+                    .any(|opener| text.starts_with(opener));
+                Role::Opening(if looks_around {
+                    GroupKind::LookAround
+                } else {
+                    GroupKind::Plain
+                })
             }
             Piece::NamedGroup { text, .. } => {
                 self.out.push_str(text);
-                Role::Opening { look_around: false }
+                Role::Opening(GroupKind::Plain)
             }
             // Beside a named group it captures nothing, so a negative look-behind
             // may hold it.
@@ -527,14 +633,14 @@ impl<'n, 's> Rewriter<'n, 's> {
                     return Err(pieces::LOOK_BEHIND_REFUSAL.to_string());
                 }
                 self.out.push_str(if named { "(?:" } else { "(" });
-                Role::Opening { look_around: false }
+                Role::Opening(GroupKind::Plain)
             }
             Piece::NumberedCondition(text) => {
                 if named {
                     return Err(NUMBERED_REFERENCE.to_string());
                 }
                 self.out.push_str(text);
-                Role::Opening { look_around: false }
+                Role::Opening(GroupKind::Condition)
             }
             // The engine has no condition by name, and MRI asks a shared name's
             // first group alone.
@@ -547,7 +653,7 @@ impl<'n, 's> Rewriter<'n, 's> {
                     }
                     None => self.out.push_str(text),
                 }
-                Role::Opening { look_around: false }
+                Role::Opening(GroupKind::Condition)
             }
             Piece::Text(text) | Piece::ClassOpen(text) => {
                 self.out.push_str(text);
@@ -585,7 +691,10 @@ impl<'n, 's> Rewriter<'n, 's> {
                 charset,
             } => {
                 self.push_escape(letter, false, charset)?;
-                Role::Unit
+                match letter {
+                    'G' | 'K' => Role::LookAround,
+                    _ => Role::Unit,
+                }
             }
             Piece::NumberedReference(text) => {
                 if named {
@@ -690,11 +799,13 @@ impl<'n, 's> Rewriter<'n, 's> {
     /// quantifiers already on it. The engine repeats no look-around, and
     /// repeating one changes nothing but whether it is tried, so one tried at
     /// least once stands alone and one that may be skipped becomes an
-    /// alternative with nothing.
+    /// alternative with nothing. That alternative is what `{0}` repeats, so
+    /// it is never tried and its groups still count.
     fn repeat_unit(&mut self, quantity: Quantity) {
         self.optional_look_around = None;
         let Some(start) = self.unit_start else {
-            self.out.push_str(&repeat::write("", &[quantity]));
+            self.out
+                .push_str(&repeat::write("", Emptiness::PLAIN, &[quantity]));
             return;
         };
         if self.unit_is_look_around {
@@ -704,7 +815,10 @@ impl<'n, 's> Rewriter<'n, 's> {
                 self.optional_look_around = Some(look_around);
                 self.unit_is_look_around = false;
             }
-            return;
+            if quantity.upper != Some(0) {
+                return;
+            }
+            self.optional_look_around = None;
         }
         if self.quantities.is_empty() {
             self.quantified_unit = self.out[start..].to_string();
@@ -796,8 +910,11 @@ impl<'n, 's> Rewriter<'n, 's> {
 
     fn write_quantified_unit(&mut self, start: usize) {
         self.out.truncate(start);
-        self.out
-            .push_str(&repeat::write(&self.quantified_unit, &self.quantities));
+        self.out.push_str(&repeat::write(
+            &self.quantified_unit,
+            self.unit_emptiness,
+            &self.quantities,
+        ));
     }
 }
 
@@ -1059,6 +1176,20 @@ mod tests {
         assert_eq!(translate("(?:(?:a+?)?)*", 0), "(?m)(?:a+?)*");
         assert_eq!(translate("(?:a*)*", 0), "(?m)a*");
         assert_eq!(translate("(?:ab*)*", 0), "(?m)(?:ab*)*");
+    }
+
+    #[test]
+    fn repeats_what_takes_nothing_as_the_engine_can() {
+        assert_eq!(translate("(?:)+", 0), "(?m)(?:|)+");
+        assert_eq!(translate(r"\G+a", 0), r"(?m)\Ga");
+        assert_eq!(translate("(?=(a)){0}a", 0), "(?m)(?:(?=(a))|){0}a");
+    }
+
+    #[test]
+    fn refuses_a_condition_the_engine_reads_wider_than_onigmo() {
+        assert!(pattern("(a)(?(1)b|c|d)", 0).is_err());
+        assert!(pattern("(?(a)b)", 0).is_err());
+        assert!(pattern("(a)(?(1)b(?i)c|d|e)", 0).is_ok());
     }
 
     #[test]

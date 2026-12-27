@@ -81,7 +81,7 @@ jobs:
       - name: Regenerate Gemfile.lock
         run: bundle install
       - name: Regenerate Cargo.lock kobako and host crate entries
-        run: cargo update -p kobako -p kobako-transport -p kobako-runtime -p kobako-wasmtime --workspace --offline || cargo update -p kobako -p kobako-transport -p kobako-runtime -p kobako-wasmtime
+        run: cargo update -p kobako -p kobako-transport -p kobako-codec -p kobako-runtime -p kobako-wasmtime --workspace --offline || cargo update -p kobako -p kobako-transport -p kobako-codec -p kobako-runtime -p kobako-wasmtime
       - name: Regenerate wasm/Cargo.lock guest crate entries
         working-directory: wasm
         run: cargo update -p kobako-transport -p kobako-codec -p kobako-core -p kobako-mruby -p kobako-io -p kobako-json -p kobako-regexp --workspace --offline || cargo update -p kobako-transport -p kobako-codec -p kobako-core -p kobako-mruby -p kobako-io -p kobako-json -p kobako-regexp

@@ -282,13 +282,17 @@ scanning, substituting   reads a String as literal characters
 | When | guest code substitutes with a replacement naming a capture the pattern does not declare |
 | Then | an index error is raised |
 
-## `RX-149` A malformed named backreference is a pattern error
+## `RX-149` A named backreference never closed is an error
+
+| Attribute | Value |
+| --- | --- |
+| relates | `RX-147` |
 
 | Step | Statement |
 | --- | --- |
 | Given | a Sandbox over the regexp-capable Guest Binary |
-| When | guest code substitutes with a replacement whose name marker carries no name |
-| Then | a pattern error is raised |
+| When | guest code substitutes with a replacement carrying `\k<` and no `>`, or `\k` alone |
+| Then | the first raises `RuntimeError`, and the second stays as it was written, as in CRuby |
 
 ## `RX-150` The zeroth backreference is the whole match
 
@@ -672,3 +676,52 @@ scanning, substituting   reads a String as literal characters
 | Given | a Sandbox over the regexp-capable Guest Binary |
 | When | guest code splits an empty String by a pattern with a positive, a zero and a negative limit |
 | Then | each answers an empty list |
+
+## `RX-347` A numbered backreference beside a named group inserts nothing
+
+| Attribute | Value |
+| --- | --- |
+| refines | `RX-143` |
+| relates | `RX-270` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox over the regexp-capable Guest Binary |
+| When | guest code substitutes by a pattern naming a group, with a replacement naming one by number |
+| Then | nothing stands where the number was, as CRuby numbers no group there |
+
+## `RX-348` The last-group backreference expands
+
+| Attribute | Value |
+| --- | --- |
+| relates | `RX-143` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox over the regexp-capable Guest Binary |
+| When | guest code substitutes with a replacement carrying `\+` |
+| Then | each replacement carries the last group that took part, or nothing when none did |
+
+## `RX-349` A split takes a zero-width match right after another
+
+| Attribute | Value |
+| --- | --- |
+| refines | `RX-140` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox over the regexp-capable Guest Binary |
+| When | guest code splits on a pattern that keeps what it matched, as `/a\K/` |
+| Then | each separator ends a field, adjacent ones included |
+
+## `RX-359` Assigning through a pattern counts a negative group from the last
+
+| Attribute | Value |
+| --- | --- |
+| refines | `RX-153` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox over the regexp-capable Guest Binary |
+| When | guest code assigns to, then cuts, the group a negative number counts back to |
+| Then | that group is overwritten, then removed. A number reaching the whole match or past it raises `IndexError` |

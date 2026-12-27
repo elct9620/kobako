@@ -82,3 +82,29 @@ fn a_hash_of_nan_keys_pays_for_comparing_them() {
          diagnostic names the budget, got {past:?}"
     );
 }
+
+// The key's values count twice: 260,007 values, then 280,007.
+// @behavior S-346
+#[test]
+fn a_key_pays_again_for_what_it_holds() {
+    let array_key = |count: usize| format!("{{ Array.new(2) {{ Array.new({count}, 0) }} => 0 }}");
+    let (Some(within), Some(past)) = (
+        answer_under(Some(64 << 20), &array_key(65_000)),
+        answer_under(Some(64 << 20), &array_key(70_000)),
+    ) else {
+        return;
+    };
+
+    assert!(
+        matches!(&within, Ok(Value::Map(pairs)) if pairs.len() == 1),
+        "a Hash whose key holds 130,000 Integers through Execution::value must reach the Host \
+         App, got {:?}",
+        within.err()
+    );
+    assert!(
+        is_refused(&past),
+        "a Hash whose key holds 140,000 Integers through Execution::value must fail as a Sandbox \
+         failure whose diagnostic names the budget, got {:?}",
+        past.err()
+    );
+}

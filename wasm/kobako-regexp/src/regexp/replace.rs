@@ -1,7 +1,7 @@
 //! Owned match spans and gsub/sub replacement expansion — the engine-borrow
 //! bridge the String integration builds results from.
 
-use crate::errors::{regexp_error, replace_expression_error, undefined_group_name};
+use crate::errors::{regexp_error, runtime_error, undefined_group_name};
 use beni::{Error, Mrb, Value};
 
 use super::{RegexpState, group_of_name, named_groups, read_state};
@@ -31,6 +31,15 @@ pub(crate) fn matches<'a>(mrb: &'a Mrb, regexp: Value, subject: &'a str) -> Matc
         state: read_state(mrb, regexp).cloned(),
         subject,
         pos: 0,
+    }
+}
+
+impl Matches<'_> {
+    /// Search from `pos` next. A zero-width match past where its search began,
+    /// as `\K` makes one, may be followed by another right at its end, which
+    /// `split` takes and `scan` steps over.
+    pub(crate) fn resume_at(&mut self, pos: usize) {
+        self.pos = pos;
     }
 }
 
@@ -67,9 +76,10 @@ impl Iterator for Matches<'_> {
 }
 
 /// As MRI expands a replacement: `\0` and `\&` insert the match, `` \` `` and
-/// `\'` what stands before and after it, an out-of-range group number inserts
-/// nothing, an undefined `\k<name>` raises `IndexError`, and an unknown
-/// `\x` or a trailing backslash stays literal.
+/// `\'` what stands before and after it, and `\+` the last group that took
+/// part. A group number inserts nothing out of range or beside a named group,
+/// an undefined `\k<name>` raises `IndexError`, and an unknown `\x`, a `\k`
+/// with no `<`, or a trailing backslash stays literal.
 pub(crate) fn expand_replacement(
     mrb: &Mrb,
     regexp: Value,
@@ -88,22 +98,29 @@ pub(crate) fn expand_replacement(
         match chars.next() {
             None => out.push('\\'),
             Some('\\') => out.push('\\'),
-            Some('k') => {
-                let name = read_group_name(mrb, &mut chars, replacement)?;
+            Some('k') if chars.as_str().starts_with('<') => {
+                chars.next();
+                let (name, rest) = chars
+                    .as_str()
+                    .split_once('>')
+                    .ok_or_else(|| runtime_error(mrb, "invalid group name reference format"))?;
+                chars = rest.chars();
                 let index = state
-                    .and_then(|s| name_to_index(s, span, &name))
-                    .ok_or_else(|| undefined_group_name(mrb, &name))?;
+                    .and_then(|s| name_to_index(s, span, name))
+                    .ok_or_else(|| undefined_group_name(mrb, name))?;
                 push_group(&mut out, subject, span, index);
             }
-            Some(digit) if digit.is_ascii_digit() => {
-                push_group(
-                    &mut out,
-                    subject,
-                    span,
-                    digit.to_digit(10).unwrap_or(0) as usize,
-                );
+            Some('0' | '&') => push_group(&mut out, subject, span, 0),
+            Some(digit @ '1'..='9') => {
+                if !state.is_some_and(names_groups) {
+                    push_group(&mut out, subject, span, digit as usize - '0' as usize);
+                }
             }
-            Some('&') => push_group(&mut out, subject, span, 0),
+            Some('+') => {
+                if let Some(index) = span.groups.iter().rposition(Option::is_some) {
+                    push_group(&mut out, subject, span, index + 1);
+                }
+            }
             Some('`') => out.push_str(&subject[..span.whole.0]),
             Some('\'') => out.push_str(&subject[span.whole.1..]),
             Some(other) => {
@@ -115,23 +132,15 @@ pub(crate) fn expand_replacement(
     Ok(out)
 }
 
-/// A `\k` not followed by `<…>` is an invalid replace expression.
-fn read_group_name(
-    mrb: &Mrb,
-    chars: &mut core::str::Chars,
-    replacement: &str,
-) -> Result<String, Error> {
-    if chars.next() != Some('<') {
-        return Err(replace_expression_error(mrb, replacement));
-    }
-    let mut name = String::new();
-    loop {
-        match chars.next() {
-            Some('>') => return Ok(name),
-            Some(c) => name.push(c),
-            None => return Err(replace_expression_error(mrb, replacement)),
-        }
-    }
+/// Whether the pattern names a group, so its groups go by name alone.
+fn names_groups(state: &RegexpState) -> bool {
+    state
+        .engine
+        .regex()
+        .capture_names()
+        .flatten()
+        .next()
+        .is_some()
 }
 
 fn push_group(out: &mut String, subject: &str, span: &MatchSpan, index: usize) {

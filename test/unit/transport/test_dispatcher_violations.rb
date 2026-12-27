@@ -97,7 +97,7 @@ class TestTransportDispatchViolations < Minitest::Test
 
     answer = reify(dispatch(payload_call(wide_payload)))
 
-    assert_equal ["internal", "Sandbox could not read the request: payload holds more than 262144 values"],
+    assert_equal ["internal", "Sandbox could not read the request: payload holds more values than its budget"],
                  [answer.payload.type, answer.payload.message],
                  "a Call whose arguments hold more values than the budget must refuse as an internal fault " \
                  "naming the budget"

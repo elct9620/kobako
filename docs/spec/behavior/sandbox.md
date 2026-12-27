@@ -2006,7 +2006,7 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 | --- | --- |
 | Given | a Sandbox |
 | When | the script answers a Hash whose keys are a thousand NaNs, fewer values than one guest payload may hold |
-| Then | it fails as a Sandbox failure. A NaN key costs one value per NaN key before it, as a hash table compares them |
+| Then | it fails as a Sandbox failure. A key holding a NaN costs its values again for each one before it, as a hash table compares them |
 
 ## `S-221` A Service's `throw` reaches its `catch` past a Ruby Filesystem's own
 
@@ -3553,3 +3553,16 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 | Given | a Sandbox whose host object raises an error, or stands for a Filesystem, an address, or an errno |
 | When | an interrupt lands as kobako reads that error's class or message, or asks what the object answers |
 | Then | the run ends and raises the interrupt, and outside a run the call given the object raises it. Neither reads it as an object that answers nothing |
+
+## `S-346` A map key pays again for the values it holds
+
+| Attribute | Value |
+| --- | --- |
+| refines | `S-204` |
+| relates | `S-219` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox |
+| When | the script answers a Hash whose key is an Array of more than half the values a payload may hold |
+| Then | it fails as a Sandbox failure. The host hashes what a key holds for each map the key is nested through |

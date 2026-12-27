@@ -36,8 +36,9 @@ where
 }
 
 /// The per-invocation Context handed to an `eval_with`, `run_with`, or
-/// `Command::overrides` closure — the Rust peer of the Ruby frontend's `Kobako::Context`. Here it carries only the
-/// `ctx.bind` and `ctx.mount` overrides; the run's Handle table and observables ride into its
+/// `Command::overrides` closure — the Rust peer of the Ruby frontend's
+/// `Kobako::Context`. Here it carries the overrides alone, of Services, Mounts,
+/// and egress entries; the run's Handle table and observables ride into its
 /// `Execution` instead. Each override takes priority over that path's
 /// per-invocation provider result and its static base for that one invocation,
 /// and is discarded when it ends. The borrow keeps it from outliving the

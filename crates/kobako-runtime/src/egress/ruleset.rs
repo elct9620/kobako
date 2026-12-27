@@ -201,8 +201,17 @@ enum Pattern {
     Name(String),
     /// Every name ending in this suffix on a label boundary, as `*.` gives it.
     Wildcard(String),
+    /// Every name, as `*` alone gives it. A literal address is no name.
+    AnyName,
     /// An address or a prefix, reaching what it names.
     Cidr(IpAddr, u8),
+}
+
+impl Pattern {
+    /// Whether the guest picks the name this matches.
+    fn is_wildcard(&self) -> bool {
+        matches!(self, Self::Wildcard(_) | Self::AnyName)
+    }
 }
 
 /// Why `address/prefix` text names no CIDR.
@@ -231,7 +240,10 @@ pub(crate) fn parse_cidr(text: &str) -> Option<Result<(IpAddr, u8), CidrFault>> 
 fn parse_host(host: &str) -> Result<Pattern, EntryError> {
     if let Some(cidr) = parse_cidr(host) {
         return match cidr {
-            Ok((ip, prefix)) => Ok(Pattern::Cidr(ip, prefix)),
+            Ok((ip, prefix)) => {
+                let (ip, prefix) = to_screened_net(ip, prefix, host)?;
+                Ok(Pattern::Cidr(ip, prefix))
+            }
             Err(CidrFault::NoAddress) => Err(EntryError(format!(
                 "an endpoint's prefix is no address: {host}"
             ))),
@@ -243,15 +255,43 @@ fn parse_host(host: &str) -> Result<Pattern, EntryError> {
     // A host is read as the guest's is, so an address in any spelling, and
     // an IDN as its A-label, matches what the guest names.
     let no_host = || EntryError(format!("an endpoint's host is no address or name: {host}"));
-    match host.strip_prefix("*.") {
-        Some(suffix) if !suffix.is_empty() => match Host::parse(suffix) {
-            Some(Host::Name(name)) => Ok(Pattern::Wildcard(name)),
-            _ => Err(no_host()),
-        },
-        _ => match Host::parse(host).ok_or_else(no_host)? {
-            Host::Address(ip) => Ok(Pattern::Cidr(ip, full_prefix_of(ip))),
-            Host::Name(name) => Ok(Pattern::Name(name)),
-        },
+    if host == "*" {
+        return Ok(Pattern::AnyName);
+    }
+    let (named, pattern_of): (_, fn(String) -> Pattern) = match host.strip_prefix("*.") {
+        Some(suffix) => (suffix, Pattern::Wildcard),
+        None => (host, Pattern::Name),
+    };
+    match Host::parse(named) {
+        // A `*` elsewhere would match no name the guest looks up, so a
+        // denial written on it would deny nothing.
+        Some(Host::Name(name)) if !name.contains('*') => Ok(pattern_of(name)),
+        Some(Host::Address(ip)) if named == host => {
+            let (ip, prefix) = to_screened_net(ip, full_prefix_of(ip), host)?;
+            Ok(Pattern::Cidr(ip, prefix))
+        }
+        _ => Err(no_host()),
+    }
+}
+
+/// The prefix the endpoint of `host` holds `net` at `prefix` as, by the
+/// address `to_screened` judges: an IPv4-mapped one is the IPv4 prefix inside.
+/// Any other whose addresses each carry an IPv4 one is refused, as every
+/// address in it is judged as the IPv4 one and none would match.
+fn to_screened_net(net: IpAddr, prefix: u8, host: &str) -> Result<(IpAddr, u8), EntryError> {
+    let IpAddr::V6(v6) = net else {
+        return Ok((net, prefix));
+    };
+    let Some(inner) = prefix.checked_sub(96) else {
+        return Ok((net, prefix));
+    };
+    match (v6.to_ipv4_mapped(), to_v4(v6)) {
+        (Some(v4), _) => Ok((v4.into(), inner)),
+        (None, Some(v4)) => Err(EntryError(format!(
+            "an endpoint's address carries an IPv4 one and is judged as it, so write {v4}/{inner} \
+             instead: {host}"
+        ))),
+        (None, None) => Ok((net, prefix)),
     }
 }
 
@@ -379,6 +419,7 @@ impl Rule {
             Pattern::Wildcard(suffix) => name
                 .strip_suffix(suffix.as_str())
                 .is_some_and(|head| head.len() > 1 && head.ends_with('.')),
+            Pattern::AnyName => true,
             Pattern::Cidr(..) => false,
         }
     }
@@ -404,7 +445,8 @@ pub struct Ruleset {
 
 impl Ruleset {
     /// The ruleset of `endpoints`, refused for an endpoint whose host names no
-    /// address, prefix, or name, or whose port is zero, and for a wildcard
+    /// address, prefix, or name, or holds a `*` other than alone or as its
+    /// first label, or whose port is zero, and for a wildcard
     /// leading to `private` or `local`, where a guest-controlled name beneath
     /// it could reach.
     pub fn new(endpoints: impl IntoIterator<Item = Endpoint>) -> Result<Self, EntryError> {
@@ -413,7 +455,7 @@ impl Ruleset {
             .map(|endpoint| {
                 let host = parse_host(&endpoint.host)?;
                 ensure_nonzero_port(&endpoint.host, endpoint.port)?;
-                if matches!(host, Pattern::Wildcard(_))
+                if host.is_wildcard()
                     && endpoint
                         .addresses
                         .iter()
@@ -433,12 +475,21 @@ impl Ruleset {
                         endpoint.host
                     )));
                 }
+                let addresses = endpoint
+                    .addresses
+                    .into_iter()
+                    .map(|addresses| match addresses {
+                        Addresses::Cidr(ip, prefix) => to_screened_net(ip, prefix, &endpoint.host)
+                            .map(|(ip, prefix)| Addresses::Cidr(ip, prefix)),
+                        set => Ok(set),
+                    })
+                    .collect::<Result<_, _>>()?;
                 endpoint.rules.iter().try_for_each(HttpRule::validate)?;
                 Ok(Rule {
                     host,
                     port: endpoint.port,
                     protocol: endpoint.protocol,
-                    addresses: endpoint.addresses,
+                    addresses,
                     rules: endpoint.rules,
                 })
             })
@@ -717,6 +768,133 @@ mod tests {
             [false, false, true],
             "an invocation's ruleset must refuse a wildcard endpoint leading to private or local \
              addresses, and keep one leading to public addresses or a CIDR"
+        );
+    }
+
+    // @behavior NW-315
+    #[test]
+    fn a_wildcard_alone_names_every_name_and_no_address() {
+        let any = |addresses| {
+            let endpoint = Endpoint::new("*", 443)
+                .unwrap()
+                .with_protocol(Protocol::Tcp);
+            Ruleset::new([endpoint.with_addresses(addresses)])
+        };
+        let rules = any(vec![
+            Addresses::Public,
+            Addresses::Cidr("10.1.0.0".parse().unwrap(), 16),
+        ])
+        .expect("`*` leading to public addresses and a CIDR stands");
+        let own: IpAddr = "93.184.216.40".parse().unwrap();
+        let led = |ip: &str| {
+            let real = [ip.parse().unwrap()];
+            let tcp = Protocol::Tcp;
+            !rules
+                .admitted_addresses_of("a.example", &real, 443, tcp, &[own])
+                .is_empty()
+        };
+        assert_eq!(
+            (
+                rules.admits_name("localhost"),
+                ["93.184.216.34", "10.1.2.3"].map(led),
+                ["10.2.0.1", "127.0.0.1", "93.184.216.40", "169.254.169.254"].map(led),
+                rules
+                    .admit_literal("93.184.216.34:443".parse().unwrap(), Protocol::Tcp)
+                    .is_ok(),
+                [Addresses::Private, Addresses::Local].map(|set| any(vec![set]).is_ok()),
+            ),
+            (true, [true; 2], [false; 4], false, [false; 2]),
+            "an endpoint of host `*` must admit a lookup of any name, a connect only where the \
+             name leads to a public address or a CIDR written beside it, and no literal address, \
+             and be refused over private or local addresses"
+        );
+    }
+
+    // @behavior NW-316
+    #[test]
+    fn a_wildcard_no_name_could_match_is_refused() {
+        let refused = [
+            "*.",
+            "*x.com",
+            "api.*.com",
+            "**.example.com",
+            "*.*.com",
+            "127.0.0.*",
+            "%2A.example.com",
+            "*.127.0.0.1",
+        ];
+        let stands = ["*", "*.example.com", "*.com"];
+        let built = |host: &str| Ruleset::new([Endpoint::new(host, 443).unwrap()]).is_ok();
+        assert_eq!(
+            (refused.map(built), stands.map(built)),
+            ([false; 8], [true; 3]),
+            "an endpoint's host must be refused with a `*` anywhere but alone or as the first \
+             label of a name"
+        );
+    }
+
+    // @behavior NW-317
+    #[test]
+    fn an_endpoint_written_as_a_mapped_address_holds_the_ipv4_one() {
+        let admits = |host: &str| {
+            ruleset(&[(host, 80, Protocol::Tcp)])
+                .admit_literal("127.0.0.1:80".parse().unwrap(), Protocol::Tcp)
+                .is_ok()
+        };
+        let leads = |ip: &str, prefix| {
+            let endpoint = Endpoint::new("a.example", 80)
+                .unwrap()
+                .with_protocol(Protocol::Tcp)
+                .with_addresses(vec![Addresses::Cidr(ip.parse().unwrap(), prefix)]);
+            Ruleset::new([endpoint])
+                .expect("the CIDR stands")
+                .admitted_addresses_of(
+                    "a.example",
+                    &["127.0.0.1".parse().unwrap()],
+                    80,
+                    Protocol::Tcp,
+                    &[],
+                )
+                .len()
+        };
+        let built = |host: &str| Ruleset::new([Endpoint::new(host, 80).unwrap()]).is_ok();
+        assert_eq!(
+            (
+                [
+                    "::ffff:127.0.0.1",
+                    "[::ffff:127.0.0.1]",
+                    "::ffff:127.0.0.0/104",
+                ]
+                .map(admits),
+                admits("::ffff:128.0.0.0/104"),
+                leads("::ffff:127.0.0.0", 104),
+                ["64:ff9b::7f00:1", "64:ff9b::/96", "::1", "2001:db8::/96"].map(built),
+            ),
+            ([true; 3], false, 1, [false, false, true, true]),
+            "an endpoint's host or addresses written as an IPv4-mapped address must hold the IPv4 \
+             address inside, and a host carrying an IPv4 one any other way must be refused"
+        );
+    }
+
+    // @behavior NW-317
+    #[test]
+    fn a_refused_address_names_the_prefix_to_write_instead() {
+        let refusal = |host: &str| {
+            Ruleset::new([Endpoint::new(host, 80).unwrap()])
+                .err()
+                .map(|error| error.to_string())
+                .unwrap_or_default()
+        };
+        assert_eq!(
+            [
+                ("64:ff9b::/96", "0.0.0.0/0"),
+                ("64:ff9b::a00:0/104", "10.0.0.0/8"),
+                ("64:ff9b::7f00:1", "127.0.0.1/32"),
+            ]
+            .map(|(host, ipv4)| refusal(host).contains(&format!("write {ipv4} instead"))),
+            [true; 3],
+            "refusing an endpoint's host for the IPv4 address it carries must name the IPv4 prefix \
+             reaching the same addresses"
         );
     }
 

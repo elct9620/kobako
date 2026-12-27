@@ -130,6 +130,8 @@ pub struct Decoder<'a> {
     input: &'a [u8],
     cursor: &'a [u8],
     budget: Option<usize>,
+    /// How many values were read, whatever the budget charged for them.
+    values_read: usize,
 }
 
 impl<'a> Decoder<'a> {
@@ -138,12 +140,14 @@ impl<'a> Decoder<'a> {
             input,
             cursor: input,
             budget: None,
+            values_read: 0,
         }
     }
 
     /// Refuse to read more than `budget` values in all, each array, map,
-    /// key, and element counting as one, and a map key holding a NaN one more
-    /// for each such key the map already holds; `None` reads without a budget.
+    /// key, and element counting as one, and what a map key holds once more,
+    /// as a host hashes it. A key holding a NaN counts whole once more for
+    /// each such key the map already holds. `None` reads without a budget.
     pub fn with_value_budget(mut self, budget: Option<usize>) -> Self {
         self.budget = budget;
         self
@@ -188,6 +192,7 @@ impl<'a> Decoder<'a> {
             return Err(Error::Malformed("nesting exceeds maximum depth"));
         }
         spend(&mut self.budget, 1)?;
+        self.values_read += 1;
         let marker = read_marker(&mut self.cursor).map_err(|_| Error::Truncated)?;
         let value = match marker {
             Marker::Null => visitor.visit_unit()?,
@@ -415,12 +420,18 @@ impl MapAccess for Entries<'_, '_> {
             return Ok(None);
         }
         self.left -= 1;
+        let read_before = self.decoder.values_read;
         let (key, nan) = self.decoder.read_any(visitor, self.depth + 1)?;
-        // A host keeping the map in a hash table compares each NaN-holding key
-        // with every one before it, as all NaNs hash alike and none equals
-        // another, so each costs one value more for every such key before it.
+        let key_values = self.decoder.values_read - read_before;
+        // A host keeping the map in a hash table hashes each value a key
+        // holds, at every map that key is nested through.
+        spend(&mut self.decoder.budget, key_values - 1)?;
+        // It compares each NaN-holding key with every one before it, as all
+        // NaNs hash alike and none equals another, and one comparison may walk
+        // the whole key.
         if nan {
-            spend(&mut self.decoder.budget, self.nan_keys)?;
+            let compared = key_values.saturating_mul(self.nan_keys);
+            spend(&mut self.decoder.budget, compared)?;
             self.nan_keys += 1;
         }
         self.holds_nan |= nan;
@@ -941,12 +952,43 @@ mod tests {
 
     #[test]
     fn a_key_holding_a_nan_inside_costs_as_a_nan_key() {
-        // {[NaN] => 0, [1, NaN] => 0}: eight values, and the second key costs 1 more.
+        // {[NaN] => 0, [1, NaN] => 0}: eight values, three more for hashing
+        // what the keys hold, and three for comparing the second key whole.
         let map = [&[0x82, 0x91][..], &NAN64, &[0, 0x92, 0x01], &NAN64, &[0]].concat();
         assert_eq!(
-            (refused_within(&map, 9), refused_within(&map, 8)),
+            (refused_within(&map, 14), refused_within(&map, 13)),
             (false, true),
-            "a key holding a NaN inside an array must cost as a NaN key"
+            "a key holding a NaN inside an array must cost all it holds for the NaN key before it"
+        );
+    }
+
+    #[test]
+    fn a_key_costs_what_it_holds_again_at_each_map_it_is_nested_through() {
+        // {[1, 2] => 0}: five values and the two the key holds.
+        let once = [0x81, 0x92, 0x01, 0x02, 0x00];
+        // {{[1, 2] => 0} => 0}: seven values, the two the inner key holds,
+        // and the four the outer one does.
+        let twice = [0x81, 0x81, 0x92, 0x01, 0x02, 0x00, 0x00];
+        assert_eq!(
+            (
+                [7, 6].map(|budget| refused_within(&once, budget)),
+                [13, 12].map(|budget| refused_within(&twice, budget)),
+            ),
+            ([false, true], [false, true]),
+            "a map key must cost the values it holds once more for each map it is a key of, \
+             directly or inside another key"
+        );
+    }
+
+    #[test]
+    fn a_str_key_costs_one_value() {
+        // {"ab" => [1, 2]}: five values.
+        let map = [0x81, 0xa2, b'a', b'b', 0x92, 0x01, 0x02];
+        assert_eq!(
+            [5, 4].map(|budget| refused_within(&map, budget)),
+            [false, true],
+            "a key holding no other value, and what a map's value holds, must cost no more than \
+             one value each"
         );
     }
 

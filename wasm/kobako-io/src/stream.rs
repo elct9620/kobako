@@ -189,6 +189,9 @@ fn io_read(mrb: &Mrb, self_: Value, _args: &[Value]) -> Result<Value, Error> {
         .map(|v| read_length_of(mrb, v))
         .transpose()?;
     let fd = readable_fd_of(mrb, self_)?;
+    if length == Some(0) {
+        crate::io::ensure_readable(mrb, fd)?;
+    }
     let mut held = Stream::take_held(mrb, self_);
     if let Some(len) = length.filter(|len| held.len() >= *len) {
         Stream::hold(mrb, self_, held.split_off(len));
@@ -244,6 +247,10 @@ impl LineSource for FileLines {
         let taken = take(&chunk);
         give_back(mrb, fd, self.stream, chunk.split_off(taken))?;
         Ok(true)
+    }
+
+    fn ensure_readable(&self, mrb: &Mrb) -> Result<(), Error> {
+        crate::io::ensure_readable(mrb, readable_fd_of(mrb, self.stream)?)
     }
 }
 
@@ -434,7 +441,8 @@ mod raw {
 /// `pread(maxlen, offset, outbuf)` reads at `offset` without moving the
 /// position, raising `EOFError` where nothing is left, as CRuby does. It
 /// reads a chunk at a time, so `maxlen` claims no memory the file does not
-/// fill, and replaces what `outbuf` held with what it read.
+/// fill, and replaces what `outbuf` held with what it read, nothing at the
+/// end included. A `maxlen` of 0 asks the file nothing.
 fn io_pread(mrb: &Mrb, self_: Value, _args: &[Value]) -> Result<Value, Error> {
     let args = scan_args::<(Value, i64), (Option<Value>,), (), (), (), ()>(mrb)?;
     let (length, offset) = args.required;
@@ -445,6 +453,9 @@ fn io_pread(mrb: &Mrb, self_: Value, _args: &[Value]) -> Result<Value, Error> {
         value.check_frozen(mrb)?;
     }
     let length = strbuf_length_of(mrb, length)?;
+    if length == 0 {
+        return Ok(outbuf.unwrap_or_else(|| mrb.str_new_static(b"").as_value()));
+    }
     let fd = readable_fd_of(mrb, self_)?;
     let mut bytes = Vec::with_capacity(length.min(MAX_FILE_READ));
     let mut chunk = [0u8; MAX_FILE_READ];
@@ -462,15 +473,14 @@ fn io_pread(mrb: &Mrb, self_: Value, _args: &[Value]) -> Result<Value, Error> {
         }
         bytes.extend_from_slice(&chunk[..read]);
     }
-    if bytes.is_empty() && length > 0 {
+    let read = str_from_read(mrb, &bytes)?.as_value();
+    if let Some(outbuf) = outbuf {
+        outbuf.funcall::<_, _, Value>(mrb, c"replace", [read])?;
+    }
+    if bytes.is_empty() {
         return Err(crate::errno::eof_error(mrb));
     }
-    let read = str_from_read(mrb, &bytes)?.as_value();
-    let Some(outbuf) = outbuf else {
-        return Ok(read);
-    };
-    outbuf.funcall::<_, _, Value>(mrb, c"replace", [read])?;
-    Ok(outbuf)
+    Ok(outbuf.unwrap_or(read))
 }
 
 /// `pwrite(string, offset)` writes at `offset` without moving the position,

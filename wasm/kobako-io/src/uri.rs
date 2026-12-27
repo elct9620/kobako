@@ -19,7 +19,7 @@ use iri_string::spec::UriSpec;
 use iri_string::types::UriReferenceStr;
 
 use crate::convert::{
-    bytes_of, check_funcall, check_string_type, obj_as_bytes, string_bytes_of, string_value_of,
+    bytes_of, check_array_type, check_string_type, obj_as_bytes, string_bytes_of, string_value_of,
 };
 use crate::errno::{argument_error, to_error};
 use crate::io::split_options;
@@ -226,10 +226,16 @@ fn split(mrb: &Mrb, uri: Value) -> Result<Components, Error> {
             fragment: owned(fragment),
         });
     }
+    let userinfo = authority.as_ref().and_then(|a| a.userinfo());
+    // CRuby's relative reference takes no empty host right after the `//`.
+    let host = authority
+        .as_ref()
+        .map(|a| a.host())
+        .filter(|host| scheme.is_some() || userinfo.is_some() || !host.is_empty());
     Ok(Components {
         scheme,
-        userinfo: owned(authority.as_ref().and_then(|a| a.userinfo())),
-        host: owned(authority.as_ref().map(|a| a.host())),
+        userinfo: owned(userinfo),
+        host: owned(host),
         port: owned(authority.as_ref().and_then(|a| a.port())),
         path: Some(path.to_string()),
         opaque: None,
@@ -513,7 +519,7 @@ pub(crate) fn encode_www_form(mrb: &Mrb, params: Value) -> Result<String, Error>
         let value: Value = pair.entry(mrb, 1)?;
         if value.is_nil() {
             parts.push(name);
-        } else if let Some(values) = to_ary(mrb, value)? {
+        } else if let Some(values) = check_array_type(mrb, value)? {
             let mut each = Vec::new();
             for value in values.iter(mrb) {
                 each.push(if value.is_nil() {
@@ -528,17 +534,6 @@ pub(crate) fn encode_www_form(mrb: &Mrb, params: Value) -> Result<String, Error>
         }
     }
     Ok(parts.join("&"))
-}
-
-/// `value` as an Array when it is one or answers `to_ary`, as CRuby's
-/// `respond_to?(:to_ary)` finds an Array's own.
-fn to_ary(mrb: &Mrb, value: Value) -> Result<Option<RArray>, Error> {
-    if let Some(array) = RArray::from_value(value) {
-        return Ok(Some(array));
-    }
-    check_funcall(mrb, value, c"to_ary")?
-        .map(|array| RArray::try_convert(array, mrb))
-        .transpose()
 }
 
 /// `value.to_s` as `encode_www_form_component` writes it.

@@ -299,3 +299,15 @@ context   pre_match, post_match, string, regexp, to_a, to_s, dup, clone
 | Given | a Sandbox over the regexp-capable Guest Binary |
 | When | guest code reads a match and locates a group by a number past 64 bits |
 | Then | each raises `RangeError` |
+
+## `RX-354` A match keeps no copy of its subject
+
+| Attribute | Value |
+| --- | --- |
+| relates | `RX-204`, `RX-328` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a regexp-capable guest under the default `memory_limit`, and a String of 1000 KB |
+| When | guest code matches it several times, keeps every `MatchData`, then changes the String |
+| Then | each match finishes, and each `MatchData` still reads the text it matched |

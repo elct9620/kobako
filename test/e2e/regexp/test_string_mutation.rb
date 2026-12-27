@@ -20,6 +20,17 @@ class TestRegexpStringMutation < Minitest::Test
                  "String#[]= with a Regexp and group index overwrites that group"
   end
 
+  # @behavior RX-359
+  def test_a_negative_group_counts_back_from_the_last
+    assert_equal %w[aXc c ab],
+                 eval_regexp('s = "abc"; s[/(b)/, -1] = "X"; t = "abc"; [s, t.slice!(/(b)(c)/, -1), t]'),
+                 "String#[]= and #slice! with a Regexp and -1 must reach the last group"
+    [-2, 2].each do |group|
+      assert_equal "IndexError", guard_error("s = 'abc'; s[/(b)/, #{group}] = 'X'", "IndexError"),
+                   "String#[]= with a Regexp of one group and #{group} must raise IndexError"
+    end
+  end
+
   # @behavior RX-154
   def test_aset_with_string_key_delegates_to_core
     assert_equal "hELLo", eval_regexp('s = "hello"; s["ell"] = "ELL"; s'),

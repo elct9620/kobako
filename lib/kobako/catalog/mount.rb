@@ -4,8 +4,11 @@ module Kobako
   module Catalog
     class Mount < Data.define(:at, :access, :filesystem, :policy) # :nodoc:
       # The Mount at +at+, refused by the rules an invocation builds it with,
-      # so a mistake raises where it was written.
+      # so a mistake raises where it was written. The path is its own copy, so
+      # a later change to the caller's String moves no Mount.
       def initialize(at:, access:, filesystem:, policy:)
+        path = String.try_convert(at)
+        at = Catalog.to_utf8(path, "mount path").freeze if path
         Kobako::Filesystem.validate_mount(at, access, filesystem)
         super
       end

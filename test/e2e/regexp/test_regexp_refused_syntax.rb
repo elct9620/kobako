@@ -67,6 +67,14 @@ class TestRegexpRefusedSyntax < Minitest::Test
                  "a group name holding a later digit through a match must still read"
   end
 
+  # @behavior RX-357
+  def test_a_group_condition_or_reference_the_language_cannot_read_is_refused
+    ["(?(a)b)", "(?(?=a)b)", "(a)(?(-1)b)", "(a)(?(1)b|c|d)", "(?<n>a)\\\\k<n", "(?<n>a)\\\\g'n", "(*FAIL)"]
+      .each { |source| assert_refused source }
+    assert_equal %w[ab b], eval_regexp('["ab"[/(a)?(?(1)b|c)/], "b"[/(a)?(?(1)c|b)/]]'),
+                 "a condition of two choices on a group through a match must still read"
+  end
+
   # @behavior RX-291
   def test_an_interval_whose_upper_bound_is_below_its_lower_is_refused
     ["a{2,1}", "a{1,0}", "a{3,2}+", "a{1,2}{2,1}"].each { |source| assert_refused source }

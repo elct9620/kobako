@@ -13,16 +13,20 @@ class TestSandboxValueBudget < Minitest::Test
   PAST_BUDGET = "Array.new(512) { Array.new(511, 0) }"
   AT_BUDGET = "a = #{PAST_BUDGET}; a[0].pop; a".freeze
   NAN_KEYS = "h = {}; %d.times { h[0.0 / 0.0] = 0 }; h"
+  ARRAY_KEY = "{ Array.new(2) { Array.new(%d, 0) } => 0 }"
+  REFUSAL = /payload holds more values than its budget/
 
   def setup
     require_guest_binary(REAL_WASM, build: "bundle exec rake wasm:build")
   end
 
+  def answer_of(script)
+    Kobako::Sandbox.new(wasm_path: REAL_WASM, memory_limit: 64 << 20).eval(script).value
+  end
+
   # @behavior S-204
   def test_an_answer_at_the_value_budget_reaches_the_host
-    sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM, memory_limit: 64 << 20)
-
-    assert_equal 512, sandbox.eval(AT_BUDGET).value.size,
+    assert_equal 512, answer_of(AT_BUDGET).size,
                  "an answer holding 262144 values through Sandbox#eval must reach the Host App"
   end
 
@@ -34,7 +38,7 @@ class TestSandboxValueBudget < Minitest::Test
     end
 
     refusals.each do |message|
-      assert_match(/payload holds more than 262144 values/, message,
+      assert_match(REFUSAL, message,
                    "an answer holding 262145 values through Sandbox#eval under memory_limit: 64 MiB or " \
                    "nil must fail as a Sandbox failure whose diagnostic names the budget")
     end
@@ -43,13 +47,22 @@ class TestSandboxValueBudget < Minitest::Test
   # 500 NaN keys cost about 126 thousand values, 1000 about half a million.
   # @behavior S-219
   def test_a_hash_of_nan_keys_pays_for_comparing_them
-    sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM, memory_limit: 64 << 20)
-
-    assert_equal 500, sandbox.eval(format(NAN_KEYS, 500)).value.size,
+    assert_equal 500, answer_of(format(NAN_KEYS, 500)).size,
                  "a Hash of 500 NaN keys through Sandbox#eval must reach the Host App"
-    error = assert_raises(Kobako::SandboxError) { sandbox.eval(format(NAN_KEYS, 1000)) }
-    assert_match(/payload holds more than 262144 values/, error.detailed_message,
+    error = assert_raises(Kobako::SandboxError) { answer_of(format(NAN_KEYS, 1000)) }
+    assert_match(REFUSAL, error.detailed_message,
                  "a Hash of 1000 NaN keys through Sandbox#eval must fail as a Sandbox failure whose " \
                  "diagnostic names the budget")
+  end
+
+  # The key's values count twice: 260,007 values, then 280,007.
+  # @behavior S-346
+  def test_a_key_pays_again_for_what_it_holds
+    assert_equal [130_000], answer_of(format(ARRAY_KEY, 65_000)).keys.map { |key| key.sum(&:size) },
+                 "a Hash whose key holds 130,000 Integers through Sandbox#eval must reach the Host App"
+    error = assert_raises(Kobako::SandboxError) { answer_of(format(ARRAY_KEY, 70_000)) }
+    assert_match(REFUSAL, error.detailed_message,
+                 "a Hash whose key holds 140,000 Integers through Sandbox#eval must fail as a " \
+                 "Sandbox failure whose diagnostic names the budget, as the host hashes them all again")
   end
 end

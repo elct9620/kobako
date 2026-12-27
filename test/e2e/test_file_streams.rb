@@ -56,6 +56,26 @@ class TestE2EFileStreams < Minitest::Test
     end
   end
 
+  APPENDS_IN_TURN = <<~RUBY
+    mine = File.open("/data/log", "a+")
+    theirs = File.open("/data/log", "a")
+    mine.write("mine\\n")
+    theirs.write("theirs\\n")
+    answers = [mine.gets, mine.pos]
+    mine.write("again\\n")
+    mine.truncate(2)
+    answers << mine.pos
+  RUBY
+
+  # @behavior FL-123
+  def test_an_append_leaves_the_position_where_it_landed
+    on_each_filesystem do |filesystem|
+      assert_equal ["theirs\n", 12, 18], run_script(filesystem, APPENDS_IN_TURN),
+                   "IO#gets and IO#pos on a file opened \"a+\" must go on from the end of its own IO#write, over " \
+                   "#{filesystem.class}, whatever another File appended or File#truncate cut since, as CRuby's do"
+    end
+  end
+
   # A file keeping how long each append it was handed is.
   class CountsAppends
     class << self

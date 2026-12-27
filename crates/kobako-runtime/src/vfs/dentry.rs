@@ -16,6 +16,7 @@ use lru::LruCache;
 
 use super::file::FileOperations;
 use super::inode::{Identity, Inode, InodeOperations, Lookup};
+use super::namei::d_alloc_parallel;
 use super::{Errno, FileType, Kstat, OpenHow, SuperBlock};
 use crate::hashtable::Hashtable;
 use crate::locking::RwSemaphoreGuard;
@@ -416,15 +417,15 @@ impl Dentry {
     /// The dentry of `name`, the spelling the directory above stores the
     /// entry under, with `inode` spliced on it, as Linux's `d_add_ci` finds
     /// that spelling's dentry, or makes one, rather than asking the
-    /// Filesystem again. One already held there is taken as it stands, as
-    /// `d_hash_and_lookup` asks no `d_revalidate`.
+    /// Filesystem again. One already held there is asked `d_revalidate`, which
+    /// Linux leaves out, since a host may change what stands there.
     pub(crate) fn add_ci(
         &self,
         sb: &SuperBlock,
         name: &str,
         inode: Arc<Inode>,
     ) -> Result<Arc<Dentry>, Errno> {
-        let dentry = sb.dentries().alloc_parallel(&self.parent(), name)?;
+        let dentry = d_alloc_parallel(sb, &self.parent(), name)?;
         let alias = dentry.ask_in_lookup(|| dentry.splice_alias(sb, Lookup::Found(inode)))?;
         Ok(alias.flatten().unwrap_or(dentry))
     }

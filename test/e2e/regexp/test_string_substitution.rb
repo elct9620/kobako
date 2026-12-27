@@ -56,9 +56,23 @@ class TestRegexpStringSubstitution < Minitest::Test
   end
 
   # @behavior RX-149
-  def test_gsub_malformed_named_backreference_raises_regexp_error
-    assert_equal "RegexpError", guard_error('"a1".gsub(/\d/, \'\k\')', "RegexpError"),
-                 "a \\k not followed by <name> raises RegexpError"
+  def test_gsub_refuses_a_named_backreference_never_closed
+    assert_equal "RuntimeError", guard_error('"a1".gsub(/\d/, \'\k<x\')', "RuntimeError"),
+                 "a \\k< with no > in a String#gsub replacement must raise RuntimeError"
+    assert_equal "a\\kx", eval_regexp('"a1".gsub(/\d/, \'\kx\')'),
+                 "a \\k with no < in a String#gsub replacement must stay as it was written"
+  end
+
+  # @behavior RX-347
+  def test_a_numbered_backreference_beside_a_named_group_inserts_nothing
+    assert_equal "[]", eval_regexp('"ab".gsub(/(?<x>a)b/, \'[\1]\')'),
+                 "\\1 in a String#gsub replacement must insert nothing where the pattern names a group"
+  end
+
+  # @behavior RX-348
+  def test_the_last_group_backreference_expands
+    assert_equal ["<a><b>", "<>b"], eval_regexp('["ab".gsub(/(a)|(b)/, \'<\+>\'), "ab".sub(/a/, \'<\+>\')]'),
+                 "\\+ in a replacement must insert the last group that took part, or nothing for none"
   end
 
   # @behavior RX-150

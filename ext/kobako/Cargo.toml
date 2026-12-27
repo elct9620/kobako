@@ -20,11 +20,13 @@ magnus = { version = "0.9.3", features = ["rb-sys"] }
 # gem installs on a Ruby released before rb-sys follows.
 rb-sys = { version = "0.9", default-features = false, features = ["stable-api-compiled-fallback"] }
 # The engine-neutral host runtime contract plus its wasmtime driver —
-# the ext is a thin magnus shim over them. Pure path dependencies: both
-# crates ship inside the gem, so installs never resolve them against
+# the ext is a thin magnus shim over them — and the payload Codec, for the
+# rules the Ruby frontend holds a guest payload to. Pure path dependencies:
+# each crate ships inside the gem, so installs never resolve them against
 # crates.io and the gem release cadence stays decoupled from theirs.
 # wasmtime itself enters only through kobako-wasmtime; no engine type
 # reaches this crate.
+kobako-codec = { path = "../../crates/kobako-codec" }
 kobako-runtime = { path = "../../crates/kobako-runtime" }
 kobako-transport = { path = "../../crates/kobako-transport" }
 # A preforking server's children run the Sandbox their parent built on

@@ -1073,8 +1073,8 @@ Memoizing a compiled pattern is meant to be invisible, so its scenarios assert r
 | Step | Statement |
 | --- | --- |
 | Given | a Sandbox over the regexp-capable Guest Binary |
-| When | guest code matches a pattern with no backreference and no look-around against any subject |
-| Then | the match never reaches the engine's bound |
+| When | guest code matches characters, classes, groups, choices and repeats whose every pass takes text |
+| Then | the match never reaches the engine's bound, whatever the subject |
 
 ## `RX-218` A deadline interrupts a match still running
 
@@ -1461,7 +1461,7 @@ Memoizing a compiled pattern is meant to be invisible, so its scenarios assert r
 | When | guest code matches inside a scan or substitution block, then reads the match global afterwards |
 | Then | a scan or global substitution holds its last match, and a single substitution holds the inner match |
 
-## `RX-269` Splitting leaves the match global alone
+## `RX-269` Splitting leaves what its last search found
 
 | Attribute | Value |
 | --- | --- |
@@ -1470,8 +1470,8 @@ Memoizing a compiled pattern is meant to be invisible, so its scenarios assert r
 | Step | Statement |
 | --- | --- |
 | Given | a Sandbox over the regexp-capable Guest Binary, and an earlier match |
-| When | guest code splits a String by a pattern |
-| Then | the match global still holds the earlier match |
+| When | guest code splits a String by a pattern, with a limit or without one |
+| Then | the match global is nil, or the last split where the limit stopped the search. `//` and `/ /` leave it alone, as CRuby splits by neither as a pattern |
 
 ## `RX-270` Beside a named group, an unnamed group captures nothing
 
@@ -2267,3 +2267,160 @@ Memoizing a compiled pattern is meant to be invisible, so its scenarios assert r
 | Given | a Sandbox over the regexp-capable Guest Binary |
 | When | guest code compiles a pattern whose group calls itself, directly or through another, or that calls the whole pattern |
 | Then | a `RegexpError` is raised, and a call that never comes back to its own group still matches |
+
+## `RX-344` Each field of a split block reads the match that ended it
+
+| Attribute | Value |
+| --- | --- |
+| relates | `RX-264`, `RX-269` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox over the regexp-capable Guest Binary |
+| When | guest code splits by a pattern with a block reading the match global |
+| Then | each field sees the match after it, and the last field sees nil |
+
+## `RX-345` A match with nothing to search clears the match globals
+
+| Attribute | Value |
+| --- | --- |
+| refines | `RX-187`, `RX-188` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox over the regexp-capable Guest Binary, and an earlier match |
+| When | guest code matches `nil`, tests a case against no text, or starts past the end |
+| Then | the match, numbered, and special globals hold nothing, as after any miss |
+
+## `RX-346` Substituting in place finds its matches once
+
+| Attribute | Value |
+| --- | --- |
+| relates | `RX-265`, `RX-266` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox over the regexp-capable Guest Binary |
+| When | guest code calls `gsub!` or `sub!` with a pattern |
+| Then | the String changes and is answered, or `nil` where nothing matched. The match global holds what the method replaced |
+
+## `RX-350` Byte escapes join into the character they spell
+
+| Attribute | Value |
+| --- | --- |
+| relates | `RX-301`, `RX-303` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox over the regexp-capable Guest Binary |
+| When | guest code matches hex or octal escapes that spell a UTF-8 character, in and out of a class |
+| Then | they read as that character, and a quantifier repeats it whole. Bytes that spell none raise `RegexpError` |
+
+## `RX-351` A repeat ends at a pass that takes nothing
+
+| Attribute | Value |
+| --- | --- |
+| refines | `RX-219` |
+| relates | `RX-342` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox over the regexp-capable Guest Binary |
+| When | guest code repeats a group whose earlier choice may take nothing, as `(?:a?\|b)+` |
+| Then | the repeat ends there and never tries the later choice, as CRuby's does |
+
+## `RX-352` An open interval counts its passes where CRuby may not
+
+| Attribute | Value |
+| --- | --- |
+| relates | `RX-351` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox over the regexp-capable Guest Binary |
+| When | guest code matches a group whose first choice takes nothing, repeated `{2,}` |
+| Then | the count is met before the repeat ends. CRuby drops the count at an empty pass once the group is long |
+
+## `RX-353` A bracket right after an intersection closes the class
+
+| Attribute | Value |
+| --- | --- |
+| relates | `RX-272` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox over the regexp-capable Guest Binary |
+| When | guest code matches `[a&&]` followed by a bracket |
+| Then | the class ends at the first bracket and holds nothing |
+
+## `RX-355` Equal patterns name one Hash entry
+
+| Attribute | Value |
+| --- | --- |
+| relates | `RX-198` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox over the regexp-capable Guest Binary |
+| When | guest code keys a Hash by a pattern, then reads an equal one and one differing in options |
+| Then | the first answers the value and the second answers nothing |
+
+## `RX-356` An option bit the language does not name is dropped
+
+| Attribute | Value |
+| --- | --- |
+| relates | `RX-014`, `RX-198` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox over the regexp-capable Guest Binary |
+| When | guest code builds a pattern with such a bit, alone and beside the case flag |
+| Then | the pattern reports and compares by the bits the language names |
+
+## `RX-357` A group, condition, or reference the language cannot read is refused
+
+| Attribute | Value |
+| --- | --- |
+| relates | `RX-219`, `RX-272`, `RX-282` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox over the regexp-capable Guest Binary |
+| When | guest code compiles a condition on a pattern or of three choices, an unclosed name, or a group opening with `*` |
+| Then | each raises `RegexpError` |
+
+## `RX-358` A quantifier repeats what takes no text
+
+| Attribute | Value |
+| --- | --- |
+| relates | `RX-310`, `RX-351` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox over the regexp-capable Guest Binary |
+| When | guest code repeats an empty group, `\G`, and `\K`, and a look-around holding a group by `{0}` |
+| Then | each matches as though written once, and the last captures nothing |
+
+## `RX-360` An exact interval over case-insensitive text folds no several characters
+
+| Attribute | Value |
+| --- | --- |
+| relates | `RX-314`, `RX-315` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox over the regexp Guest Binary built with Unicode support |
+| When | guest code matches `s{2}` case-insensitively against `ß` |
+| Then | it does not match, where CRuby reads the interval as `ss` and matches |
+
+## `RX-361` A hyphen after a nested class is a hyphen
+
+| Attribute | Value |
+| --- | --- |
+| relates | `RX-339`, `RX-340` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox over the regexp-capable Guest Binary |
+| When | guest code matches `[A[x]-Z]` against `-` and against `B` |
+| Then | the hyphen alone matches, where CRuby ranges from the character before the nested class |

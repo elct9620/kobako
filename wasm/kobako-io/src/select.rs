@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use crate::io::{Direction, Stream, time_interval_of};
 use crate::socket::Readiness;
-use crate::{descriptors, errno, socket};
+use crate::{errno, socket};
 
 /// wasi-libc's `struct pollfd`.
 #[derive(Clone, Copy)]
@@ -299,21 +299,11 @@ fn wait_target_of(mrb: &Mrb, io: Value, events: c_short) -> Result<Readiness, Er
         return Ok(readiness);
     }
     let fd = crate::io::open_fd_of(mrb, io, crate::stream::REACH_REFUSAL)?;
-    let (opened, refusal) = match events {
-        POLLRDNORM => (
-            !descriptors::is_stdout_or_stderr(fd) && crate::io::is_opened_to_read(fd),
-            "not opened for reading",
-        ),
-        _ => (
-            descriptors::is_stdout_or_stderr(fd) || crate::io::is_opened_to_write(fd),
-            "not opened for writing",
-        ),
-    };
-    if opened {
-        Ok(Readiness::Pending(fd))
-    } else {
-        Err(errno::io_error(mrb, refusal))
+    match direction_of(events) {
+        Direction::Read => crate::io::ensure_readable(mrb, fd)?,
+        Direction::Write => crate::io::ensure_writable(mrb, fd)?,
     }
+    Ok(Readiness::Pending(fd))
 }
 
 /// One object a select names, the IO it stands for, and which of its sets it

@@ -173,3 +173,16 @@ A guest string carries no encoding. So a non-ASCII character shows as its bytes 
 | Given | a Sandbox over the default Guest Binary |
 | When | the script looks for `FTP`, `MailTo`, `LDAP`, the RFC 2396 parser, and `regexp`, then parses a `mailto` URI |
 | Then | none is defined, and the `mailto` URI parses as `URI::Generic` |
+
+## `UR-015` A script's reference with nobody before its host keeps no empty host
+
+| Attribute | Value |
+| --- | --- |
+| refines | `UR-001` |
+| relates | `UR-003` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox over the default Guest Binary |
+| When | the script parses `///x`, joins it to a base, and parses a host after a bare `@` |
+| Then | the first is the path `/x` on the base's host, and the last names no user, as CRuby's |

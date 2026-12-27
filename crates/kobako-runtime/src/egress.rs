@@ -360,7 +360,9 @@ impl<'a> Connection<'a> {
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Endpoint {
-    /// An exact name, a label-boundary wildcard, or an address.
+    /// An exact name, an address, a CIDR, `*.example.com` for every name
+    /// beneath one, or `*` for every name. A wildcard holds no literal
+    /// address, so a rule on it says nothing of one another endpoint opens.
     pub host: String,
     pub port: u16,
     pub protocol: Protocol,

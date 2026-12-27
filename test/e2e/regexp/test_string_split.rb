@@ -32,6 +32,12 @@ class TestRegexpStringSplit < Minitest::Test
                  "a zero-width split must count real splits toward a positive limit"
   end
 
+  # @behavior RX-349
+  def test_a_zero_width_match_right_after_another_splits
+    assert_equal %w[a a b], eval_regexp('"aab".split(/a\K/)'),
+                 "String#split must end a field at each match of a pattern that keeps what it matched"
+  end
+
   # @behavior RX-142
   def test_keeps_legitimate_empty_field
     assert_equal ["a", "", "b"], eval_regexp('"a,,b".split(/,/)'),
@@ -87,8 +93,8 @@ class TestRegexpStringSplit < Minitest::Test
 
   # @behavior RX-329
   def test_single_substitutions_over_many_matches_hold_one
-    sandbox = Kobako::Sandbox.new(wasm_path: REGEXP_WASM, memory_limit: 2 << 20)
+    sandbox = Kobako::Sandbox.new(wasm_path: REGEXP_WASM, memory_limit: 1 << 20)
     assert_equal 2_000, sandbox.eval("t = 'word ' * 2_000; count = 0; count += 1 while t.sub!(/w/, 'x'); count").value,
-                 "a loop of String#sub! over 10 KB of 2000 matches must finish within a 2 MiB memory_limit"
+                 "a loop of String#sub! over 10 KB of 2000 matches must finish within a 1 MiB memory_limit"
   end
 end

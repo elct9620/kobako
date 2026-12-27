@@ -25,6 +25,19 @@ module Kobako
       end
     end
 
+    # @behavior NW-319
+    def test_a_name_is_a_copy_of_its_own_as_utf8_text
+      name = +"café".b
+      given = entry(name)
+
+      assert_equal ["café", false], [given.name, name.frozen?],
+                   "Sandbox#egress given a binary String holding UTF-8 must name the entry by that text and " \
+                   "leave the String unfrozen"
+      assert_raises(ArgumentError, "Sandbox#egress of a name whose bytes are not UTF-8 must be refused") do
+        entry("\xFF".b)
+      end
+    end
+
     # @behavior NW-003
     def test_a_name_and_a_mount_path_never_meet
       @grants.register(Catalog::Mount.new(at: "/data", access: :read, filesystem: Filesystem::Tmpfs.new, policy: nil))
