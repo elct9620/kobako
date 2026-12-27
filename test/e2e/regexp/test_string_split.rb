@@ -32,6 +32,12 @@ class TestRegexpStringSplit < Minitest::Test
                  "a zero-width split must count real splits toward a positive limit"
   end
 
+  # @behavior RX-349
+  def test_a_zero_width_match_right_after_another_splits
+    assert_equal %w[a a b], eval_regexp('"aab".split(/a\K/)'),
+                 "String#split must end a field at each match of a pattern that keeps what it matched"
+  end
+
   # @behavior RX-142
   def test_keeps_legitimate_empty_field
     assert_equal ["a", "", "b"], eval_regexp('"a,,b".split(/,/)'),

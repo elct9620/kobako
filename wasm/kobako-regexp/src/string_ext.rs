@@ -378,6 +378,7 @@ fn each_field(
             push(*group)?;
         }
         last = span.whole.1;
+        matches.resume_at(last);
         splits += 1;
     }
     // An empty String has no field, whatever the limit.

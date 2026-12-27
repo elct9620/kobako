@@ -12,12 +12,8 @@ pub(crate) fn regexp_error(mrb: &Mrb, source: &str, detail: &str) -> Error {
     exception(mrb, mrb.exception_regexp_error(), &message)
 }
 
-pub(crate) fn replace_expression_error(mrb: &Mrb, replacement: &str) -> Error {
-    exception(
-        mrb,
-        mrb.exception_regexp_error(),
-        &format!("invalid replace expression: {replacement:?}"),
-    )
+pub(crate) fn runtime_error(mrb: &Mrb, message: &str) -> Error {
+    exception(mrb, mrb.exception_runtime_error(), message)
 }
 
 pub(crate) fn argument_error(mrb: &Mrb, message: &str) -> Error {
