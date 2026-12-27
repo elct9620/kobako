@@ -3,7 +3,7 @@
 //! that names the conversion, asked only when the value answers it.
 
 use beni::prelude::*;
-use beni::{Error, Float, Integer, IntoValue, Mrb, RString, Symbol, TryConvert, Value};
+use beni::{Error, Float, Integer, IntoValue, Mrb, RArray, RString, Symbol, TryConvert, Value};
 
 use crate::errno;
 
@@ -28,18 +28,30 @@ pub(crate) fn check_funcall(
 }
 
 /// `value` as CRuby's `rb_check_string_type` takes it: a String, or what its
-/// `to_str` answers, `None` for a value with no `to_str`; a `to_str` answering
-/// no String raises `TypeError`.
+/// `to_str` answers, `None` for a value with no `to_str` or whose `to_str`
+/// answers `nil`; any other answer raises `TypeError`.
 pub(crate) fn check_string_type(mrb: &Mrb, value: Value) -> Result<Option<RString>, Error> {
     if let Some(string) = RString::from_value(value) {
         return Ok(Some(string));
     }
-    match check_funcall(mrb, value, c"to_str")? {
+    match check_funcall(mrb, value, c"to_str")?.filter(|string| !string.is_nil()) {
         None => Ok(None),
         Some(string) => RString::from_value(string)
             .map(Some)
             .ok_or_else(|| errno::type_error(mrb, value)),
     }
+}
+
+/// `value` as CRuby's `rb_check_array_type` takes it: an Array, or what its
+/// `to_ary` answers, by the rule `check_string_type` reads a String by.
+pub(crate) fn check_array_type(mrb: &Mrb, value: Value) -> Result<Option<RArray>, Error> {
+    if let Some(array) = RArray::from_value(value) {
+        return Ok(Some(array));
+    }
+    check_funcall(mrb, value, c"to_ary")?
+        .filter(|array| !array.is_nil())
+        .map(|array| RArray::try_convert(array, mrb))
+        .transpose()
 }
 
 /// `value` as CRuby's `StringValue` takes it: a String, or what its `to_str`

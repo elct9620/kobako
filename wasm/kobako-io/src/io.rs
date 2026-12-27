@@ -39,7 +39,7 @@ use beni::{
     RTypedData, Symbol, TryConvert, TypedData, Value,
 };
 
-use crate::convert::{num2int, obj_as_string, to_int};
+use crate::convert::{check_array_type, num2int, obj_as_string, to_int};
 use crate::descriptors::SharedFd;
 use crate::errno::argument_error;
 use crate::gc::in_arena_scope;
@@ -404,19 +404,25 @@ fn io_print(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<(), Error> {
     print_to(mrb, self_, args)
 }
 
-/// Write each of `args` as a String to `out` through its `write`, as
+/// Hand each of `args`, or `$_` for none, to `out`'s `write`, as
 /// `rb_io_print` does for `IO#print` and `Kernel#print` alike.
 pub(crate) fn print_to(mrb: &Mrb, out: Value, args: &[Value]) -> Result<(), Error> {
+    if args.is_empty() {
+        return write_one(mrb, out, mrb.gv_get(c"$_")?);
+    }
     for &val in args {
-        in_arena_scope(mrb, || {
-            write_one(mrb, out, obj_as_string(mrb, val)?.as_value())
-        })?;
+        in_arena_scope(mrb, || write_one(mrb, out, val))?;
     }
     Ok(())
 }
 
 fn io_puts(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<(), Error> {
-    puts_lines(mrb, args, &mut |line| write_one(mrb, self_, line))
+    puts_to(mrb, self_, args)
+}
+
+/// Write `args` as lines to `out` through its `write`, as `rb_io_puts`.
+pub(crate) fn puts_to(mrb: &Mrb, out: Value, args: &[Value]) -> Result<(), Error> {
+    puts_lines(mrb, args, &mut |line| write_one(mrb, out, line))
 }
 
 /// Each piece `puts` writes for `args`, as CRuby's `rb_io_puts` takes them
@@ -444,10 +450,10 @@ fn puts_one(
     within: &mut Vec<i64>,
     emit: &mut dyn FnMut(Value) -> Result<(), Error>,
 ) -> Result<(), Error> {
-    // Downcast on the value's type tag, not its classname: the tag
-    // covers Array subclasses too, as an `is_a?(Array)` check does.
-    if let Some(ary) = RArray::from_value(val) {
-        let id = val.object_id();
+    if RString::from_value(val).is_none()
+        && let Some(ary) = check_array_type(mrb, val)?
+    {
+        let id = ary.as_value().object_id();
         if within.contains(&id) {
             return line_of(mrb, mrb.str_new_static(b"[...]").as_value(), emit);
         }
@@ -466,7 +472,7 @@ fn puts_one(
     })
 }
 
-/// `line`, then a newline unless it ends in one.
+/// `line` unless it is empty, then a newline unless it ends in one.
 fn line_of(
     mrb: &Mrb,
     line: Value,
@@ -474,9 +480,11 @@ fn line_of(
 ) -> Result<(), Error> {
     let s = line.to_r_string(mrb)?;
     // SAFETY: the slice is dropped before the next mruby call below.
-    let ends_nl = unsafe { s.as_slice(mrb) }.last() == Some(&b'\n');
-    emit(s.as_value())?;
-    if !ends_nl {
+    let last = unsafe { s.as_slice(mrb) }.last().copied();
+    if last.is_some() {
+        emit(s.as_value())?;
+    }
+    if last != Some(b'\n') {
         emit(mrb.str_new_static(b"\n").as_value())?;
     }
     Ok(())
@@ -491,16 +499,21 @@ fn io_printf(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<(), Error> {
 /// Write `args` formatted to `out` through its `write`, as `rb_io_write`
 /// writes what `rb_f_sprintf` made.
 pub(crate) fn printf_to(mrb: &Mrb, out: Value, args: &[Value]) -> Result<(), Error> {
-    let text = out.funcall(mrb, c"sprintf", args)?;
+    let text = qnil().as_value().funcall(mrb, c"sprintf", args)?;
     write_one(mrb, out, text)
 }
 
-/// A String's first character is its first byte in this non-UTF8 build;
+fn io_putc(mrb: &Mrb, self_: Value, obj: Value) -> Result<Value, Error> {
+    putc_to(mrb, self_, obj)
+}
+
+/// Write one character to `out` through its `write`, answering `obj`. A
+/// String's first character is its first byte in this non-UTF8 build;
 /// anything else is the C `int` its number converts to, its low byte
 /// written, as CRuby's `NUM2CHR` reads one.
-fn io_putc(mrb: &Mrb, self_: Value, obj: Value) -> Result<Value, Error> {
+pub(crate) fn putc_to(mrb: &Mrb, out: Value, obj: Value) -> Result<Value, Error> {
     if let Some(byte) = to_putc_byte(mrb, obj)? {
-        write_one(mrb, self_, mrb.str_new(&[byte])?.as_value())?;
+        write_one(mrb, out, mrb.str_new(&[byte])?.as_value())?;
     }
     Ok(obj)
 }
@@ -529,13 +542,13 @@ pub(crate) fn strbuf_length_of(mrb: &Mrb, length: Value) -> Result<usize, Error>
 }
 
 /// Write each of `args` inspected to `out` through its `write`, answering
-/// what `Kernel#p` answers, as `rb_p_write` does.
+/// what `Kernel#p` answers, as `rb_p_write` does. The newline is a `write`
+/// of its own, since a rebound `write` may take one argument.
 pub(crate) fn p_to(mrb: &Mrb, out: Value, args: &[Value]) -> Result<Value, Error> {
     for &val in args {
         in_arena_scope(mrb, || {
-            let insp: Value = val.funcall(mrb, c"inspect", ())?;
-            let nl = mrb.str_new_static(b"\n").as_value();
-            out.funcall::<_, _, Value>(mrb, c"write", [insp, nl])
+            write_one(mrb, out, val.funcall(mrb, c"inspect", ())?)?;
+            write_one(mrb, out, mrb.str_new_static(b"\n").as_value())
         })?;
     }
     Ok(match args {

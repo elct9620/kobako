@@ -2,23 +2,11 @@
 
 require "test_helper"
 
-# E2E — what the Kernel writers write to and how they take their arguments,
-# through real mruby, held to CRuby's: a rebound channel reached through its
-# write, printf and warn's argument forms, an IO with no p, and puts of an
-# Array holding itself.
+# E2E — how the Kernel writers take their arguments, through real mruby, held
+# to CRuby's: print of none, printf and warn's argument forms, an IO with no
+# p, and puts of an Array holding itself.
 class TestE2EIoWriters < Minitest::Test
   include E2eGuestHelper
-
-  # A channel answering only write sees every Kernel writer but puts, which
-  # CRuby hands to the rebound object's own puts.
-  REBOUND_SCRIPT = <<~RUBY
-    out = Class.new { attr_reader :got; def initialize; @got = []; end; def write(*s); @got << s.join; end }
-    $stdout = o = out.new
-    $stderr = e = out.new
-    print "a"; printf("%d", 1); p :b; warn "c"
-    $stdout = STDOUT; $stderr = STDERR
-    [o.got.join, e.got.join]
-  RUBY
 
   # A redefined to_s on Integer and Symbol, and an object whose to_s answers
   # no String, each written by IO#write, print, puts, and File.write.
@@ -40,13 +28,20 @@ class TestE2EIoWriters < Minitest::Test
                  "to_s, and one whose to_s answers no String by its description, as CRuby's rb_obj_as_string"
   end
 
-  # @behavior IO-049
-  def test_the_kernel_writers_reach_a_rebound_channel_through_its_write
-    execution = Kobako::Sandbox.new(wasm_path: REAL_WASM).eval(REBOUND_SCRIPT)
+  # @behavior IO-083
+  def test_print_with_no_argument_writes_the_last_line_read
+    source = '$_ = "kept"; print; $stdout.print; $_ = nil; print'
 
-    assert_equal ["a1:b\n", "c\n"], execution.value,
-                 "print, printf, p, and warn through Sandbox#eval must reach a rebound $stdout or $stderr " \
-                 "answering only write"
+    assert_equal "keptkept", Kobako::Sandbox.new(wasm_path: REAL_WASM).eval(source).stdout,
+                 "print and IO#print with no argument through Sandbox#eval must write $_, and nothing for nil"
+  end
+
+  # @behavior IO-084
+  def test_puts_takes_apart_what_answers_to_ary
+    source = "pair = Object.new; def pair.to_ary = [1, [nil, 2]]; puts pair"
+
+    assert_equal "1\n\n2\n", Kobako::Sandbox.new(wasm_path: REAL_WASM).eval(source).stdout,
+                 "puts through Sandbox#eval must write each element of what an object's to_ary answers"
   end
 
   # @behavior IO-050

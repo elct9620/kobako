@@ -17,6 +17,7 @@ The host end of this surface belongs with the Sandbox behaviors. It covers which
 - `test/e2e/test_io_write.rb`
 - `test/e2e/test_io_kernel.rb`
 - `test/e2e/test_io_writers.rb`
+- `test/e2e/test_io_rebound.rb`
 - `test/e2e/test_io_state.rb`
 - `test/e2e/test_io_wait.rb`
 - `test/e2e/test_io_position.rb`
@@ -475,8 +476,8 @@ The host end of this surface belongs with the Sandbox behaviors. It covers which
 | Step | Statement |
 | --- | --- |
 | Given | a sandbox whose script rebinds `$stdout` and `$stderr` to objects answering only `write` |
-| When | the script calls `print`, `printf`, `p`, and `warn` |
-| Then | each reaches the rebound object's `write`, as CRuby's `rb_io_write` does |
+| When | the script calls `print`, `printf`, `p`, `warn`, `puts`, and `putc` |
+| Then | each reaches the rebound object's `write`, as CRuby's `rb_io_write` does. A `puts` or `putc` of the object's own is called instead |
 
 ## `IO-050` printf and warn take their arguments as CRuby's do
 
@@ -549,6 +550,7 @@ The host end of this surface belongs with the Sandbox behaviors. It covers which
 | Given | a sandbox |
 | When | guest code warns with a Hash, then with a keyword `warn` does not take |
 | Then | standard error holds the Hash, and the keyword raises `ArgumentError` |
+
 ## `IO-056` A count given as a Float drops its fraction, and NaN raises RangeError
 
 | Step | Statement |
@@ -594,7 +596,6 @@ A script may close a standard stream, as CRuby lets it. Its descriptor stays ope
 | Given | a sandbox run with no input |
 | When | guest code reads the standard input to its end |
 | Then | it answers an empty String |
-
 ## `IO-060` An IO over the standard input reads
 
 | Step | Statement |
@@ -787,3 +788,51 @@ A script may close a standard stream, as CRuby lets it. Its descriptor stays ope
 | Given | a sandbox opened with a piped standard input holding two lines, its writer still open |
 | When | guest code reads one line, then waits on the standard input |
 | Then | the wait answers at once, as CRuby's asks its read buffer first, and the next read takes the second line |
+
+## `IO-082` A writer refuses a stream with no write
+
+| Attribute | Value |
+| --- | --- |
+| refines | `IO-049` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a script that set `$stdout` or `$stderr` to an object with no `write` |
+| When | it calls a Kernel writer over that stream |
+| Then | the call raises the `TypeError` CRuby raises at the assignment, since mruby assigns a global unasked |
+
+## `IO-083` print with no argument writes the last line read
+
+| Attribute | Value |
+| --- | --- |
+| relates | `IO-070` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a script whose `$_` holds a String, then `nil` |
+| When | it calls `print` with no argument, through `Kernel` and through a stream |
+| Then | the String is written, and `nil` writes nothing, as CRuby's `rb_io_print` does |
+
+## `IO-084` puts takes apart what answers to_ary
+
+| Attribute | Value |
+| --- | --- |
+| relates | `IO-053` |
+
+| Step | Statement |
+| --- | --- |
+| Given | an object whose `to_ary` answers an Array |
+| When | guest code puts it |
+| Then | each element is written on its own line, as an Array's are |
+
+## `IO-085` A reader a rebound `$stdin` lacks raises NoMethodError
+
+| Attribute | Value |
+| --- | --- |
+| refines | `IO-069` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a script that bound `$stdin` to an object with no reader of its own |
+| When | it calls `gets`, `readline`, or `readlines` |
+| Then | the call raises `NoMethodError`, as CRuby's does |
