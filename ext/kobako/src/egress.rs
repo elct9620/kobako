@@ -344,8 +344,9 @@ fn normalize_rule(
     Ok((rule.action == Action::Allow, rule.method, rule.path))
 }
 
-/// The rule taking `allow` on `method`, or any when `nil`, on paths `path`
-/// matches, each read as a Symbol or a String.
+/// The rule taking `allow` on `method`, or any when `nil` or `any`, on paths
+/// `path` matches, each read as a Symbol or a String, refused here when no
+/// request could match it, so the mistake shows where it was written.
 fn rule(
     ruby: &Ruby,
     allow: bool,
@@ -354,10 +355,14 @@ fn rule(
 ) -> Result<HttpRule, MagnusError> {
     let method = method
         .map(|method| to_text(ruby, method, "a rule's method"))
-        .transpose()?;
+        .transpose()?
+        .filter(|method| method != "any");
     let path = to_text(ruby, path, "a rule's path")?;
     let action = if allow { Action::Allow } else { Action::Deny };
-    Ok(HttpRule::new(action, method.as_deref(), path))
+    let rule = HttpRule::new(action, method.as_deref(), path);
+    rule.validate()
+        .map_err(|err| MagnusError::new(ruby.exception_arg_error(), err.to_string()))?;
+    Ok(rule)
 }
 
 /// `Kobako::Egress::Credential::Replace`: the runtime's own `replace`, built

@@ -294,6 +294,17 @@ impl HttpRule {
 }
 ```
 
+## `HttpRule::validate`
+
+Whether a request could match the rule. An invocation refuses the endpoint of one
+none could, and a caller may ask as it builds one.
+
+```rust
+impl HttpRule {
+    pub fn validate(&self) -> Result<(), EntryError> {}
+}
+```
+
 ## `Action`
 
 What an `HttpRule` does with a request it matches: allow it or deny it.

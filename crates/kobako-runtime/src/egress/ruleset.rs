@@ -433,6 +433,7 @@ impl Ruleset {
                         endpoint.host
                     )));
                 }
+                endpoint.rules.iter().try_for_each(HttpRule::validate)?;
                 Ok(Rule {
                     host,
                     port: endpoint.port,
@@ -797,6 +798,64 @@ mod tests {
              trailing slash, refuse a denied path however a lenient server spells it (a trailing \
              slash, another case) while an allow matches exactly, and pass any request to an \
              endpoint with no rules"
+        );
+    }
+
+    // @behavior NW-044
+    #[test]
+    fn a_denied_path_is_refused_percent_encoded_and_written_so_too() {
+        let rules =
+            Ruleset::new([Endpoint::new("api.example.com", 443)
+                .unwrap()
+                .with_rules(vec![
+                    HttpRule::new(Action::Allow, None, "/**"),
+                    HttpRule::new(Action::Deny, None, "/admin:keys"),
+                    HttpRule::new(Action::Deny, None, "/a%20b"),
+                    HttpRule::new(Action::Deny, None, "/caf\u{e9}"),
+                    HttpRule::new(Action::Deny, None, "/%2A"),
+                ])])
+            .unwrap();
+        let admit =
+            |path| rules.admits_request(&Host::parse("api.example.com").unwrap(), 443, "GET", path);
+        assert_eq!(
+            [
+                admit("/admin:keys"),
+                admit("/admin%3Akeys"),
+                admit("/ADMIN%3akeys/"),
+                admit("/a%20b"),
+                admit("/caf%C3%A9"),
+                admit("/*"),
+                admit("/admin%253Akeys"),
+                admit("/status"),
+            ],
+            [false, false, false, false, false, false, true, true],
+            "an endpoint denying a path must refuse it percent-encoded, whichever way the rule \
+             writes it, take an encoded star in the rule as the character, and pass any other path"
+        );
+    }
+
+    // @behavior NW-313
+    #[test]
+    fn a_rule_no_request_could_match_is_refused() {
+        let compiles = |method, path: &str| {
+            Ruleset::new([Endpoint::new("api.example.com", 443)
+                .unwrap()
+                .with_rules(vec![HttpRule::new(Action::Deny, method, path)])])
+            .is_ok()
+        };
+        assert_eq!(
+            [
+                compiles(None, "admin"),
+                compiles(None, ""),
+                compiles(Some("GET "), "/admin"),
+                compiles(Some(""), "/admin"),
+                compiles(None, "/admin"),
+                compiles(None, "**"),
+                compiles(Some("get"), "/admin"),
+            ],
+            [false, false, false, false, true, true, true],
+            "an endpoint's rule whose path starts with neither / nor *, or whose method is no HTTP \
+             token, must be refused, and any other kept"
         );
     }
 

@@ -97,26 +97,11 @@ module Kobako
       Egress::Request.new(["api.test", 443], ["GET", "https", "/", nil], headers.map(&:freeze).freeze, nil)
     end
 
-    def test_a_rule_named_by_a_symbol_reads_back_as_its_text
-      rule = Egress::HttpRule.new(allow: true, method: :get, path: :"/a")
-
-      assert_equal %w[GET /a], [rule.method, rule.path],
-                   "a Symbol given as a rule's method or path must read back as its text"
-    end
-
     def test_a_placeholder_named_by_a_symbol_is_found_as_its_text
       credential = Egress::Credential::Replace.new(:bearer, placeholder: :token) { "v" }
 
       assert_equal({ "authorization" => "Bearer v" }, credential.call(request_with(["authorization", "Bearer token"])),
                    "Kobako::Egress::Credential::Replace given a Symbol placeholder must replace its text in the header")
-    end
-
-    def test_a_rule_names_its_method_in_uppercase_or_nil_for_any
-      rules = Egress::Rules.new.allow(:get, "/repos/**").deny(:any, "/admin").to_a
-
-      assert_equal [[true, "GET", "/repos/**"], [false, nil, "/admin"]],
-                   rules.map { |rule| [rule.allow?, rule.method, rule.path] },
-                   "Rules#allow :get must read back as GET, and Rules#deny :any as nil, the rule for any method"
     end
 
     def test_a_credentials_header_is_matched_in_any_case

@@ -400,35 +400,62 @@ impl HttpRule {
         }
     }
 
+    /// Refuse a rule no request could match, whose path starts with neither
+    /// `/` nor `*` or whose method is no HTTP token, since a denial of nothing
+    /// would let through what it was written to refuse.
+    pub fn validate(&self) -> Result<(), EntryError> {
+        if !self.path.starts_with(['/', '*']) {
+            return Err(EntryError(format!(
+                "a rule's path must start with / or *, got {:?}",
+                self.path
+            )));
+        }
+        match self.method.as_deref() {
+            Some(method) if hyper::Method::from_bytes(method.as_bytes()).is_err() => {
+                Err(EntryError(format!(
+                    "a rule's method must be an HTTP token, got {method:?}"
+                )))
+            }
+            _ => Ok(()),
+        }
+    }
+
     /// Whether this rule speaks to `method` on `path`, the method in its own
     /// case, as RFC 9110 holds a method case-sensitive.
     pub(crate) fn matches(&self, method: &str, path: &str) -> bool {
-        self.method.as_deref().is_none_or(|own| own == method) && glob_matches(&self.path, path)
+        self.method.as_deref().is_none_or(|own| own == method)
+            && glob_matches(&self.path, path, |own, segment| own == segment)
     }
 
     /// Whether this rule speaks to `method` on `path` as a lenient server
-    /// routes it, ignoring case and a trailing slash, so that a deny refuses
-    /// every spelling such a server serves as the denied method and path.
+    /// routes it, each segment percent-decoded, ignoring case and a trailing
+    /// slash, so that a deny refuses every spelling such a server serves as
+    /// the denied method and path.
     pub(crate) fn matches_leniently(&self, method: &str, path: &str) -> bool {
-        let (pattern, path) = (self.path.to_ascii_lowercase(), path.to_ascii_lowercase());
-        let untrailed = |path: &str| -> String {
+        fn untrailed(path: &str) -> &str {
             match path.strip_suffix('/') {
-                Some(rest) if !rest.is_empty() => rest.to_string(),
-                _ => path.to_string(),
+                Some(rest) if !rest.is_empty() => rest,
+                _ => path,
             }
-        };
+        }
+        fn decoded(segment: &str) -> impl Iterator<Item = u8> {
+            percent_encoding::percent_decode_str(segment).map(|byte| byte.to_ascii_lowercase())
+        }
         self.method
             .as_deref()
             .is_none_or(|own| own.eq_ignore_ascii_case(method))
-            && glob_matches(&untrailed(&pattern), &untrailed(&path))
+            && glob_matches(untrailed(&self.path), untrailed(path), |own, segment| {
+                decoded(own).eq(decoded(segment))
+            })
     }
 }
 
 /// Whether `path` fits `pattern`, segment by segment, as a path glob does:
-/// `**` takes any number of segments and `*` one. It walks both once, going
-/// back only to the last `**`, as wildcard matching does, so a path the
-/// guest names costs at most its segments times the pattern's.
-fn glob_matches(pattern: &str, path: &str) -> bool {
+/// `**` takes any number of segments, `*` one, and any other the segment
+/// `same` answers true for. It walks both once, going back only to the last
+/// `**`, as wildcard matching does, so a path the guest names costs at most
+/// its segments times the pattern's.
+fn glob_matches(pattern: &str, path: &str, same: impl Fn(&str, &str) -> bool) -> bool {
     let pattern = pattern.split('/').collect::<Vec<_>>();
     let path = path.split('/').collect::<Vec<_>>();
     let (mut at, mut segment) = (0, 0);
@@ -441,7 +468,7 @@ fn glob_matches(pattern: &str, path: &str) -> bool {
                 last_any = Some((at + 1, segment));
                 at += 1;
             }
-            Some(&own) if own == "*" || own == path[segment] => {
+            Some(&own) if own == "*" || same(own, path[segment]) => {
                 at += 1;
                 segment += 1;
             }

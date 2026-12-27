@@ -54,6 +54,9 @@ if-addrs = "0.16.0"
 # host parser: an address in any IPv4 spelling, or a name as its A-label, so
 # the hooks and the endpoints judge one spelling of it.
 url = "2.5.8"
+# Decodes a request's path as url encodes one, so a denied path is refused
+# however it is encoded.
+percent-encoding = "2.3.2"
 # The outbound seam: hyper's HTTP/1 client, which binds to no async
 # runtime, driven on kobako's reactor and dialing only through kobako's
 # connector; no default feature, so it decompresses and redirects nothing.
