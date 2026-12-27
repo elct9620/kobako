@@ -3160,8 +3160,8 @@ endpoint "api.example.com", port: 443
 | Step | Statement |
 | --- | --- |
 | Given | a guest naming a host past the 255 bytes a DNS query carries, through the system resolver or a Mock |
-| When | it looks the name up |
-| Then | the lookup answers `name-unresolvable` at once, as glibc's `res_hnok` refuses it. No query is sent, and the lookup takes no place of the open connection limit |
+| When | it looks the name up, or sends an HTTP request to it |
+| Then | the lookup answers `name-unresolvable` at once, as glibc's `res_hnok` refuses it, and the request fails as one with no address. No query is sent, and the lookup takes no place of the open connection limit |
 
 ## `NW-251` A request body holds one socket buffer on the host
 
@@ -3894,7 +3894,7 @@ endpoint "api.example.com", port: 443
 | Step | Statement |
 | --- | --- |
 | Given | a Linux host whose name server keeps sending datagrams that answer no question the lookup asked |
-| When | the guest looks a name up |
+| When | the guest looks a name up, or sends an HTTP request that looks its host up |
 | Then | each datagram is dropped, and the lookup still gives the server up on time, as glibc's `send_dg` does. The run's own time limit still ends it, and a true reply among them still counts |
 
 ## `NW-309` A frozen buffer takes nothing from a socket

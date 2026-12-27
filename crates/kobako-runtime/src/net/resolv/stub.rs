@@ -18,7 +18,7 @@ use simple_dns::rdata::RData;
 use simple_dns::{CLASS, Name, Packet, PacketFlag, QCLASS, QTYPE, Question, RCODE, TYPE};
 
 use super::ReadyWaker;
-use crate::net::lookup::{LookupError, NS_MAXCDNAME, Resolving};
+use crate::net::lookup::{LookupError, Resolving, fits_query};
 use crate::reactor::{Reactor, Ready, Registration};
 
 /// glibc's `RES_TIMEOUT`, `RES_DFLRETRY`, `RES_MAXRETRANS`, `RES_MAXRETRY`,
@@ -64,12 +64,12 @@ fn read_config(path: &str) -> String {
 
 /// Whether `name` is a host name glibc's NSS `dns` service asks about, as
 /// `res_hnok` judges: one `ns_name_pton` can encode, each label of 1 to 63
-/// letters, digits, `-`, and `_`, the whole at most `NS_MAXCDNAME` bytes on
-/// the wire, the name not starting with `-`. `check_name` answers any other
-/// `HOST_NOT_FOUND` with no query.
+/// letters, digits, `-`, and `_`, the whole fitting a query, the name not
+/// starting with `-`. `check_name` answers any other `HOST_NOT_FOUND` with no
+/// query.
 fn is_host_name(name: &str) -> bool {
     !name.starts_with('-')
-        && name.len() + 2 <= NS_MAXCDNAME
+        && fits_query(name)
         && name.split('.').all(|label| {
             (1..=NS_MAXLABEL).contains(&label.len())
                 && label

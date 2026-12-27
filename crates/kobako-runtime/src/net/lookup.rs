@@ -22,7 +22,12 @@ use crate::wait::{PollTable, WaitQueueHead, poll_wait};
 
 /// glibc's `NS_MAXCDNAME`: the most bytes a name takes on the wire, its
 /// length bytes and root label counted.
-pub(crate) const NS_MAXCDNAME: usize = 255;
+const NS_MAXCDNAME: usize = 255;
+
+/// Whether a DNS query can carry `name`, as `ns_name_pton` encodes one.
+pub(crate) fn fits_query(name: &str) -> bool {
+    name.len() + 2 <= NS_MAXCDNAME
+}
 
 /// A name's addresses still coming, which the asking thread polls as it
 /// waits, as reqwest's `Resolving` is.
@@ -119,12 +124,16 @@ impl NameLookup {
     /// A lookup of `name` through `resolver` holding `charge`, which its
     /// caller already made, its query sent on the asking thread. The query
     /// holds the charge until it answers or the lookup drops and cancels it,
-    /// so a lookup nobody waits for gives its charge back at once.
+    /// so a lookup nobody waits for gives its charge back at once. A name no
+    /// query carries has no address, whatever the Resolver.
     pub(crate) fn start_holding(
         resolver: &dyn Resolver,
         name: String,
         charge: Arc<ConnectionCharge>,
     ) -> Arc<Self> {
+        if !fits_query(&name) {
+            return Self::with_answer(name, Err(LookupError::NoName));
+        }
         Self::query(resolver, name, charge, None)
     }
 
@@ -200,21 +209,15 @@ impl NameLookup {
         self.of_address
     }
 
-    /// The answer for a request waiting on the lookup, which the lookup's
-    /// wait queue wakes once it arrives; the answer is read again once the
-    /// request is added, so none arrives unseen.
+    /// The answer for a request waiting on the lookup. The request stands on
+    /// the lookup's wait queue before the query moves, as `LookupFile` does,
+    /// so a wake that comes meanwhile reaches it.
     pub(crate) fn poll_answer(
         &self,
         cx: &mut Context<'_>,
     ) -> Poll<Result<Vec<IpAddr>, LookupError>> {
-        if let Some(answer) = self.answer() {
-            return Poll::Ready(answer);
-        }
         self.wait.add(cx.waker());
-        match self.peek_answer() {
-            Some(answer) => Poll::Ready(answer),
-            None => Poll::Pending,
-        }
+        self.answer().map_or(Poll::Pending, Poll::Ready)
     }
 
     /// The name looked up, normalized.
@@ -228,10 +231,6 @@ impl NameLookup {
         if let Some(query) = &self.query {
             query.poll();
         }
-        self.peek_answer()
-    }
-
-    fn peek_answer(&self) -> Option<Result<Vec<IpAddr>, LookupError>> {
         self.answer
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -288,11 +287,14 @@ impl FileOperations for LookupFile {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::Ordering;
     use std::sync::mpsc;
+    use std::task::{Wake, Waker};
     use std::time::Duration;
 
     use super::super::connections::{try_charge, try_charge_within};
     use super::super::stack::testing::StallsLookups;
+    use super::super::testing::ResolvesNames;
     use super::*;
     use crate::reactor::testing::Tells;
     use crate::reactor::{Reactor, Ready};
@@ -315,6 +317,80 @@ mod tests {
             (true, 1),
             "a lookup dropped while its resolver has not answered must cancel the resolver's \
              query and leave the invocation's count and the process's at once"
+        );
+    }
+
+    /// A resolver whose query wakes its own task as it is polled, as one that
+    /// dropped a stray reply does, and answers on its third poll.
+    struct YieldsTwice;
+
+    impl Resolver for YieldsTwice {
+        fn resolve(&self, _name: &str) -> Resolving {
+            let mut polls = 0;
+            Box::pin(std::future::poll_fn(move |cx| {
+                polls += 1;
+                if polls > 2 {
+                    return Poll::Ready(Ok(vec!["127.0.0.1".parse().unwrap()]));
+                }
+                cx.waker().wake_by_ref();
+                Poll::Pending
+            }))
+        }
+    }
+
+    /// A request's task that tells as it is woken.
+    struct TellsWoken(Mutex<mpsc::Sender<()>>);
+
+    impl Wake for TellsWoken {
+        fn wake(self: Arc<Self>) {
+            let _ = self.0.lock().unwrap().send(());
+        }
+    }
+
+    // @behavior NW-308
+    #[test]
+    fn a_request_hears_a_wake_that_comes_as_it_polls_its_lookup() {
+        let charge = try_charge(&OpenConnections::new(None)).expect("the count has room");
+        let lookup = NameLookup::start_holding(&YieldsTwice, "app.test".into(), Arc::new(charge));
+        let (tx, woken) = mpsc::channel();
+        let waker = Waker::from(Arc::new(TellsWoken(Mutex::new(tx))));
+        let first = lookup.poll_answer(&mut Context::from_waker(&waker));
+        let heard = woken.try_recv().is_ok();
+        let second = lookup.poll_answer(&mut Context::from_waker(&waker));
+        assert_eq!(
+            (first, heard, second),
+            (
+                Poll::Pending,
+                true,
+                Poll::Ready(Ok(vec!["127.0.0.1".parse().unwrap()]))
+            ),
+            "an HTTP request whose host's lookup drops a stray reply must be woken to take the \
+             answer that follows, never left asleep until its timeout"
+        );
+    }
+
+    // @behavior NW-250
+    #[test]
+    fn a_request_to_a_name_no_dns_query_carries_asks_no_resolver() {
+        let resolver = ResolvesNames {
+            answers: Mutex::new(vec!["127.0.0.1".parse().unwrap()]),
+            ..ResolvesNames::default()
+        };
+        let answers = [254, 253].map(|len| {
+            let charge = try_charge(&OpenConnections::new(None)).expect("the count has room");
+            NameLookup::start_holding(&resolver, "a".repeat(len), Arc::new(charge)).answer()
+        });
+        assert_eq!(
+            (answers, resolver.lookups.load(Ordering::SeqCst)),
+            (
+                [
+                    Some(Err(LookupError::NoName)),
+                    Some(Ok(vec!["127.0.0.1".parse().unwrap()]))
+                ],
+                1
+            ),
+            "an HTTP request to a 254-byte host, past the 255 bytes a DNS query carries, must \
+             fail without asking the resolver, while a 253-byte one is asked"
         );
     }
 
