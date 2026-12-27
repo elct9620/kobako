@@ -118,15 +118,19 @@ The host refuses a payload past the budget as it refuses one nested too deep. Th
 
 A fault's text quotes the method name a payload carried, and an error record holds the lines the guest sent. Both grow only with those bytes, held to the message cap (→ [`envelope.md`](envelope.md) § Message Bounds).
 
-### NaN Keys
+Both frontends hold a payload to `kobako-codec`'s own count, so they refuse the same ones.
 
-A map key holding a NaN costs one more value for each such key the map already holds. The key may be the float itself, or an array or map with one inside.
+### Map Keys
 
-```
-a map's NaN-holding keys: the k-th costs 1 + (k - 1) values
-```
+A map key costs more than a value elsewhere, since the host's hash table reads all of it. Here a key holds `v` values, itself included.
 
-A hash table puts every such key in one bucket, and no NaN equals another. So n of them cost the host n²/2 comparisons. Charging them keeps that work in proportion to the budget, as `max_input_vars` bounds the keys of one request.
+| Key | Costs |
+|---|---|
+| a scalar, str, or Symbol | 1 |
+| an array or a map | `v`, and `v - 1` again |
+| one holding a NaN, the `k`-th in its map | as above, and `v × (k - 1)` more |
+
+The host hashes what a key holds once for each map the key is nested through. Every NaN hashes alike and equals no other, so a key holding one is compared with each before it. Charging both keeps the host's work in proportion to the budget, as `max_input_vars` bounds the keys of one request.
 
 ---
 

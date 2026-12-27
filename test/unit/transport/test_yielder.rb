@@ -47,7 +47,7 @@ class TestYielder < Minitest::Test
     yielder = yielder_answering(:ok, value: Array.new(262_144, 0))
 
     error = assert_raises(Kobako::Codec::InvalidTypeError) { yielder.yield }
-    assert_equal "payload holds more than 262144 values", error.message,
+    assert_equal "payload holds more values than its budget", error.message,
                  "a block answer holding more values than the budget must raise at the service's yield " \
                  "site rather than reach the service"
   end

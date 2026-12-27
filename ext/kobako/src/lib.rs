@@ -8,6 +8,7 @@ use magnus::{
 };
 
 mod caller;
+mod codec;
 mod current;
 mod egress;
 mod errors;
@@ -46,16 +47,17 @@ fn init(ruby: &Ruby) -> Result<(), Error> {
     egress::register(ruby, kobako)?;
     network::register(kobako)?;
     wire::register(kobako)?;
+    codec::register(kobako)?;
     Ok(())
 }
 
 /// The one place the boundary borrows an RString's bytes: the borrow lasts
-/// only while `copy` runs, and each caller here only copies the bytes, never
-/// calling into Ruby, so no Ruby allocation can move the RString between the
-/// borrow and the copy.
-fn with_bytes<T>(s: RString, copy: impl FnOnce(&[u8]) -> T) -> T {
+/// only while `read` runs, and each caller only copies or reads the bytes,
+/// never calling into Ruby, so nothing can move or change the RString
+/// meanwhile.
+fn with_bytes<T>(s: RString, read: impl FnOnce(&[u8]) -> T) -> T {
     // SAFETY: see item doc.
-    copy(unsafe { s.as_slice() })
+    read(unsafe { s.as_slice() })
 }
 
 /// An RString's bytes, copied out.

@@ -12,4 +12,6 @@ module Kobako
   def self.paths_collide?: (String path, String other) -> bool
 
   def self.max_handle_id: () -> Integer
+
+  def self.assert_payload_buildable: (String payload) -> void
 end
