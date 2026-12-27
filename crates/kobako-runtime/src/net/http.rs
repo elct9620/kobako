@@ -3027,14 +3027,15 @@ mod tests {
     /// counting into `asked` each time it is asked.
     fn bearer_credential(asked: &Arc<AtomicUsize>) -> Arc<dyn crate::egress::Credential> {
         let asked = asked.clone();
-        Arc::new(crate::egress::replace(
+        let credential = crate::egress::replace(
             crate::egress::Placement::Bearer,
             "kobako-token",
             move |_: &crate::egress::Request<'_>| {
                 asked.fetch_add(1, Ordering::SeqCst);
                 Ok(Some(crate::egress::Secret::new("s3cret")))
             },
-        ))
+        );
+        Arc::new(credential.expect("a guest may set the header"))
     }
 
     /// A header rewrite answering `edits` whatever the request.

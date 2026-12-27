@@ -487,10 +487,10 @@ pub struct CredentialUnavailable;
 
 The credential that replaces a placeholder in the header a placement names
 with the value a source answers. It asks the source only when the header
-carries the placeholder once.
+carries the placeholder once. A placeholder no request could carry is refused.
 
 ```rust
-pub fn replace<F>(placement: Placement, placeholder: impl Into<String>, source: F) -> impl Credential
+pub fn replace<F>(placement: Placement, placeholder: impl Into<String>, source: F) -> Result<impl Credential, EntryError>
 where
     F: Fn(&Request<'_>) -> Result<Option<Secret>, CredentialUnavailable> + Send + Sync + 'static {}
 ```

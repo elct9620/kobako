@@ -213,16 +213,31 @@ pub struct CredentialUnavailable;
 /// nothing for a request carrying none, and refuses one carrying more, as
 /// OpenShell leaves no second placeholder resolved, so a request grows by one
 /// secret at most. A basic pair is decoded to find the placeholder and
-/// encoded again.
+/// encoded again. An empty placeholder, or a header the guest may not set, is
+/// refused, as no request could carry it.
 pub fn replace<F>(
     placement: Placement,
     placeholder: impl Into<String>,
     source: F,
-) -> impl Credential
+) -> Result<impl Credential, EntryError>
 where
     F: Fn(&Request<'_>) -> Result<Option<Secret>, CredentialUnavailable> + Send + Sync + 'static,
 {
-    crate::net::credential::Replace::new(placement, placeholder.into(), source)
+    let placeholder = placeholder.into();
+    if placeholder.is_empty() {
+        return Err(EntryError("a credential's placeholder is empty".into()));
+    }
+    crate::net::to_field_name(placement.header()).map_err(|_| {
+        EntryError(format!(
+            "a credential's header is one the guest may not set: {}",
+            placement.header()
+        ))
+    })?;
+    Ok(crate::net::credential::Replace::new(
+        placement,
+        placeholder,
+        source,
+    ))
 }
 
 /// An entry's policies, one hook per decision point, as an LSM registers a
@@ -615,6 +630,28 @@ mod tests {
             (endpoint.protocol, endpoint.addresses),
             (Protocol::Http, vec![Addresses::Public]),
             "Endpoint::new with only a host and a port must speak HTTP and lead to the public set"
+        );
+    }
+
+    // @behavior NW-322
+    #[test]
+    fn a_credential_no_request_could_carry_is_refused() {
+        let made = |placement, placeholder: &str| {
+            replace(placement, placeholder, |_: &Request<'_>| Ok(None)).is_ok()
+        };
+        let header = |name: &str| Placement::Header(name.into());
+        assert_eq!(
+            [
+                made(Placement::Bearer, "token"),
+                made(header("X-Api-Key"), "token"),
+                made(Placement::Bearer, ""),
+                made(header("Host"), "token"),
+                made(header("x api key"), "token"),
+                made(header(""), "token"),
+            ],
+            [true, true, false, false, false, false],
+            "egress::replace must refuse an empty placeholder and a header the guest may not set, \
+             since no request could carry the placeholder there"
         );
     }
 

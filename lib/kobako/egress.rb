@@ -39,7 +39,7 @@ module Kobako
     class Endpoint < Data.define(:host, :port, :protocol, :addresses, :rules)
       def initialize(host:, port:, protocol: UNWRITTEN, addresses: UNWRITTEN, rules: UNWRITTEN)
         options = { protocol:, addresses:, rules: }.reject { |_, value| value.equal?(UNWRITTEN) }
-        %i[addresses rules].each { |field| options[field] = Array(options[field]).freeze if options.key?(field) }
+        %i[addresses rules].each { |field| options[field] = [*options[field]].freeze if options.key?(field) }
         host, port, protocol, addresses, rules = Egress.normalize_endpoint(host, port, options)
         super
       end

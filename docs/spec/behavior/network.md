@@ -107,6 +107,7 @@ endpoint "api.example.com", port: 443
 - `test/e2e/test_network_udp_wait.rb`
 - `test/parity/test_network.rb`
 - `test/unit/catalog/test_egress.rb`
+- `test/unit/catalog/test_egress_credential.rb`
 - `test/unit/catalog/test_egress_rule.rb`
 - `crates/kobako/tests/integration/egress.rs`
 - `crates/kobako-runtime/src/egress.rs`
@@ -4012,7 +4013,7 @@ endpoint "api.example.com", port: 443
 | --- | --- |
 | Given | an endpoint whose host or `addresses` is an IPv4-mapped address or prefix |
 | When | the guest connects to the IPv4 address inside |
-| Then | the endpoint holds it, as every address is judged as the IPv4 one it carries. A host carrying one as a compatible or a NAT64 address is refused |
+| Then | the endpoint holds it, as every address is judged as the IPv4 one it carries. A host carrying one as a compatible or a NAT64 address is refused. So is one carrying it in a prefix shorter than 96 |
 
 ## `NW-318` A UDP socket reaches a second peer wherever the first was
 

@@ -276,23 +276,25 @@ fn parse_host(host: &str) -> Result<Pattern, EntryError> {
 
 /// The prefix the endpoint of `host` holds `net` at `prefix` as, by the
 /// address `to_screened` judges: an IPv4-mapped one is the IPv4 prefix inside.
-/// Any other whose addresses each carry an IPv4 one is refused, as every
-/// address in it is judged as the IPv4 one and none would match.
+/// Any other written with an address carrying an IPv4 one is refused, a prefix
+/// too short to hold those alone among them, as each is judged as the IPv4
+/// one and none would match.
 fn to_screened_net(net: IpAddr, prefix: u8, host: &str) -> Result<(IpAddr, u8), EntryError> {
     let IpAddr::V6(v6) = net else {
         return Ok((net, prefix));
     };
-    let Some(inner) = prefix.checked_sub(96) else {
+    let Some(v4) = to_v4(v6) else {
         return Ok((net, prefix));
     };
-    match (v6.to_ipv4_mapped(), to_v4(v6)) {
-        (Some(v4), _) => Ok((v4.into(), inner)),
-        (None, Some(v4)) => Err(EntryError(format!(
-            "an endpoint's address carries an IPv4 one and is judged as it, so write {v4}/{inner} \
-             instead: {host}"
-        ))),
-        (None, None) => Ok((net, prefix)),
-    }
+    let (v4, inner) = match prefix.checked_sub(96) {
+        Some(inner) if v6.to_ipv4_mapped().is_some() => return Ok((v4.into(), inner)),
+        Some(inner) => (v4, inner),
+        None => (Ipv4Addr::UNSPECIFIED, 0),
+    };
+    Err(EntryError(format!(
+        "an endpoint's address carries an IPv4 one and is judged as it, so write {v4}/{inner} \
+         instead: {host}"
+    )))
 }
 
 /// The address an endpoint judges `ip` as, the IPv4 one an IPv6 address
@@ -875,10 +877,18 @@ mod tests {
                 admits("::ffff:128.0.0.0/104"),
                 leads("::ffff:127.0.0.0", 104),
                 ["64:ff9b::7f00:1", "64:ff9b::/96", "::1", "2001:db8::/96"].map(built),
+                ["64:ff9b::/64", "::ffff:0:0/90", "::/0"].map(built),
             ),
-            ([true; 3], false, 1, [false, false, true, true]),
+            (
+                [true; 3],
+                false,
+                1,
+                [false, false, true, true],
+                [false, false, true],
+            ),
             "an endpoint's host or addresses written as an IPv4-mapped address must hold the IPv4 \
-             address inside, and a host carrying an IPv4 one any other way must be refused"
+             address inside, and a host carrying an IPv4 one any other way, or in a prefix \
+             shorter than 96, must be refused"
         );
     }
 
@@ -896,9 +906,10 @@ mod tests {
                 ("64:ff9b::/96", "0.0.0.0/0"),
                 ("64:ff9b::a00:0/104", "10.0.0.0/8"),
                 ("64:ff9b::7f00:1", "127.0.0.1/32"),
+                ("::ffff:10.0.0.0/90", "0.0.0.0/0"),
             ]
             .map(|(host, ipv4)| refusal(host).contains(&format!("write {ipv4} instead"))),
-            [true; 3],
+            [true; 4],
             "refusing an endpoint's host for the IPv4 address it carries must name the IPv4 prefix \
              reaching the same addresses"
         );
