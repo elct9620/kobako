@@ -16,7 +16,7 @@ mod globals;
 mod render;
 mod replace;
 
-pub(crate) use globals::{set_span_globals, settle_span_globals};
+pub(crate) use globals::{Subject, set_span_globals, settle_span_globals};
 pub(crate) use replace::{MatchSpan, expand_replacement, match_spans};
 
 use crate::errors::{argument_error, regexp_error, type_error};
@@ -425,9 +425,9 @@ fn rx_last_match(mrb: &Mrb, _self: Value) -> Result<Value, Error> {
 
 /// Refreshes the derived globals too, which assigning `$~` directly cannot:
 /// mruby stores it as a plain variable.
-fn rx_set_last_match(mrb: &Mrb, _self: Value, value: Value) -> Value {
-    globals::set_last_match(mrb, value);
-    value
+fn rx_set_last_match(mrb: &Mrb, _self: Value, value: Value) -> Result<Value, Error> {
+    globals::set_last_match(mrb, value)?;
+    Ok(value)
 }
 
 fn rx_escape(mrb: &Mrb, _self: Value, text: Value) -> Result<Value, Error> {
@@ -449,7 +449,8 @@ fn do_match(mrb: &Mrb, regexp: Value, subject: String, pos: usize) -> Result<Val
             let names = match_names(state);
             // `captures` (and its borrow of `subject`) ends here, so the match
             // can take ownership of `subject` instead of cloning it.
-            Ok(globals::finalize(mrb, regexp, subject, groups, names))
+            let subject = Subject::new(mrb, subject)?;
+            Ok(globals::finalize(mrb, regexp, &subject, groups, names))
         }
         Ok(None) => {
             globals::clear_globals(mrb);

@@ -4,8 +4,10 @@
 use crate::matchdata::{self, MatchState};
 use beni::prelude::*;
 use beni::value::qnil;
-use beni::{Mrb, Value};
+use beni::{Error, Mrb, RString, Value};
 use core::ffi::CStr;
+use core::ops::Deref;
+use std::sync::Arc;
 
 use super::replace::MatchSpan;
 use super::{match_names, read_state};
@@ -15,22 +17,62 @@ const NUMBERED_GLOBALS: [&CStr; 9] = [
     c"$1", c"$2", c"$3", c"$4", c"$5", c"$6", c"$7", c"$8", c"$9",
 ];
 
+/// What a method matches against, held once however many matches it finds:
+/// each `MatchData` shares the characters, and `` $` `` and `$'` are cut from
+/// the String without copying its bytes.
+pub(crate) struct Subject {
+    chars: Arc<String>,
+    text: RString,
+}
+
+impl Subject {
+    pub(crate) fn new(mrb: &Mrb, chars: String) -> Result<Self, Error> {
+        Self::from_shared(mrb, Arc::new(chars))
+    }
+
+    fn from_shared(mrb: &Mrb, chars: Arc<String>) -> Result<Self, Error> {
+        let text = mrb.str_new(chars.as_bytes())?;
+        Ok(Self { chars, text })
+    }
+
+    /// The bytes from `start` to `end`, as a String of its own.
+    fn slice(&self, mrb: &Mrb, (start, end): (usize, usize)) -> Option<Value> {
+        // A slice of a String the guest holds stays within the length limit,
+        // so one that cannot be made never arises.
+        let bytes = &self.chars.as_bytes()[start..end];
+        mrb.str_new(bytes).ok().map(|slice| slice.as_value())
+    }
+
+    /// As `slice`, sharing the String's bytes. mruby counts a character as
+    /// one byte here, built without `MRB_UTF8_STRING`.
+    fn shared_slice(&self, mrb: &Mrb, (start, end): (usize, usize)) -> Option<Value> {
+        self.text
+            .substr(mrb, isize::try_from(start).ok()?, end - start)
+            .map(|slice| slice.as_value())
+    }
+}
+
+impl Deref for Subject {
+    type Target = str;
+
+    fn deref(&self) -> &str {
+        &self.chars
+    }
+}
+
 pub(super) fn finalize(
     mrb: &Mrb,
     regexp: Value,
-    subject: String,
+    subject: &Subject,
     groups: Vec<Option<(usize, usize)>>,
     names: Vec<(String, Vec<usize>)>,
 ) -> Value {
-    // Set the derived globals from borrows first, then hand the subject and
-    // group spans to the `MatchData` by move — the match owns them outright, so
-    // neither is cloned.
-    set_derived(mrb, &subject, &groups);
+    set_derived(mrb, subject, &groups);
     let md = matchdata::build(
         mrb,
         regexp,
         MatchState {
-            subject,
+            subject: subject.chars.clone(),
             groups,
             names,
         },
@@ -41,52 +83,45 @@ pub(super) fn finalize(
 
 /// The derived globals are views of `$~`, so every path that sets `$~`
 /// refreshes them from this one routine.
-fn set_derived(mrb: &Mrb, subject: &str, groups: &[Option<(usize, usize)>]) {
-    // A slice of a subject the guest already holds stays within the string
-    // length limit, so a slice that cannot be made never arises.
-    let slice = |bytes: &[u8]| mrb.str_new(bytes).ok().map(|text| text.as_value());
-    let subject = subject.as_bytes();
+fn set_derived(mrb: &Mrb, subject: &Subject, groups: &[Option<(usize, usize)>]) {
+    let slice = |span| subject.slice(mrb, span);
     let whole = groups.first().copied().flatten();
-    set_global(mrb, c"$&", whole.and_then(|(s, e)| slice(&subject[s..e])));
-    set_global(mrb, c"$`", whole.and_then(|(s, _)| slice(&subject[..s])));
-    set_global(mrb, c"$'", whole.and_then(|(_, e)| slice(&subject[e..])));
+    set_global(mrb, c"$&", whole.and_then(slice));
+    let before = whole.and_then(|(start, _)| subject.shared_slice(mrb, (0, start)));
+    set_global(mrb, c"$`", before);
+    let after = whole.and_then(|(_, end)| subject.shared_slice(mrb, (end, subject.len())));
+    set_global(mrb, c"$'", after);
     // $+ is the last capture group that participated (MRI semantics): the
     // highest-numbered non-nil group, nil when the pattern has no groups.
     let last_group = groups.iter().skip(1).rev().find_map(|group| *group);
-    set_global(
-        mrb,
-        c"$+",
-        last_group.and_then(|(s, e)| slice(&subject[s..e])),
-    );
+    set_global(mrb, c"$+", last_group.and_then(slice));
     for (i, name) in NUMBERED_GLOBALS.iter().enumerate() {
-        let value = groups
-            .get(i + 1)
-            .copied()
-            .flatten()
-            .and_then(|(s, e)| slice(&subject[s..e]));
+        let value = groups.get(i + 1).copied().flatten().and_then(slice);
         set_global(mrb, name, value);
     }
 }
 
 /// A non-`MatchData` value leaves no captures to view, so the derived
 /// globals clear.
-pub(super) fn set_last_match(mrb: &Mrb, value: Value) {
+pub(super) fn set_last_match(mrb: &Mrb, value: Value) -> Result<(), Error> {
     let _ = mrb.gv_set(c"$~", value);
     match matchdata::read_state(mrb, value) {
-        Some(state) => set_derived(mrb, &state.subject, &state.groups),
+        Some(state) => {
+            let subject = Subject::from_shared(mrb, state.subject.clone())?;
+            set_derived(mrb, &subject, &state.groups);
+        }
         None => clear_derived(mrb),
     }
+    Ok(())
 }
 
 /// Run before each block call, so the block reads the match it was handed.
-pub(crate) fn set_span_globals(mrb: &Mrb, regexp: Value, subject: &str, span: &MatchSpan) {
+pub(crate) fn set_span_globals(mrb: &Mrb, regexp: Value, subject: &Subject, span: &MatchSpan) {
     let mut groups = Vec::with_capacity(span.groups.len() + 1);
     groups.push(Some(span.whole));
     groups.extend(span.groups.iter().copied());
     let names = read_state(mrb, regexp).map_or_else(Vec::new, match_names);
-    // A gsub/scan block reuses one subject across iterations, so each match's
-    // `MatchData` takes its own owned copy.
-    finalize(mrb, regexp, subject.to_owned(), groups, names);
+    finalize(mrb, regexp, subject, groups, names);
 }
 
 /// What a method that found every match at once leaves behind: the given
@@ -94,7 +129,7 @@ pub(crate) fn set_span_globals(mrb: &Mrb, regexp: Value, subject: &str, span: &M
 pub(crate) fn settle_span_globals(
     mrb: &Mrb,
     regexp: Value,
-    subject: &str,
+    subject: &Subject,
     span: Option<&MatchSpan>,
 ) {
     match span {

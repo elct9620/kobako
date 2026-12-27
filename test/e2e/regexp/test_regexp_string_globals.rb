@@ -77,4 +77,26 @@ class TestRegexpStringGlobals < Minitest::Test
     assert_equal "x", eval_regexp('"x" =~ /x/; "a b".split(/ /); $~[0]'),
                  "String#split must leave $~ as it was"
   end
+
+  MANY_MATCHES = <<~RUBY
+    text = "lorem ipsum dolor 12, " * 4_600
+    upcased = text.gsub(/[a-z]+/) { |word| word.upcase }
+    letters = 0
+    text.scan(/[a-z]+/) { |word| letters += word.size }
+    turns = 0
+    raised = begin
+      text.gsub(/[a-z]+/) { |word| (turns += 1) == 9_000 ? raise(ArgumentError, "at \#{word}") : word }
+    rescue ArgumentError => e
+      GC.start
+      e.message
+    end
+    [upcased == "LOREM IPSUM DOLOR 12, " * 4_600, letters, raised, $~.pre_match.size, $`.size + $&.size + $'.size]
+  RUBY
+
+  # @behavior RX-328
+  def test_a_block_over_many_matches_holds_what_one_takes
+    assert_equal [true, 69_000, "at dolor", 65_990, 101_200], eval_regexp(MANY_MATCHES),
+                 "String#gsub and String#scan with a block over 100 KB of short words must finish within the " \
+                 "default memory_limit, and an exception a block raises must reach the script with $~ at its match"
+  end
 end
