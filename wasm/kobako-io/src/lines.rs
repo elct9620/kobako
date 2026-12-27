@@ -108,9 +108,12 @@ pub(crate) fn gets<S: LineSource>(
     if let (_, Some(0), _) = line_args {
         source.ensure_readable(mrb)?;
     }
-    let line = match take_line(mrb, &mut source, &line_args)? {
+    let line = take_line(mrb, &mut source, &line_args)?;
+    // The earlier line goes first, so a long one's room is free for the next.
+    mrb.gv_set(c"$_", qnil())?;
+    let line = match line {
         Some(line) => str_from_read(mrb, &line)?.as_value(),
-        None => qnil().as_value(),
+        None => return Ok(qnil().as_value()),
     };
     mrb.gv_set(c"$_", line)?;
     Ok(line)
