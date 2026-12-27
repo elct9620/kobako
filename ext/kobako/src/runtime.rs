@@ -707,8 +707,8 @@ impl Runtime {
         held: Option<&HeldPipes>,
     ) -> Result<RunOutput, MagnusError> {
         let ruby = Ruby::get().expect("Ruby thread");
-        let open_frames = Arc::<bridge::OpenFrames>::default();
-        let handler = handler(on_dispatch, open_frames.clone());
+        let yielder_stack = Arc::<bridge::YielderStack>::default();
+        let handler = handler(on_dispatch, yielder_stack.clone());
         let preamble = setup.entry::<&SealedPreamble>(0)?.0.clone();
         let runtime = self.runtime.clone();
         let buffer = sampled.then(|| Arc::new(TraceBuffer::new().with_content(content)));
@@ -753,7 +753,7 @@ impl Runtime {
         // as they do running out of the guest's own.
         let overflow = pending_error
             .as_ref()
-            .and_then(|pending_error| open_frames.overflow_of(&ruby, pending_error.error()));
+            .and_then(|pending_error| yielder_stack.overflow_of(&ruby, pending_error.error()));
         let pending_error = pending_error.filter(|_| overflow.is_none());
         if overflow.is_some() {
             snapshot.completion = Completion::Trap(Trap::Host(
@@ -846,13 +846,13 @@ fn to_profile_name(ruby: &Ruby, profile: Profile) -> StaticSymbol {
 /// (the safety contract on `kobako_runtime::runtime::Runtime`).
 fn handler(
     on_dispatch: Value,
-    open_frames: Arc<bridge::OpenFrames>,
+    yielder_stack: Arc<bridge::YielderStack>,
 ) -> Option<Arc<dyn DispatchHandler>> {
     if on_dispatch.is_nil() {
         return None;
     }
     Some(Arc::new(bridge::RubyDispatchHandler::new(
         Opaque::from(on_dispatch),
-        open_frames,
+        yielder_stack,
     )) as Arc<dyn DispatchHandler>)
 }
