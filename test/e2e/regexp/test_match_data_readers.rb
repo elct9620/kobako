@@ -33,6 +33,25 @@ class TestRegexpMatchDataReaders < Minitest::Test
                  "MatchData#string must answer the subject the pattern was matched against"
   end
 
+  # @behavior RX-365
+  def test_inspect_reads_each_group_beside_its_number_or_name
+    code = '[/(x)(y)?/.match("xz"), /(?<a>x)(?<b>y)?/.match("xz"), /x/.match("x")].map(&:inspect)'
+
+    assert_equal ['#<MatchData "x" 1:"x" 2:nil>', '#<MatchData "x" a:"x" b:nil>', '#<MatchData "x">'],
+                 eval_regexp(code),
+                 "MatchData#inspect must read the whole match, then each capture beside its number or name (MRI)"
+  end
+
+  # @behavior RX-366
+  def test_matches_are_equal_by_pattern_text_and_offsets
+    code = 'm = /(x)/.match("xzx"); ' \
+           '[/(x)/.match("xzx"), m.dup, /(x)/.match("xz"), /(x)/i.match("xzx"), /(x)/.match("xzx", 1), 1].' \
+           "map { |other| m == other }"
+
+    assert_equal [true, true, false, false, false, false], eval_regexp(code),
+                 "MatchData#== must hold for the same pattern, text, and offsets, and for nothing else (MRI)"
+  end
+
   # @behavior RX-205
   def test_clone_carries_the_same_snapshot_as_dup
     assert_equal true, eval_regexp("#{MATCH}; c = m.clone; d = m.dup; c.to_a == d.to_a && c.offset(1) == d.offset(1)"),

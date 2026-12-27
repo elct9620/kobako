@@ -21,6 +21,15 @@ class TestRegexpInspect < Minitest::Test
                  "a source containing / through Regexp#inspect must escape it to \\/"
   end
 
+  # @behavior RX-061
+  def test_escapes_a_slash_once_in_every_rendering
+    code = 're = Regexp.new("a\\\\/b/c"); [re.source, re.inspect, re.to_s, Regexp.new(re.to_s).match?("a/b/c")]'
+
+    assert_equal ["a\\/b/c", "/a\\/b\\/c/", "(?-mix:a\\/b\\/c)", true], eval_regexp(code),
+                 "a source holding an escaped and a bare / must render each escaped once through " \
+                 "Regexp#inspect and #to_s, and the string form must still match them (MRI)"
+  end
+
   # @behavior RX-062
   def test_keeps_whitespace_controls_literal
     assert_equal "/a\nb/", eval_regexp('Regexp.new("a\nb").inspect'),

@@ -551,8 +551,8 @@ Memoizing a compiled pattern is meant to be invisible, so its scenarios assert r
 | Step | Statement |
 | --- | --- |
 | Given | a Sandbox over the regexp-capable Guest Binary |
-| When | guest code inspects a pattern whose source holds a slash |
-| Then | the slash renders escaped |
+| When | guest code inspects a pattern whose source holds a slash, bare or escaped, or asks its string form |
+| Then | the slash renders escaped once |
 
 ## `RX-062` A whitespace control renders as itself
 

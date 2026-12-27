@@ -385,7 +385,7 @@ fn rx_inspect(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
     };
     let text = format!(
         "/{}/{}",
-        render::inspect_source(&state.source),
+        render::expr_str(&state.source),
         render::enabled_flags(state.options)
     );
     Ok(mrb.str_new(text.as_bytes())?.as_value())
@@ -399,6 +399,7 @@ fn rx_to_s(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
         Some((enabled, disabled, inner)) => ((state.options | enabled) & !disabled, inner),
         None => (state.options, state.source.as_str()),
     };
+    let body = render::expr_str(body);
     let (on, off) = render::on_off_flags(options);
     let text = if off.is_empty() {
         format!("(?{on}:{body})")

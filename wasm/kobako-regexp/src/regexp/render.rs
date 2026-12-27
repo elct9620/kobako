@@ -93,12 +93,18 @@ pub(super) fn lift_inline_group(source: &str) -> Option<(i64, i64, &str)> {
     }
 }
 
-/// Matches MRI: whitespace controls pass through literally while other
+/// The source as MRI's `rb_reg_expr_str` writes it between slashes: an escape
+/// stays as written, whitespace controls pass through literally, and other
 /// controls render as `\xHH`.
-pub(super) fn inspect_source(source: &str) -> String {
+pub(super) fn expr_str(source: &str) -> String {
     let mut out = String::with_capacity(source.len());
-    for c in source.chars() {
+    let mut chars = source.chars();
+    while let Some(c) = chars.next() {
         match c {
+            '\\' => {
+                out.push(c);
+                out.extend(chars.next());
+            }
             '/' => out.push_str("\\/"),
             '\t' | '\n' | '\u{0b}' | '\u{0c}' | '\r' => out.push(c),
             c if c.is_control() => {
