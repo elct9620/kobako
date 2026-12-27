@@ -181,7 +181,9 @@ patches, not a kobako release.
 | Linux | the distribution's CA bundle, or `SSL_CERT_FILE` | none |
 
 The store is read once per process, when the first egress entry is made. Revocation
-fetches on macOS and Windows are host egress no endpoint judges. Setting
+fetches on macOS and Windows are host egress no endpoint judges. The system makes
+each inside its own call, which no `timeout` ends, so a slow responder holds a run
+past its deadline. Windows gives up after 10 seconds, macOS by its own limits. Setting
 `SSL_CERT_FILE` changes what every guest trusts, and an inspection root installed
 on the host sees each credential set.
 
