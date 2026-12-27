@@ -17,7 +17,7 @@ mod render;
 mod replace;
 
 pub(crate) use globals::{Subject, set_span_globals, settle_span_globals};
-pub(crate) use replace::{MatchSpan, expand_replacement, match_spans};
+pub(crate) use replace::{MatchSpan, expand_replacement, matches};
 
 use crate::errors::{argument_error, regexp_error, type_error};
 use crate::translate;

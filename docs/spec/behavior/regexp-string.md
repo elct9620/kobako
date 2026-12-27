@@ -609,3 +609,29 @@ scanning, substituting   reads a String as literal characters
 | Given | a Sandbox over the regexp-capable Guest Binary |
 | When | guest code searches or splits by a pattern with a third argument |
 | Then | each is refused for its argument count |
+
+## `RX-329` A method searches no further than the matches it needs
+
+| Attribute | Value |
+| --- | --- |
+| refines | `RX-121` |
+| relates | `RX-126`, `RX-328` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox over the regexp-capable Guest Binary, and a text past whose first match the pattern exceeds its backtracking limit |
+| When | guest code substitutes once, splits in two, and leaves a scan's block at the first match |
+| Then | each answers, as CRuby's stops there. A loop of single substitutions over many matches so holds one match at a time |
+
+## `RX-330` Splitting with a block hands each field over
+
+| Attribute | Value |
+| --- | --- |
+| refines | `RX-124` |
+| relates | `RX-208`, `RX-210`, `RX-137` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox over the regexp-capable Guest Binary |
+| When | guest code splits a String with a block, by a pattern, by a String, and by nothing |
+| Then | the block takes the fields the array would hold, in order, and the String itself is the answer |

@@ -124,7 +124,7 @@ pub(crate) fn set_span_globals(mrb: &Mrb, regexp: Value, subject: &Subject, span
     finalize(mrb, regexp, subject, groups, names);
 }
 
-/// What a method that found every match at once leaves behind: the given
+/// What a method that went through its matches leaves behind: the given
 /// match, or nothing when it found none.
 pub(crate) fn settle_span_globals(
     mrb: &Mrb,
