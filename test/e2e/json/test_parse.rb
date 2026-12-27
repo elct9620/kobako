@@ -95,6 +95,14 @@ class TestJsonParse < Minitest::Test
                  "the guest as the lookup's own error, which the guest rescues"
   end
 
+  # @behavior JS-066
+  def test_a_member_named_as_the_parser_marks_numbers_is_a_member
+    text = '{"$serde_json::private::Number":"5"}'
+    assert_equal [{ "$serde_json::private::Number" => "5" }, text],
+                 eval_json("h = JSON.parse('#{text}'); [h, JSON.generate(h)]"),
+                 "JSON.parse of #{text} must answer a Hash holding that member, which JSON.generate writes back"
+  end
+
   # @behavior JS-062
   def test_a_source_that_is_not_a_string_is_refused
     %w[1 :a nil].each { |source| assert_guest_raises("TypeError", "JSON.parse(#{source})") }

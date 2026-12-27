@@ -570,3 +570,15 @@ The depth bound is witnessed on both directions at the same depth. A reader and 
 | Given | a Sandbox over the JSON-capable Guest Binary |
 | When | guest code generates from a Hash keyed by an Integer past 64 bits |
 | Then | the key appears as that Integer's exact digits |
+
+## `JS-066` Every member name is text
+
+| Attribute | Value |
+| --- | --- |
+| relates | `JS-059` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox over the JSON-capable Guest Binary |
+| When | guest code parses an object whose member has the name the parser marks its numbers with |
+| Then | it answers a Hash holding that member |

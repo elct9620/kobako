@@ -9,6 +9,7 @@
 //! choice below the capability contract.
 
 mod convert;
+mod document;
 mod errors;
 mod json;
 

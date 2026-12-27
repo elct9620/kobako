@@ -265,6 +265,7 @@ name = "kobako-json"
 version = "0.26.0"
 dependencies = [
  "beni",
+ "serde",
  "serde_json",
 ]
 

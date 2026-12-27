@@ -9,6 +9,7 @@
 //! surface it serves.
 
 use crate::convert;
+use crate::document;
 use crate::errors;
 use beni::prelude::*;
 use beni::scan_args::{get_kwargs, scan_args};
@@ -38,13 +39,11 @@ fn json_parse(mrb: &Mrb, _self: Value, _args: &[Value]) -> Result<Value, Error> 
     // Read the option before borrowing the source bytes — the lookup is
     // an mruby call that may move the heap.
     let symbolize = symbolize_names(mrb, args.keywords)?;
-    // SAFETY: the slice is consumed by `from_slice` before `decode`
-    // allocates any mruby value, so the source string cannot move
-    // underneath it; `arbitrary_precision` leaves the parsed tree owning
-    // its own copies.
+    // SAFETY: `read` consumes the slice before `decode` allocates any mruby
+    // value, so the source string cannot move underneath it, and the tree
+    // it answers owns its own copies.
     let bytes = unsafe { rstr.as_slice(mrb) };
-    let json: serde_json::Value =
-        serde_json::from_slice(bytes).map_err(|e| errors::parser_error(mrb, &e.to_string()))?;
+    let json = document::read(bytes).map_err(|e| errors::parser_error(mrb, &e.to_string()))?;
     convert::decode(mrb, &json, symbolize)
 }
 
