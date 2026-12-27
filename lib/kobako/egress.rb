@@ -29,7 +29,8 @@ module Kobako
     # another endpoint opens, and neither leads to +:private+ or +:local+.
     #
     # An +:http+ endpoint's +rules+ say which methods and paths it allows and
-    # denies; with none, it allows every request.
+    # denies; with none, it allows every request. An invocation refuses rules
+    # on any other endpoint, which speaks no requests.
     #
     # Raises TypeError for a host neither a Symbol nor a String, and
     # ArgumentError for an empty host, a port outside 1 to 65535, a protocol
@@ -53,9 +54,12 @@ module Kobako
     # denies, its +method+ uppercase or +nil+ for any, and a +path+ pattern,
     # where <tt>*</tt> stands for one segment and <tt>**</tt> for any number.
     # Each is given as a Symbol or a String, and +:any+ is every method;
-    # another class raises TypeError. A path starting with neither <tt>/</tt>
-    # nor <tt>*</tt>, or a method that is no HTTP token, raises ArgumentError,
-    # as no request could match it.
+    # another class raises TypeError.
+    #
+    # A rule that would match nothing it was written for raises ArgumentError:
+    # a path starting with neither <tt>/</tt> nor <tt>*</tt>, holding a query,
+    # a fragment, or a <tt>*</tt> amid a segment, whose character is written
+    # <tt>%2A</tt>, or a method that is <tt>*</tt> or no HTTP token.
     class HttpRule
       attr_reader :method, :path
 

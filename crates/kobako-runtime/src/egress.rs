@@ -369,7 +369,7 @@ pub struct Endpoint {
     /// Where the host's name may lead.
     pub addresses: Vec<Addresses>,
     /// For an `http` endpoint, the methods and paths it allows and denies;
-    /// with none, it allows every request.
+    /// with none, it allows every request. Any other protocol takes none.
     pub rules: Vec<HttpRule>,
 }
 
@@ -402,17 +402,34 @@ impl HttpRule {
         }
     }
 
-    /// Refuse a rule no request could match, whose path starts with neither
-    /// `/` nor `*` or whose method is no HTTP token, since a denial of nothing
-    /// would let through what it was written to refuse.
+    /// Refuse a rule that matches nothing its writer meant, since a denial of
+    /// nothing would let through what it was written to refuse: a path that
+    /// starts with neither `/` nor `*`, holds a `?` or a `#`, which no path
+    /// does, or a `*` amid a segment, which stands for no text and is the
+    /// character only as `%2A`; or a method that is `*` or no HTTP token.
     pub fn validate(&self) -> Result<(), EntryError> {
-        if !self.path.starts_with(['/', '*']) {
+        let path = &self.path;
+        if !path.starts_with(['/', '*']) {
             return Err(EntryError(format!(
-                "a rule's path must start with / or *, got {:?}",
-                self.path
+                "a rule's path must start with / or *, got {path:?}"
+            )));
+        }
+        if path.contains(['?', '#']) {
+            return Err(EntryError(format!(
+                "a rule's path must hold no query or fragment, got {path:?}"
+            )));
+        }
+        let is_whole = |segment: &str| !segment.contains('*') || matches!(segment, "*" | "**");
+        if !path.split('/').all(is_whole) {
+            return Err(EntryError(format!(
+                "a rule's path must hold * or ** only as a whole segment, and the character as \
+                 %2A, got {path:?}"
             )));
         }
         match self.method.as_deref() {
+            Some("*") => Err(EntryError(
+                "a rule's method must name one, or be left out for any, got \"*\"".to_string(),
+            )),
             Some(method) if hyper::Method::from_bytes(method.as_bytes()).is_err() => {
                 Err(EntryError(format!(
                     "a rule's method must be an HTTP token, got {method:?}"

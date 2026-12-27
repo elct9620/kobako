@@ -356,7 +356,7 @@ fn rule(
     let method = method
         .map(|method| to_text(ruby, method, "a rule's method"))
         .transpose()?
-        .filter(|method| method != "any");
+        .filter(|method| !method.eq_ignore_ascii_case("any"));
     let path = to_text(ruby, path, "a rule's path")?;
     let action = if allow { Action::Allow } else { Action::Deny };
     let rule = HttpRule::new(action, method.as_deref(), path);

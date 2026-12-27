@@ -3958,9 +3958,9 @@ endpoint "api.example.com", port: 443
 
 | Step | Statement |
 | --- | --- |
-| Given | a rule whose path starts with neither `/` nor `*`, or whose method is no HTTP token |
+| Given | a rule whose method is `*` or no HTTP token, or whose path is no pattern of one |
 | When | the rule is built in Ruby, or the invocation compiles it |
-| Then | it is refused as the Host App's argument error, since a denial matching nothing would deny nothing. `any`, a Symbol or a String, is every method |
+| Then | it is refused as the Host App's argument error, since a denial matching nothing would deny nothing. A path starts with `/` or `*`, holds no query or fragment, and takes `*` as a whole segment. In Ruby, `any` in any case is every method |
 
 ## `NW-314` A failure that comes amid a batch of datagrams answers the next read
 
@@ -4037,3 +4037,16 @@ endpoint "api.example.com", port: 443
 | Given | a Sandbox |
 | When | an egress entry is named by a binary String whose bytes are UTF-8 |
 | Then | the entry holds that text, and the String stays the Host App's to change. Bytes that are not UTF-8 are refused |
+
+## `NW-320` Rules on an endpoint that speaks no requests are refused
+
+| Attribute | Value |
+| --- | --- |
+| refines | `NW-313` |
+| relates | `NW-044` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a `:tcp` or `:udp` endpoint given rules |
+| When | the invocation compiles it |
+| Then | it is refused as the Host App's argument error, since nothing would judge by them |

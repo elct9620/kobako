@@ -446,9 +446,9 @@ pub struct Ruleset {
 impl Ruleset {
     /// The ruleset of `endpoints`, refused for an endpoint whose host names no
     /// address, prefix, or name, or holds a `*` other than alone or as its
-    /// first label, or whose port is zero, and for a wildcard
-    /// leading to `private` or `local`, where a guest-controlled name beneath
-    /// it could reach.
+    /// first label, or whose port is zero, for a wildcard leading to `private`
+    /// or `local`, where a guest-controlled name beneath it could reach, and
+    /// for a rule that denies nothing, as one on a protocol with no requests.
     pub fn new(endpoints: impl IntoIterator<Item = Endpoint>) -> Result<Self, EntryError> {
         let rules = endpoints
             .into_iter()
@@ -484,6 +484,12 @@ impl Ruleset {
                         set => Ok(set),
                     })
                     .collect::<Result<_, _>>()?;
+                if endpoint.protocol != Protocol::Http && !endpoint.rules.is_empty() {
+                    return Err(EntryError(format!(
+                        "an endpoint's rules judge requests, so only an http one takes them: {}",
+                        endpoint.host
+                    )));
+                }
                 endpoint.rules.iter().try_for_each(HttpRule::validate)?;
                 Ok(Rule {
                     host,
@@ -1027,13 +1033,49 @@ mod tests {
                 compiles(None, ""),
                 compiles(Some("GET "), "/admin"),
                 compiles(Some(""), "/admin"),
+                compiles(Some("*"), "/admin"),
+                compiles(None, "/admin?all=1"),
+                compiles(None, "/admin#top"),
+                compiles(None, "/admin*"),
+                compiles(None, "/***"),
+            ],
+            [false; 9],
+            "an endpoint's rule whose method is * or no HTTP token, or whose path starts with \
+             neither / nor *, holds a query or a fragment, or a * amid a segment, must be refused"
+        );
+        assert_eq!(
+            [
                 compiles(None, "/admin"),
                 compiles(None, "**"),
+                compiles(None, "/a/*/b/**"),
+                compiles(None, "/a%2Ab"),
                 compiles(Some("get"), "/admin"),
             ],
-            [false, false, false, false, true, true, true],
-            "an endpoint's rule whose path starts with neither / nor *, or whose method is no HTTP \
-             token, must be refused, and any other kept"
+            [true; 5],
+            "an endpoint's rule whose stars are whole segments, or written %2A, must be kept"
+        );
+    }
+
+    // @behavior NW-320
+    #[test]
+    fn rules_on_a_protocol_with_no_requests_are_refused() {
+        let compiles = |protocol, rules| {
+            Ruleset::new([Endpoint::new("api.example.com", 443)
+                .unwrap()
+                .with_protocol(protocol)
+                .with_rules(rules)])
+            .is_ok()
+        };
+        let deny = || vec![HttpRule::new(Action::Deny, None, "/admin")];
+        assert_eq!(
+            [
+                compiles(Protocol::Tcp, deny()),
+                compiles(Protocol::Udp, deny()),
+                compiles(Protocol::Tcp, Vec::new()),
+                compiles(Protocol::Http, deny()),
+            ],
+            [false, false, true, true],
+            "a tcp or udp endpoint given rules must be refused, as it judges no request by them"
         );
     }
 
