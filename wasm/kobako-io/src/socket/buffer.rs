@@ -13,7 +13,7 @@ use super::basic::{
 };
 use crate::convert::string_bytes_of;
 use crate::errno::eof_error;
-use crate::gc::str_from_read;
+use crate::gc::{in_arena_scope, str_from_read};
 use crate::io::{Direction, read_length_of, required_block, strbuf_length_of, would_wait};
 use crate::lines::{self, LineSource};
 use crate::wasi::MAX_READ;
@@ -287,8 +287,9 @@ fn socket_readbyte(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
 fn socket_each_char(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
     let block = required_block(mrb, "each_char")?;
     while let Some(char) = take_char(mrb, reader_of(mrb, self_)?)? {
-        let _scope = mrb.arena_scope();
-        block.call::<_, Value>(mrb, [mrb.str_new(&char)?.as_value()])?;
+        in_arena_scope(mrb, || {
+            block.call::<_, Value>(mrb, [mrb.str_new(&char)?.as_value()])
+        })?;
     }
     Ok(self_)
 }

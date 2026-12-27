@@ -26,7 +26,7 @@ use crate::convert::to_int;
 use crate::errno;
 use crate::errno::argument_error;
 use crate::file::{path_arg, path_text, require_mount, stat_or_none};
-use crate::gc::{is_out_of_descriptors, retry_after_gc};
+use crate::gc::{in_arena_scope, is_out_of_descriptors, retry_after_gc};
 use crate::io::missing_block;
 
 mod glob;
@@ -154,8 +154,9 @@ fn names_value(mrb: &Mrb, names: &[Vec<u8>]) -> Result<Value, Error> {
 
 fn yield_each(mrb: &Mrb, block: Proc, names: &[Vec<u8>]) -> Result<(), Error> {
     for name in names {
-        let _scope = mrb.arena_scope();
-        block.call::<_, Value>(mrb, [mrb.str_new(name)?.as_value()])?;
+        in_arena_scope(mrb, || {
+            block.call::<_, Value>(mrb, [mrb.str_new(name)?.as_value()])
+        })?;
     }
     Ok(())
 }

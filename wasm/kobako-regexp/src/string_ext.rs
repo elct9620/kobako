@@ -107,11 +107,7 @@ fn str_scan(mrb: &Mrb, self_: Value, pattern: Value) -> Result<Value, Error> {
 /// protected.
 fn in_arena_scope<T>(mrb: &Mrb, turn: impl FnOnce() -> Result<T, Error>) -> Result<T, Error> {
     let scope = mrb.arena_scope();
-    turn().inspect_err(|err| {
-        if let Error::Exception(raised) = err {
-            scope.escape(*raised);
-        }
-    })
+    turn().map_err(|err| scope.escape(err))
 }
 
 fn scan_item(mrb: &Mrb, subject: &str, span: &regexp::MatchSpan) -> Result<Value, Error> {

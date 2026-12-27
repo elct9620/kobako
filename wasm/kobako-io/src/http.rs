@@ -18,7 +18,7 @@ use beni::{
 use crate::convert::{obj_as_bytes, obj_as_string};
 use crate::errno;
 use crate::errno::argument_error;
-use crate::gc::{collect_descriptors, str_from_read};
+use crate::gc::{collect_descriptors, in_arena_scope, str_from_read};
 use crate::io::{current_block, split_options, time_interval_of};
 use crate::socket;
 use crate::values::{ivar_get, ivar_set};
@@ -153,8 +153,7 @@ impl UnreadBody {
         while let Some(chunk) = self.read_chunk(mrb)? {
             // Each chunk is released once `each` returns, so a body larger
             // than the guest's memory streams through a block.
-            let _scope = mrb.arena_scope();
-            each(str_from_read(mrb, &chunk)?.as_value())?;
+            in_arena_scope(mrb, || each(str_from_read(mrb, &chunk)?.as_value()))?;
         }
         Ok(())
     }

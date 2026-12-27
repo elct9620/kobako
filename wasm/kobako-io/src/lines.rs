@@ -10,7 +10,7 @@ use beni::{Error, Mrb, RHash, RString, Symbol, TryConvert, Value};
 use crate::convert::to_int;
 use crate::convert::{responds_to, string_bytes_of};
 use crate::errno::argument_error;
-use crate::gc::str_from_read;
+use crate::gc::{in_arena_scope, str_from_read};
 use crate::io::required_block;
 
 /// What a stream reads lines from, a chunk at a time.
@@ -117,8 +117,9 @@ pub(crate) fn each_line<S: LineSource>(
     ensure_limit(mrb, &line_args, "each_line")?;
     let mut source = source()?;
     while let Some(line) = take_line(mrb, &mut source, &line_args)? {
-        let _scope = mrb.arena_scope();
-        block.call::<_, Value>(mrb, [str_from_read(mrb, &line)?.as_value()])?;
+        in_arena_scope(mrb, || {
+            block.call::<_, Value>(mrb, [str_from_read(mrb, &line)?.as_value()])
+        })?;
     }
     Ok(self_)
 }

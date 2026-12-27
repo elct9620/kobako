@@ -30,6 +30,16 @@ pub(crate) fn str_from_read(mrb: &Mrb, bytes: &[u8]) -> Result<RString, Error> {
     mrb.str_new(bytes)
 }
 
+/// Run one turn of a loop, letting go of what it made as it ends, so a loop
+/// holds what one turn takes. An exception leaves the scope protected.
+pub(crate) fn in_arena_scope<T>(
+    mrb: &Mrb,
+    turn: impl FnOnce() -> Result<T, Error>,
+) -> Result<T, Error> {
+    let scope = mrb.arena_scope();
+    turn().map_err(|err| scope.escape(err))
+}
+
 /// What `open` answers, asked once more after a collection when it failed for
 /// want of a descriptor, as CRuby opens again after `rb_gc_for_fd`: the files
 /// and sockets a script let go of close as they are collected. A second
