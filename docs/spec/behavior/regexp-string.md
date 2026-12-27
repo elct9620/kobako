@@ -635,3 +635,40 @@ scanning, substituting   reads a String as literal characters
 | Given | a Sandbox over the regexp-capable Guest Binary |
 | When | guest code splits a String with a block, by a pattern, by a String, and by nothing |
 | Then | the block takes the fields the array would hold, in order, and the String itself is the answer |
+
+## `RX-331` A search from a position still reads what stands before it
+
+| Attribute | Value |
+| --- | --- |
+| refines | `RX-129` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox over the regexp-capable Guest Binary |
+| When | guest code searches from a position with a line anchor, a text anchor, and a look-behind |
+| Then | each reads the whole String, as CRuby does. The last match's offsets and text before it do too |
+
+## `RX-332` A replacement can write the match and the text around it
+
+| Attribute | Value |
+| --- | --- |
+| relates | `RX-147`, `RX-150` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox over the regexp-capable Guest Binary |
+| When | guest code substitutes with a replacement carrying `\&`, a backslash and backquote, and `\'` |
+| Then | they expand to the match, the text before it, and the text after it |
+
+## `RX-333` An empty String splits into no field
+
+| Attribute | Value |
+| --- | --- |
+| refines | `RX-124` |
+| relates | `RX-127` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox over the regexp-capable Guest Binary |
+| When | guest code splits an empty String by a pattern with a positive, a zero and a negative limit |
+| Then | each answers an empty list |

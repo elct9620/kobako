@@ -134,12 +134,18 @@ fn numeric_index(mrb: &Mrb, state: &MatchState, arg: Value) -> Result<Option<Val
     Ok(None)
 }
 
-/// Slicing mirrors `Array#[]` over `#to_a`.
+/// Slicing mirrors `Array#[]` over `#to_a`, but for a lone negative index:
+/// that one counts back over the groups and never reaches the whole match, as
+/// in MRI.
 fn md_aref(mrb: &Mrb, state: &MatchState, args: &[Value]) -> Result<Value, Error> {
     let array = to_a(mrb, state)?.as_value();
     if let [arg] = args
         && let Some(index) = numeric_index(mrb, state, *arg)?
     {
+        let from_end = usize::try_from(i64::try_convert(index, mrb)?.saturating_neg());
+        if from_end.is_ok_and(|back| back > 0 && back >= state.groups.len()) {
+            return Ok(qnil().as_value());
+        }
         return array.funcall(mrb, c"[]", [index]);
     }
     array.funcall(mrb, c"[]", args)

@@ -307,14 +307,19 @@ fn each_field(
         last = span.whole.1;
         splits += 1;
     }
+    // An empty String has no field, whatever the limit.
+    if subject.is_empty() {
+        return Ok(());
+    }
     push((last, subject.len()))
 }
 
 /// `String#index(re, pos)`: the byte index of the first match at or after
 /// `pos` (a negative `pos` counts from the end, and a position inside a
 /// multibyte character snaps down to its boundary, as in `Regexp#match`),
-/// or `nil`. A non-`Regexp` argument delegates to the core method, which
-/// handles its own `pos`.
+/// or `nil`. The whole String is matched from there, so an anchor or a
+/// look-behind reads what stands before `pos`. A non-`Regexp` argument
+/// delegates to the core method, which handles its own `pos`.
 fn str_index(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
     if !args.first().is_some_and(|a| regexp::is_regexp(mrb, *a)) {
         return self_.funcall(mrb, c"__kobako_index", args);
@@ -325,13 +330,11 @@ fn str_index(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
     let Some(start) = regexp::resolve_pos(&subject, pos) else {
         return Ok(qnil().as_value());
     };
-    let tail = mrb.str_new(&subject.as_bytes()[start..])?.as_value();
-    let offset = i32_of(mrb, args[0].funcall(mrb, c"=~", [tail])?)
-        .and_then(|offset| usize::try_from(offset).ok());
-    Ok(match offset {
-        Some(offset) => (start + offset).into_value(mrb),
-        None => qnil().as_value(),
-    })
+    let md = regexp::do_match(mrb, args[0], subject, start)?;
+    if md.is_nil() {
+        return Ok(qnil().as_value());
+    }
+    md.funcall(mrb, c"begin", [0i32.into_value(mrb)])
 }
 
 pub(crate) fn str_aref(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {

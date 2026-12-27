@@ -107,7 +107,7 @@ pub(crate) fn init(mrb: &Mrb) -> Result<(), beni::Error> {
     cls.define_singleton_method(mrb, c"compile", beni::method!(rx_compile, -1))?;
     cls.define_singleton_method(mrb, c"escape", beni::method!(rx_escape, 1))?;
     cls.define_singleton_method(mrb, c"quote", beni::method!(rx_escape, 1))?;
-    cls.define_singleton_method(mrb, c"last_match", beni::method!(rx_last_match, 0))?;
+    cls.define_singleton_method(mrb, c"last_match", beni::method!(rx_last_match, -1))?;
     cls.define_singleton_method(mrb, c"last_match=", beni::method!(rx_set_last_match, 1))?;
 
     cls.define_method(mrb, c"match", beni::method!(rx_match, -1))?;
@@ -418,9 +418,15 @@ fn rx_eq(mrb: &Mrb, self_: Value, arg: Value) -> bool {
 }
 
 /// Read straight from `$~`: MRI keeps the two in lock-step and every match
-/// refreshes `$~`, so no separate state is needed.
-fn rx_last_match(mrb: &Mrb, _self: Value) -> Result<Value, Error> {
-    mrb.gv_get(c"$~")
+/// refreshes `$~`, so no separate state is needed. `last_match(group)` answers
+/// that capture, as `$~[group]` does, or `nil` with no match.
+fn rx_last_match(mrb: &Mrb, _self: Value, args: &[Value]) -> Result<Value, Error> {
+    mrb.check_arity(args.len(), 0..=1)?;
+    let last_match: Value = mrb.gv_get(c"$~")?;
+    match args.first() {
+        Some(group) if !last_match.is_nil() => last_match.funcall(mrb, c"[]", [*group]),
+        _ => Ok(last_match),
+    }
 }
 
 /// Refreshes the derived globals too, which assigning `$~` directly cannot:
@@ -436,7 +442,14 @@ fn rx_escape(mrb: &Mrb, _self: Value, text: Value) -> Result<Value, Error> {
         .as_value())
 }
 
-fn do_match(mrb: &Mrb, regexp: Value, subject: String, pos: usize) -> Result<Value, Error> {
+/// The `MatchData` of the first match of `regexp` in `subject` from `pos`, or
+/// `nil`, either refreshing the match globals.
+pub(crate) fn do_match(
+    mrb: &Mrb,
+    regexp: Value,
+    subject: String,
+    pos: usize,
+) -> Result<Value, Error> {
     let Some(state) = read_state(mrb, regexp) else {
         return Ok(qnil().as_value());
     };

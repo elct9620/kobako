@@ -44,6 +44,13 @@ class TestRegexpStringSplit < Minitest::Test
                  "String#split on a pattern with no limit or a limit of zero must drop the trailing empty fields"
   end
 
+  # @behavior RX-333
+  def test_an_empty_string_has_no_field
+    assert_equal [[], [], [], []],
+                 eval_regexp('["".split(/,/), "".split(/,/, 0), "".split(/,/, -1), "".split(/,/, 2)]'),
+                 "an empty String split on a pattern must answer an empty Array whatever the limit"
+  end
+
   # Each split's fields as its block took them, beside whether it answered the
   # String itself.
   SPLITS_WITH_A_BLOCK = <<~RUBY

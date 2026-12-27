@@ -158,7 +158,7 @@ context   pre_match, post_match, string, regexp, to_a, to_s, dup, clone
 | --- | --- |
 | Given | a Sandbox over the regexp-capable Guest Binary |
 | When | guest code indexes a match with a negative index |
-| Then | it answers the group that far from the end |
+| Then | it answers the group that far from the end, and nothing where that reaches the whole match, as CRuby does |
 
 ## `RX-112` A name the pattern never declared is an error, not nothing
 

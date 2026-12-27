@@ -66,7 +66,8 @@ impl Iterator for Matches<'_> {
     }
 }
 
-/// As MRI expands a replacement: an out-of-range group number inserts
+/// As MRI expands a replacement: `\0` and `\&` insert the match, `` \` `` and
+/// `\'` what stands before and after it, an out-of-range group number inserts
 /// nothing, an undefined `\k<name>` raises `IndexError`, and an unknown
 /// `\x` or a trailing backslash stays literal.
 pub(crate) fn expand_replacement(
@@ -102,6 +103,9 @@ pub(crate) fn expand_replacement(
                     digit.to_digit(10).unwrap_or(0) as usize,
                 );
             }
+            Some('&') => push_group(&mut out, subject, span, 0),
+            Some('`') => out.push_str(&subject[..span.whole.0]),
+            Some('\'') => out.push_str(&subject[span.whole.1..]),
             Some(other) => {
                 out.push('\\');
                 out.push(other);

@@ -22,8 +22,8 @@ class TestRegexpMatchDataAref < Minitest::Test
 
   # @behavior RX-111
   def test_aref_with_negative_index_counts_from_end
-    assert_equal "2", eval_regexp('/(\d)(\d)/.match("a12")[-1]'),
-                 "MatchData#[] with a negative index counts from the end of the group list"
+    assert_equal ["2", "1", nil, nil], eval_regexp('m = /(\d)(\d)/.match("a12"); [m[-1], m[-2], m[-3], m[-4]]'),
+                 "MatchData#[] with a negative index must count back over the groups, never reaching the whole match"
   end
 
   # @behavior RX-112

@@ -356,8 +356,8 @@ Memoizing a compiled pattern is meant to be invisible, so its scenarios assert r
 | --- | --- |
 | Given | a Sandbox over the regexp-capable Guest Binary |
 | Given | guest code that matched a pattern |
-| When | it asks the pattern class for the last match |
-| Then | it answers that match |
+| When | it asks the pattern class for the last match, then for a group of it by number and by name |
+| Then | it answers that match, and then that group's capture |
 
 ## `RX-038` Before anything matched there is no last match
 
