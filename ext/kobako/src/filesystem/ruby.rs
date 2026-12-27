@@ -618,10 +618,12 @@ impl DentryOperations for RubyFilesystem {
     }
 
     /// Answering whether a name holds costs a `stat`, as finding it does, so
-    /// nothing is gained by keeping it, as FUSE's `entry_timeout=0` keeps none;
-    /// an exclusive one keeps every name, as nothing asks again.
-    fn delete(&self, _dentry: &Dentry) -> bool {
-        !self.exclusive
+    /// nothing is gained by keeping it, as FUSE's `entry_timeout=0` keeps none.
+    /// An exclusive one keeps each name it found, as nothing asks again, and
+    /// none it found nothing at: the object may have made what stands there
+    /// and then failed to say so.
+    fn delete(&self, dentry: &Dentry) -> bool {
+        !self.exclusive || dentry.inode().is_none()
     }
 }
 

@@ -33,6 +33,7 @@ A StandardError belongs to the guest, which may raise it further. Anything else,
 - `test/e2e/test_ruby_filesystem_truncate.rb`
 - `test/e2e/test_ruby_filesystem_sync.rb`
 - `test/e2e/test_ruby_filesystem_walk.rb`
+- `test/e2e/test_ruby_filesystem_absent_name.rb`
 - `test/e2e/test_ruby_filesystem_moved_directory.rb`
 - `test/e2e/test_ruby_filesystem_stat.rb`
 - `test/e2e/test_ruby_filesystem_stat_answers.rb`
@@ -613,3 +614,16 @@ A StandardError belongs to the guest, which may raise it further. Anything else,
 | Given | a Ruby Filesystem whose file's `close` raises `Errno::EACCES` |
 | When | the script calls `File.write` or `File.read` on it |
 | Then | the call answers, as `RF-006` sets |
+
+## `RF-048` An exclusive Ruby Filesystem keeps no name it found nothing at
+
+| Attribute | Value |
+| --- | --- |
+| refines | `RF-040` |
+| relates | `RF-046`, `FS-247` |
+
+| Step | Statement |
+| --- | --- |
+| Given | an exclusive Ruby Filesystem that makes an entry, then fails the one `stat` that would find it |
+| When | the script makes a directory or a file and asks after it again |
+| Then | the entry stands from then on, whether or not making it raised |

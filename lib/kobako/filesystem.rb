@@ -50,8 +50,8 @@ module Kobako
   # so the guest's open is refused without asking +open+.
   #
   # An object whose +exclusive?+ answers true vouches that only the guest
-  # changes it, so +stat+ is asked about a name once rather than again on
-  # each walk, as <tt>Bind.new(path, exclusive: true)</tt> does.
+  # changes it, so +stat+ is asked about a name it found once rather than again
+  # on each walk, as <tt>Bind.new(path, exclusive: true)</tt> does.
   #
   # The file +open+ answers takes the guest's reads and writes, each named
   # as +IO+ names it:
