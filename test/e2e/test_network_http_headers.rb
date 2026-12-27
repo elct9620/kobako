@@ -55,6 +55,31 @@ class TestE2ENetworkHttpHeaders < Minitest::Test
                  "case, join an Array set by []= with ', ', and raise ArgumentError for CR or LF"
   end
 
+  # A freed value's place is taken by what the block makes next, so each
+  # collection is followed by enough Strings to take it.
+  EACH_HEADER = <<~RUBY
+    request = Net::HTTP::Get.new("/", { "a" => "1", "b" => "3", "c" => "4", "d" => "5" })
+    request["a"] = %w[1 2]
+    whole = []
+    request.each_header do |name, value|
+      GC.start
+      20.times { |i| "taken \#{i}".upcase }
+      whole << [name, value]
+    end
+    left = []
+    request.each_header { |name, _| left << name; request.delete("c") }
+    [whole.first(4), left.first(3)]
+  RUBY
+
+  # @behavior NW-310
+  def test_each_header_reads_whole_whatever_its_block_does
+    value = http_sandbox(9).eval(EACH_HEADER).value
+
+    assert_equal [[["a", "1, 2"], %w[b 3], %w[c 4], %w[d 5]], %w[a b d]], value,
+                 "each_header must hand its block every name with its own value while the block makes objects and " \
+                 "garbage is collected, and pass over a header the block deleted ahead"
+  end
+
   REFUSED_HEADERS = <<~RUBY
     http = Net::HTTP.new("127.0.0.1", %<port>d)
     [{ "Host" => "elsewhere" }, { "Connection" => "keep-alive" }, { "a b" => "c" }].map do |header|

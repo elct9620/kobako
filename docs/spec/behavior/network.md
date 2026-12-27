@@ -3908,3 +3908,16 @@ endpoint "api.example.com", port: 443
 | Given | a `TCPSocket` and a `UDPSocket` whose peers' bytes came |
 | When | the script hands each receive a frozen buffer |
 | Then | it raises `FrozenError` before it takes a byte, and the next receive answers them all, as CRuby's do |
+
+## `NW-310` Each header reads whole whatever its block does
+
+| Attribute | Value |
+| --- | --- |
+| refines | `NW-062` |
+| relates | `NW-104`, `NW-109` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a request holding several headers |
+| When | the script walks them by `each_header`, its block making enough objects that the guest collects garbage. Then it deletes one ahead |
+| Then | the block takes each name with its own value. The one deleted is passed over, as CRuby's Hash walk does |

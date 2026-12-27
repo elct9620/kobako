@@ -2096,7 +2096,12 @@ fn append_field_value(mrb: &Mrb, values: RArray, value: Value) -> Result<(), Err
 /// `[name]`: the header's values joined, as CRuby joins them, or `nil`.
 fn header_aref(mrb: &Mrb, self_: Value, name: Value) -> Result<Value, Error> {
     let header = RHash::try_convert(ivar_get(mrb, self_, c"@header")?, mrb)?;
-    let key = to_field_key(mrb, name)?;
+    let key = to_field_key(mrb, name)?.try_into_value(mrb)?;
+    join_values(mrb, header, key)
+}
+
+/// The values `header` holds at `key`, joined as CRuby joins them, or `nil`.
+fn join_values(mrb: &Mrb, header: RHash, key: Value) -> Result<Value, Error> {
     let values = header.aref::<_, Value>(mrb, key)?;
     if values.is_nil() {
         return Ok(values);
@@ -2104,8 +2109,9 @@ fn header_aref(mrb: &Mrb, self_: Value, name: Value) -> Result<Value, Error> {
     RArray::try_convert(values, mrb)?.funcall(mrb, c"join", [mrb.str_new_static(b", ").as_value()])
 }
 
-/// `each_header { |name, value| }` over each header, its values joined; with
-/// no block, what `to_enum` answers, as CRuby's does.
+/// `each_header { |name, value| }` over each header, its values joined as its
+/// turn comes, so one the block deletes ahead is passed over; with no block,
+/// what `to_enum` answers, as CRuby's does.
 fn header_each(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
     let Some(block) = current_block(mrb)? else {
         return self_.funcall(
@@ -2115,16 +2121,11 @@ fn header_each(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
         );
     };
     let header = RHash::try_convert(ivar_get(mrb, self_, c"@header")?, mrb)?;
-    let mut pairs = Vec::new();
-    header.foreach(mrb, |name: Value, values: RArray| {
-        pairs.push([
-            name,
-            values.funcall::<_, _, Value>(mrb, c"join", [mrb.str_new_static(b", ").as_value()])?,
-        ]);
-        Ok(ForEach::Continue)
-    })?;
-    for pair in pairs {
-        block.call::<_, Value>(mrb, pair)?;
+    for name in header.keys(mrb)?.entries(mrb) {
+        let joined = join_values(mrb, header, name)?;
+        if !joined.is_nil() {
+            block.call::<_, Value>(mrb, [name, joined])?;
+        }
     }
     Ok(header.as_value())
 }
