@@ -1461,7 +1461,7 @@ Memoizing a compiled pattern is meant to be invisible, so its scenarios assert r
 | When | guest code matches inside a scan or substitution block, then reads the match global afterwards |
 | Then | a scan or global substitution holds its last match, and a single substitution holds the inner match |
 
-## `RX-269` Splitting leaves the match global alone
+## `RX-269` Splitting leaves what its last search found
 
 | Attribute | Value |
 | --- | --- |
@@ -1470,8 +1470,8 @@ Memoizing a compiled pattern is meant to be invisible, so its scenarios assert r
 | Step | Statement |
 | --- | --- |
 | Given | a Sandbox over the regexp-capable Guest Binary, and an earlier match |
-| When | guest code splits a String by a pattern |
-| Then | the match global still holds the earlier match |
+| When | guest code splits a String by a pattern, with a limit or without one |
+| Then | the match global is nil, or the last split where the limit stopped the search. `//` and `/ /` leave it alone, as CRuby splits by neither as a pattern |
 
 ## `RX-270` Beside a named group, an unnamed group captures nothing
 
@@ -2267,3 +2267,39 @@ Memoizing a compiled pattern is meant to be invisible, so its scenarios assert r
 | Given | a Sandbox over the regexp-capable Guest Binary |
 | When | guest code compiles a pattern whose group calls itself, directly or through another, or that calls the whole pattern |
 | Then | a `RegexpError` is raised, and a call that never comes back to its own group still matches |
+
+## `RX-344` Each field of a split block reads the match that ended it
+
+| Attribute | Value |
+| --- | --- |
+| relates | `RX-264`, `RX-269` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox over the regexp-capable Guest Binary |
+| When | guest code splits by a pattern with a block reading the match global |
+| Then | each field sees the match after it, and the last field sees nil |
+
+## `RX-345` A match with nothing to search clears the match globals
+
+| Attribute | Value |
+| --- | --- |
+| refines | `RX-187`, `RX-188` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox over the regexp-capable Guest Binary, and an earlier match |
+| When | guest code matches `nil`, tests a case against no text, or starts past the end |
+| Then | the match, numbered, and special globals hold nothing, as after any miss |
+
+## `RX-346` Substituting in place finds its matches once
+
+| Attribute | Value |
+| --- | --- |
+| relates | `RX-265`, `RX-266` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox over the regexp-capable Guest Binary |
+| When | guest code calls `gsub!` or `sub!` with a pattern |
+| Then | the String changes and is answered, or `nil` where nothing matched. The match global holds what the method replaced |

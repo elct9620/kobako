@@ -138,7 +138,9 @@ pub(crate) fn settle_span_globals(
     }
 }
 
-pub(super) fn clear_globals(mrb: &Mrb) {
+/// What a method that finds nothing leaves, whether it searched or its subject
+/// or position left nothing to search.
+pub(crate) fn clear_globals(mrb: &Mrb) {
     let _ = mrb.gv_set(c"$~", qnil().as_value());
     clear_derived(mrb);
 }

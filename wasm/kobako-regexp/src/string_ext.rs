@@ -1,7 +1,8 @@
 //! String ⇄ Regexp integration — the `String` methods that
 //! take a regexp pattern, routed through the engine.
 //!
-//! `=~` / `match` / `match?` / `gsub` / `sub` / `scan` are defined outright
+//! `=~` / `match` / `match?` / `gsub` / `sub` / `scan`, and the `!` forms of
+//! the two that substitute, are defined outright
 //! (a String pattern compiles through `Regexp`). `[]` / `[]=` / `slice` /
 //! `slice!` / `index` / `split` keep their non-regexp behaviour by delegating
 //! back to the preserved core methods whenever the argument is not a `Regexp`.
@@ -38,6 +39,8 @@ pub(crate) fn init(mrb: &Mrb) -> Result<(), beni::Error> {
     cls.define_method(mrb, c"scan", beni::method!(str_scan, 1))?;
     cls.define_method(mrb, c"gsub", beni::method!(str_gsub, -1))?;
     cls.define_method(mrb, c"sub", beni::method!(str_sub, -1))?;
+    cls.define_method(mrb, c"gsub!", beni::method!(str_gsub_bang, -1))?;
+    cls.define_method(mrb, c"sub!", beni::method!(str_sub_bang, -1))?;
     cls.define_method(mrb, c"split", beni::method!(str_split, -1))?;
     cls.define_method(mrb, c"index", beni::method!(str_index, -1))?;
     cls.define_method(mrb, c"[]", beni::method!(str_aref, -1))?;
@@ -133,6 +136,47 @@ fn str_gsub(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
     if block.is_none() && replacement.is_none() {
         return enum_for(mrb, self_, c"gsub", pattern);
     }
+    match substitute_all(mrb, self_, pattern, replacement, block)? {
+        Some(text) => Ok(text),
+        None => copy_of(mrb, self_),
+    }
+}
+
+fn str_gsub_bang(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
+    let (pattern, replacement) = crate::args::one_and_optional(mrb, args)?;
+    let block = crate::args::block(mrb)?;
+    if block.is_none() && replacement.is_none() {
+        return enum_for(mrb, self_, c"gsub!", pattern);
+    }
+    self_.check_frozen(mrb)?;
+    let text = substitute_all(mrb, self_, pattern, replacement, block)?;
+    replace_with(mrb, self_, text)
+}
+
+/// `self_` holding `text`, or `nil` with nothing changed for no match, as the
+/// `!` methods answer.
+fn replace_with(mrb: &Mrb, self_: Value, text: Option<Value>) -> Result<Value, Error> {
+    match text {
+        Some(text) => self_.funcall(mrb, c"replace", [text]),
+        None => Ok(qnil().as_value()),
+    }
+}
+
+/// A String of its own holding what `self_` does.
+fn copy_of(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
+    Ok(mrb
+        .str_new(regexp::to_text(mrb, self_)?.as_bytes())?
+        .as_value())
+}
+
+/// `self_` with every match replaced, or `None` for no match.
+fn substitute_all(
+    mrb: &Mrb,
+    self_: Value,
+    pattern: Value,
+    replacement: Option<Value>,
+    block: Option<Proc>,
+) -> Result<Option<Value>, Error> {
     require_replacement(mrb, replacement)?;
     let re = regexp::literal_regexp(mrb, pattern)?;
     let subject = Subject::new(mrb, regexp::to_text(mrb, self_)?)?;
@@ -151,11 +195,28 @@ fn str_gsub(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
         last = Some(span);
     }
     regexp::settle_span_globals(mrb, re, &subject, last.as_ref());
+    if last.is_none() {
+        return Ok(None);
+    }
     out.push_str(&subject[end_of(&last)..]);
-    Ok(mrb.str_new(out.as_bytes())?.as_value())
+    Ok(Some(mrb.str_new(out.as_bytes())?.as_value()))
 }
 
 fn str_sub(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
+    match substitute_first(mrb, self_, args)? {
+        Some(text) => Ok(text),
+        None => copy_of(mrb, self_),
+    }
+}
+
+fn str_sub_bang(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
+    self_.check_frozen(mrb)?;
+    let text = substitute_first(mrb, self_, args)?;
+    replace_with(mrb, self_, text)
+}
+
+/// `self_` with its first match replaced, or `None` for no match.
+fn substitute_first(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Option<Value>, Error> {
     let (pattern, replacement) = crate::args::one_and_optional(mrb, args)?;
     let block = crate::args::block(mrb)?;
     // Unlike gsub, sub has no Enumerator form: a block or a replacement is
@@ -171,14 +232,14 @@ fn str_sub(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
     // left it, as in MRI.
     regexp::settle_span_globals(mrb, re, &subject, span.as_ref());
     let Some(span) = &span else {
-        return Ok(mrb.str_new(subject.as_bytes())?.as_value());
+        return Ok(None);
     };
     let (start, end) = span.whole;
     let mut out = String::with_capacity(subject.len());
     out.push_str(&subject[..start]);
     out.push_str(&replace_span(mrb, re, &subject, span, block, replacement)?);
     out.push_str(&subject[end..]);
-    Ok(mrb.str_new(out.as_bytes())?.as_value())
+    Ok(Some(mrb.str_new(out.as_bytes())?.as_value()))
 }
 
 /// A replacement is a Hash or a String; anything else is refused before
@@ -248,10 +309,10 @@ fn str_split(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
         return Ok(self_);
     }
     mrb.check_arity(args.len(), 0..=2)?;
-    let subject = regexp::to_text(mrb, self_)?;
+    let subject = Subject::new(mrb, regexp::to_text(mrb, self_)?)?;
     let limit = regexp::integer_arg(mrb, args.get(1).copied())?;
     let result = mrb.ary_new();
-    each_field(mrb, args[0], &subject, limit, |field| {
+    each_field(mrb, args[0], &subject, limit, block.is_some(), |field| {
         in_arena_scope(mrb, || {
             let field = mrb.str_new(field.as_bytes())?.as_value();
             match block {
@@ -268,13 +329,19 @@ fn str_split(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
 
 /// Hand `take` each field `str_split` answers for `limit`. The search goes no
 /// further than the last split the limit allows.
+///
+/// The match globals hold what the latest search found, so they end empty
+/// unless the limit stopped the search. They are set for every match only when
+/// `read_between` says a block reads them.
 fn each_field(
     mrb: &Mrb,
     regexp: Value,
-    subject: &str,
+    subject: &Subject,
     limit: i64,
+    read_between: bool,
     mut take: impl FnMut(&str) -> Result<(), Error>,
 ) -> Result<(), Error> {
+    let searches = !regexp::splits_as_literal(mrb, regexp);
     // The empty fields a limit of zero may drop, held until a later one shows
     // they are not the last.
     let mut held_back = 0;
@@ -293,12 +360,18 @@ fn each_field(
     let mut splits = 1;
     while limit <= 0 || splits < limit {
         let Some(span) = matches.next().transpose()? else {
+            if searches {
+                regexp::clear_globals(mrb);
+            }
             break;
         };
         // A zero-width match at the field start would yield an empty leading
         // field; MRI skips it.
         if span.whole.0 == span.whole.1 && span.whole.0 == last {
             continue;
+        }
+        if searches && (read_between || splits + 1 == limit) {
+            regexp::set_span_globals(mrb, regexp, subject, &span);
         }
         push((last, span.whole.0))?;
         for group in span.groups.iter().flatten() {
@@ -328,6 +401,7 @@ fn str_index(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
     let subject = regexp::to_text(mrb, self_)?;
     let pos = regexp::integer_arg(mrb, args.get(1).copied())?;
     let Some(start) = regexp::resolve_pos(&subject, pos) else {
+        regexp::clear_globals(mrb);
         return Ok(qnil().as_value());
     };
     let md = regexp::do_match(mrb, args[0], subject, start)?;

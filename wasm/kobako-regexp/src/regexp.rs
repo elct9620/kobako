@@ -18,7 +18,7 @@ mod globals;
 mod render;
 mod replace;
 
-pub(crate) use globals::{Subject, set_span_globals, settle_span_globals};
+pub(crate) use globals::{Subject, clear_globals, set_span_globals, settle_span_globals};
 pub(crate) use replace::{MatchSpan, expand_replacement, matches};
 
 use engine::Engine;
@@ -242,10 +242,12 @@ fn rx_match(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
     let block = crate::args::block(mrb)?;
     let pos = integer_arg(mrb, pos)?;
     if arg.is_nil() {
+        clear_globals(mrb);
         return Ok(qnil().as_value());
     }
     let subject = string_or_symbol_text(mrb, arg)?;
     let Some(pos) = resolve_pos(&subject, pos) else {
+        clear_globals(mrb);
         return Ok(qnil().as_value());
     };
     let md = do_match(mrb, self_, subject, pos)?;
@@ -281,6 +283,7 @@ fn rx_match_p(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<bool, Error> {
 
 fn rx_eqtilde(mrb: &Mrb, self_: Value, arg: Value) -> Result<Value, Error> {
     if arg.is_nil() {
+        clear_globals(mrb);
         return Ok(qnil().as_value());
     }
     let subject = string_or_symbol_text(mrb, arg)?;
@@ -296,6 +299,7 @@ fn rx_eqtilde(mrb: &Mrb, self_: Value, arg: Value) -> Result<Value, Error> {
 /// while text whose bytes are not UTF-8 is refused as every match refuses it.
 fn rx_eqq(mrb: &Mrb, self_: Value, arg: Value) -> Result<bool, Error> {
     if RString::from_value(arg).is_none() && Symbol::from_value(arg).is_none() {
+        clear_globals(mrb);
         return Ok(false);
     }
     let subject = string_or_symbol_text(mrb, arg)?;
@@ -467,6 +471,13 @@ pub(crate) fn do_match(
 
 pub(crate) fn is_regexp(mrb: &Mrb, value: Value) -> bool {
     read_state(mrb, value).is_some()
+}
+
+/// Whether CRuby's `literal_split_pattern` splits by `regexp` without
+/// matching it: an empty pattern splits every character, and a lone space
+/// splits as that String does.
+pub(crate) fn splits_as_literal(mrb: &Mrb, regexp: Value) -> bool {
+    read_state(mrb, regexp).is_some_and(|state| matches!(state.source.as_str(), "" | " "))
 }
 
 /// A `String` pattern compiles as its literal characters, as scanning and

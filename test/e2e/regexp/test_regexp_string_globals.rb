@@ -71,11 +71,39 @@ class TestRegexpStringGlobals < Minitest::Test
                  "a match inside a String#sub block must remain as $~ afterwards"
   end
 
-  # Splitting finds matches too, yet MRI leaves the match globals alone.
   # @behavior RX-269
-  def test_splitting_leaves_the_last_match_alone
-    assert_equal "x", eval_regexp('"x" =~ /x/; "a b".split(/ /); $~[0]'),
-                 "String#split must leave $~ as it was"
+  def test_splitting_leaves_what_its_last_search_found
+    assert_nil eval_regexp('"x" =~ /x/; "a1b2c".split(/\d/); $~'),
+               "$~ after String#split searched to the end must be nil"
+    assert_equal "1", eval_regexp('"x" =~ /x/; "a1b2c".split(/\d/, 2); $~[0]'),
+                 "$~ after String#split stopped at its limit must be the last split"
+    assert_equal %w[x x], eval_regexp('"x" =~ /x/; ["a b".split(/ /) && $~[0], "ab".split(//) && $~[0]]'),
+                 "String#split by / / or // must leave $~ as it was"
+  end
+
+  # @behavior RX-344
+  def test_a_split_block_reads_the_match_that_ended_its_field
+    assert_equal [%w[a 1], %w[b 2], ["c", nil]],
+                 eval_regexp('r = []; "a1b2c".split(/\d/) { |f| r << [f, $~ && $~[0]] }; r'),
+                 "$~ in a String#split block must be the match after its field, and nil for the last"
+  end
+
+  # @behavior RX-345
+  def test_a_match_with_nothing_to_search_clears_the_match_globals
+    ["/a/ =~ nil", "/a/.match(nil)", "/a/ === 1", '/a/.match("a", 9)', '"a".index(/a/, 9)'].each do |call|
+      assert_equal [nil] * 3, eval_regexp(%("5" =~ /(\\d)/; #{call}; [$~, $1, $&])),
+                   "#{call} must clear $~, $1, and $& of an earlier match"
+    end
+  end
+
+  # @behavior RX-346
+  def test_substituting_in_place_leaves_the_match_it_replaced
+    assert_equal %w[xx b], eval_regexp('s = "ab"; [s.gsub!(/[ab]/, "x") && s, $~[0]]'),
+                 "String#gsub! must change the String and leave $~ at the last match it replaced"
+    assert_equal %w[bb a], eval_regexp('s = "ab"; [s.sub!(/[ab]/, "b") && s, $~[0]]'),
+                 "String#sub! must change the String and leave $~ at the match it replaced"
+    assert_equal [nil, nil, "ab"], eval_regexp('s = "ab"; [s.gsub!(/x/, ""), s.sub!(/x/, ""), s]'),
+                 "String#gsub! and String#sub! must answer nil and change nothing where nothing matches"
   end
 
   MANY_MATCHES = <<~RUBY
