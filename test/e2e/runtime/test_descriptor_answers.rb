@@ -42,7 +42,8 @@ class TestE2ERuntimeDescriptorAnswers < Minitest::Test
     numbers = held.map(&:fileno)
     held[0].close
     held[2].close
-    opened = (1..3).map { |i| File.open("/data/new\#{i}", "w").fileno }
+    files = (1..3).map { |i| File.open("/data/new\#{i}", "w") }
+    opened = files.map(&:fileno)
     [opened[0] == numbers[0], opened[1] == numbers[2], opened[2] > numbers.max]
   RUBY
 

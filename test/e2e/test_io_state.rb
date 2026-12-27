@@ -38,9 +38,9 @@ class TestE2EIoState < Minitest::Test
   # A guest that wraps a file it opened, first in a mode File.open honors,
   # then in one it refuses.
   WRAP_FILE_SCRIPT = <<~RUBY
-    fd = File.open("/data/note.txt", "r+").fileno
+    file = File.open("/data/note.txt", "r+")
     [File::RDWR, "zz"].map do |mode|
-      IO.new(fd, mode).class.to_s
+      IO.new(file.fileno, mode).class.to_s
     rescue ArgumentError => e
       e.message
     end
@@ -48,9 +48,9 @@ class TestE2EIoState < Minitest::Test
 
   # A guest that wraps a file it opened only to read in a mode that writes.
   WRAP_READ_ONLY_SCRIPT = <<~RUBY
-    fd = File.open("/data/note.txt").fileno
+    file = File.open("/data/note.txt")
     begin
-      IO.new(fd, "w")
+      IO.new(file.fileno, "w")
       "built"
     rescue SystemCallError => e
       e.class.to_s
