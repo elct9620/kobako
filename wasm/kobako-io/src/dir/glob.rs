@@ -1,7 +1,7 @@
 //! The paths a `Dir.glob` pattern names, matched as CRuby's `dir.c` matches
-//! them on Linux: braces expand first, each segment between separators is
-//! literal, a wildcard, or `**/`, and the walk visits a directory's entries in
-//! order, descending into each before the next.
+//! them on Linux: each segment between separators is literal, a wildcard,
+//! braces, or `**/`, the walk visits a directory's entries in order, descending
+//! into each before the next, and braces expand where it meets them.
 
 use std::ffi::{CStr, OsStr};
 use std::fs;
