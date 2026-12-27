@@ -290,17 +290,24 @@ fn io_write(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
     // self-enforcing: a copy keeps the descriptor after the original
     // closes it. Re-validate where the fd reaches a syscall, so the
     // restriction holds rather than being a construction-time courtesy.
-    let fd = checked_fd(
-        mrb,
-        self_,
-        "kobako IO writes only to fd 1 (stdout), fd 2 (stderr), or a file this guest opened",
-    )?;
+    let writable_fd = || {
+        checked_fd(
+            mrb,
+            self_,
+            "kobako IO writes only to fd 1 (stdout), fd 2 (stderr), or a file this guest opened",
+        )
+    };
+    if args.is_empty() {
+        writable_fd()?;
+    }
     let mut total: i64 = 0;
     for &val in args {
         let _scope = mrb.arena_scope();
         // A guest-defined `to_s` that raises propagates as an ordinary
-        // guest exception instead of unwinding past this Rust frame.
+        // guest exception instead of unwinding past this Rust frame. It may
+        // close or reopen the stream, so the descriptor is read after it.
         let s = obj_as_string(mrb, val)?;
+        let fd = writable_fd()?;
         // SAFETY: the slice is consumed before the next mruby call.
         let mut rest = unsafe { s.as_slice(mrb) };
         while !rest.is_empty() {

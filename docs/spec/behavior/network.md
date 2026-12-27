@@ -3921,3 +3921,15 @@ endpoint "api.example.com", port: 443
 | Given | a request holding several headers |
 | When | the script walks them by `each_header`, its block making enough objects that the guest collects garbage. Then it deletes one ahead |
 | Then | the block takes each name with its own value. The one deleted is passed over, as CRuby's Hash walk does |
+
+## `NW-311` A socket its own block closes yields no more
+
+| Attribute | Value |
+| --- | --- |
+| relates | `NW-118`, `FL-119` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a TCP socket holding more than one read's first line, character, or byte |
+| When | the block of `each_line`, `each_char`, or `each_byte` closes it at the first |
+| Then | the call raises `IOError` rather than yield what an earlier read held, as CRuby's does |

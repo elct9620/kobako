@@ -164,12 +164,12 @@ fn position_error(mrb: &Mrb, self_: Value, err: &io::Error) -> Error {
 /// `read` with no length reads to the end, "" at the end; with one, up
 /// to that many bytes, `nil` at the end.
 fn io_read(mrb: &Mrb, self_: Value, _args: &[Value]) -> Result<Value, Error> {
-    let fd = readable_fd(mrb, self_)?;
     let (length,) = scan_args::<(), (Option<Value>,), (), (), (), ()>(mrb)?.optional;
     let length = length
         .filter(|v| !v.is_nil())
         .map(|v| read_length_of(mrb, v))
         .transpose()?;
+    let fd = readable_fd(mrb, self_)?;
     let mut held = Stream::take_held(mrb, self_);
     if let Some(len) = length.filter(|len| held.len() >= *len) {
         Stream::hold(mrb, self_, held.split_off(len));
@@ -199,9 +199,9 @@ fn io_read(mrb: &Mrb, self_: Value, _args: &[Value]) -> Result<Value, Error> {
 /// A stream read line by line: what an earlier read held back first, then a
 /// chunk at a time from its position. A read past the line is given back by
 /// seeking, since the host keeps a file's position; a pipe cannot seek, so
-/// the stream holds it.
+/// the stream holds it. What a line is yielded to may close or reopen the
+/// stream, so each chunk asks for its descriptor again.
 pub(crate) struct FileLines {
-    fd: i32,
     stream: Value,
 }
 
@@ -211,15 +211,16 @@ impl LineSource for FileLines {
         mrb: &Mrb,
         take: &mut dyn FnMut(&[u8]) -> usize,
     ) -> Result<bool, Error> {
+        let fd = readable_fd(mrb, self.stream)?;
         let mut chunk = Stream::take_held(mrb, self.stream);
         if chunk.is_empty() {
-            match read_chunk(self.fd).map_err(|err| read_error(mrb, self.stream, &err))? {
+            match read_chunk(fd).map_err(|err| read_error(mrb, self.stream, &err))? {
                 Some(bytes) => chunk = bytes,
                 None => return Ok(false),
             }
         }
         let taken = take(&chunk);
-        give_back(mrb, self.fd, self.stream, chunk.split_off(taken))?;
+        give_back(mrb, fd, self.stream, chunk.split_off(taken))?;
         Ok(true)
     }
 }
@@ -257,10 +258,8 @@ fn give_back(mrb: &Mrb, fd: i32, stream: Value, rest: Vec<u8>) -> Result<(), Err
 impl FileLines {
     /// The lines `self_` reads, as every IO reads them.
     pub(crate) fn new(mrb: &Mrb, self_: Value) -> Result<Self, Error> {
-        Ok(FileLines {
-            fd: readable_fd(mrb, self_)?,
-            stream: self_,
-        })
+        readable_fd(mrb, self_)?;
+        Ok(FileLines { stream: self_ })
     }
 }
 
@@ -423,8 +422,8 @@ fn io_pread(mrb: &Mrb, self_: Value, _args: &[Value]) -> Result<Value, Error> {
         RString::from_value(value).ok_or_else(|| errno::type_error(mrb, value))?;
         value.check_frozen(mrb)?;
     }
-    let fd = readable_fd(mrb, self_)?;
     let length = strbuf_length_of(mrb, length)?;
+    let fd = readable_fd(mrb, self_)?;
     let mut bytes = Vec::with_capacity(length.min(MAX_FILE_READ));
     let mut chunk = [0u8; MAX_FILE_READ];
     while bytes.len() < length {
@@ -454,8 +453,8 @@ fn io_pread(mrb: &Mrb, self_: Value, _args: &[Value]) -> Result<Value, Error> {
 /// `pwrite(string, offset)` writes at `offset` without moving the position,
 /// answering how many bytes one call took, as CRuby does.
 fn io_pwrite(mrb: &Mrb, self_: Value, data: Value, offset: i64) -> Result<Value, Error> {
-    let fd = checked_fd(mrb, self_, REACH_REFUSAL)?;
     let data = crate::convert::obj_as_string(mrb, data)?;
+    let fd = checked_fd(mrb, self_, REACH_REFUSAL)?;
     // SAFETY: the slice is consumed before the next mruby call.
     let bytes = unsafe { data.as_slice(mrb) };
     // SAFETY: `bytes` is a live buffer the call only reads.

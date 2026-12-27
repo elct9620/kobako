@@ -15,7 +15,7 @@ use crate::convert::string_bytes_of;
 use crate::errno::eof_error;
 use crate::gc::str_from_read;
 use crate::io::{Direction, read_length_of, required_block, strbuf_length_of, would_wait};
-use crate::lines::{self, LineArgs, LineSource, line_args_of};
+use crate::lines::{self, LineSource};
 use crate::wasi::MAX_READ;
 
 pub(super) fn init(mrb: &Mrb, basic: RClass) -> Result<(), Error> {
@@ -185,45 +185,47 @@ fn read_partial(
 }
 
 /// A socket read line by line: its buffer first, then what the host brings,
-/// waiting for it, with what a line read past held for the next read.
-struct SocketLines<'a>(&'a dyn SocketIo);
+/// waiting for it, with what a line read past held for the next read. What a
+/// line is yielded to may close the socket, so each chunk asks for it again.
+struct SocketLines(Value);
 
-impl LineSource for SocketLines<'_> {
+impl SocketLines {
+    /// The lines `self_` reads, a socket that may be read.
+    fn new(mrb: &Mrb, self_: Value) -> Result<Self, Error> {
+        reader_of(mrb, self_)?;
+        Ok(Self(self_))
+    }
+}
+
+impl LineSource for SocketLines {
     fn read_chunk(
         &mut self,
         mrb: &Mrb,
         take: &mut dyn FnMut(&[u8]) -> usize,
     ) -> Result<bool, Error> {
-        if !ready_of(refill(mrb, self.0, Wait::Blocking)?) {
+        let source = reader_of(mrb, self.0)?;
+        if !ready_of(refill(mrb, source, Wait::Blocking)?) {
             return Ok(false);
         }
-        let mut held = self.0.io().rbuf.borrow_mut();
+        let mut held = source.io().rbuf.borrow_mut();
         let taken = take(&held);
         held.drain(..taken);
         Ok(true)
     }
 }
 
-/// The next line `source` reads, as `lines::take_line` reads one.
-fn take_line(
-    mrb: &Mrb,
-    source: &dyn SocketIo,
-    line_args: &LineArgs,
-) -> Result<Option<Vec<u8>>, Error> {
-    lines::take_line(mrb, &mut SocketLines(source), line_args)
-}
-
 fn socket_gets(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
-    lines::gets(mrb, args, || Ok(SocketLines(reader_of(mrb, self_)?)))
+    lines::gets(mrb, args, || SocketLines::new(mrb, self_))
 }
 
 /// `readline(sep = $/, limit = nil, chomp: false)` answers as `gets` does,
 /// raising `EOFError` at the end.
 fn socket_readline(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
-    let line_args = line_args_of(mrb, args)?;
-    match take_line(mrb, reader_of(mrb, self_)?, &line_args)? {
-        Some(line) => Ok(str_from_read(mrb, &line)?.as_value()),
-        None => Err(eof_error(mrb)),
+    let line = socket_gets(mrb, self_, args)?;
+    if line.is_nil() {
+        Err(eof_error(mrb))
+    } else {
+        Ok(line)
     }
 }
 
@@ -284,8 +286,7 @@ fn socket_readbyte(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
 /// `each_char { |char| }` yields each character to the end.
 fn socket_each_char(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
     let block = required_block(mrb, "each_char")?;
-    let source = reader_of(mrb, self_)?;
-    while let Some(char) = take_char(mrb, source)? {
+    while let Some(char) = take_char(mrb, reader_of(mrb, self_)?)? {
         let _scope = mrb.arena_scope();
         block.call::<_, Value>(mrb, [mrb.str_new(&char)?.as_value()])?;
     }
@@ -295,8 +296,7 @@ fn socket_each_char(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
 /// `each_byte { |byte| }` yields each byte as an Integer to the end.
 fn socket_each_byte(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
     let block = required_block(mrb, "each_byte")?;
-    let source = reader_of(mrb, self_)?;
-    while let Some(byte) = take_byte(mrb, source)? {
+    while let Some(byte) = take_byte(mrb, reader_of(mrb, self_)?)? {
         block.call::<_, Value>(mrb, [byte.into_value(mrb)])?;
     }
     Ok(self_)
@@ -350,11 +350,11 @@ fn socket_ungetbyte(mrb: &Mrb, self_: Value, pushed: Value) -> Result<Value, Err
 }
 
 fn socket_each_line(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
-    lines::each_line(mrb, self_, args, || Ok(SocketLines(reader_of(mrb, self_)?)))
+    lines::each_line(mrb, self_, args, || SocketLines::new(mrb, self_))
 }
 
 fn socket_readlines(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
-    lines::readlines(mrb, args, || Ok(SocketLines(reader_of(mrb, self_)?)))
+    lines::readlines(mrb, args, || SocketLines::new(mrb, self_))
 }
 
 /// `eof?` waits for the next bytes, holding them for the next read, and
