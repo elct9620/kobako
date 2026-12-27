@@ -95,6 +95,10 @@ module Kobako
 
       def self?.jsonable: (untyped value) -> untyped
 
+      def self?.key_of: (untyped key) -> String
+
+      def self?.legible: (untyped value) -> untyped
+
       def self?.scalar_of: (untyped value) -> untyped
     end
 

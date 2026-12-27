@@ -1619,3 +1619,16 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 | Given | a sandbox whose sample rate is one, with a bearer credential |
 | When | the guest sends a bound HTTPS request whose `authorization` header carries no placeholder |
 | Then | the block is not asked, and no `egress:credential` entry is recorded, as no Ruby object was asked |
+
+## `OB-136` A container key shows as its inspection, quoted once
+
+| Attribute | Value |
+| --- | --- |
+| refines | `OB-132` |
+| relates | `OB-133` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox made with `trace_content: true` |
+| When | a run answers a Hash keyed by Hashes nested many levels deep |
+| Then | `output.value` names the member by the key's inspection, quoted once. What it shows grows with the value, never with its depth |
