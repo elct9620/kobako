@@ -288,8 +288,8 @@ fn to_screened_net(net: IpAddr, prefix: u8, host: &str) -> Result<(IpAddr, u8), 
     match (v6.to_ipv4_mapped(), to_v4(v6)) {
         (Some(v4), _) => Ok((v4.into(), inner)),
         (None, Some(v4)) => Err(EntryError(format!(
-            "an endpoint's address carries an IPv4 one and is judged as it, so write {v4} instead: \
-             {host}"
+            "an endpoint's address carries an IPv4 one and is judged as it, so write {v4}/{inner} \
+             instead: {host}"
         ))),
         (None, None) => Ok((net, prefix)),
     }
@@ -873,6 +873,28 @@ mod tests {
             ([true; 3], false, 1, [false, false, true, true]),
             "an endpoint's host or addresses written as an IPv4-mapped address must hold the IPv4 \
              address inside, and a host carrying an IPv4 one any other way must be refused"
+        );
+    }
+
+    // @behavior NW-317
+    #[test]
+    fn a_refused_address_names_the_prefix_to_write_instead() {
+        let refusal = |host: &str| {
+            Ruleset::new([Endpoint::new(host, 80).unwrap()])
+                .err()
+                .map(|error| error.to_string())
+                .unwrap_or_default()
+        };
+        assert_eq!(
+            [
+                ("64:ff9b::/96", "0.0.0.0/0"),
+                ("64:ff9b::a00:0/104", "10.0.0.0/8"),
+                ("64:ff9b::7f00:1", "127.0.0.1/32"),
+            ]
+            .map(|(host, ipv4)| refusal(host).contains(&format!("write {ipv4} instead"))),
+            [true; 3],
+            "refusing an endpoint's host for the IPv4 address it carries must name the IPv4 prefix \
+             reaching the same addresses"
         );
     }
 
