@@ -4013,3 +4013,15 @@ endpoint "api.example.com", port: 443
 | Given | an endpoint whose host or `addresses` is an IPv4-mapped address or prefix |
 | When | the guest connects to the IPv4 address inside |
 | Then | the endpoint holds it, as every address is judged as the IPv4 one it carries. A host carrying one as a compatible or a NAT64 address is refused |
+
+## `NW-318` A UDP socket reaches a second peer wherever the first was
+
+| Attribute | Value |
+| --- | --- |
+| refines | `NW-088` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a UDP socket connected to a loopback peer, under a cap of one connection |
+| When | it connects to a peer the host cannot repoint that socket at, as Linux answers `EINVAL` |
+| Then | the connect succeeds from a fresh host socket and port, as WASI's `stream` disconnects first |

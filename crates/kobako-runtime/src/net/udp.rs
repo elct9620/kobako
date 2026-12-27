@@ -111,8 +111,8 @@ impl UdpSock {
     /// `open_connections` and the process until released, and each dial
     /// spends one of `budget` before it reaches the stack; a full count or a
     /// spent budget answers `EAGAIN`. Connecting again moves the peer and
-    /// keeps the charge, and within one family the host socket and its port,
-    /// as `__ip4_datagram_connect` repoints a socket.
+    /// keeps the charge, and the host socket and its port where that socket
+    /// can reach `addr`, as `__ip4_datagram_connect` repoints a socket.
     pub(crate) fn dial(
         &self,
         stack: &Arc<dyn Stack>,
@@ -142,14 +142,20 @@ impl UdpSock {
                 // What the old peer sent reads as its own, so it is taken in
                 // before the host socket repoints.
                 self.pump(&mut state);
-                if let Some((socket, _)) = state.host.as_ref() {
-                    socket
-                        .connect(target)
-                        .map_err(|err| Errno::from_io_error(&err))?;
+                // Linux keeps the source address the first connect chose, so
+                // a socket that named a loopback peer answers `EINVAL` to one
+                // elsewhere. WASI's `stream` disconnects first and has no such
+                // answer, so a host socket that cannot move gives way to a
+                // fresh one, whose own failure is the guest's to read.
+                let repointed = match state.host.as_ref() {
+                    Some((socket, _)) => socket.connect(target).is_ok(),
+                    None => false,
+                };
+                if repointed {
+                    state.inet.peer = Some(peer);
+                    state.writable = true;
+                    return Ok(());
                 }
-                state.inet.peer = Some(peer);
-                state.writable = true;
-                return Ok(());
             }
         }
         let reactor = Reactor::current().map_err(|err| Errno::from_io_error(&err))?;
@@ -1123,6 +1129,51 @@ mod tests {
             "a UDP socket's connect to a second peer under a cap of one must keep the charge the \
              socket holds, not answer EAGAIN, and the second peer must hear from the port the \
              first heard"
+        );
+    }
+
+    /// The host's own network, but for a socket connected again, whose route
+    /// leads where the host refuses to repoint it: an IPv4 socket at an IPv6
+    /// address, as Linux refuses one that named a loopback peer another
+    /// elsewhere.
+    struct RefusesRepoint;
+
+    impl Stack for RefusesRepoint {
+        fn connect(&self, addr: SocketAddr) -> io::Result<std::net::TcpStream> {
+            HostInet.connect(addr)
+        }
+
+        fn datagram_connect(&self, addr: SocketAddr) -> io::Result<UdpSocket> {
+            HostInet.datagram_connect(addr)
+        }
+
+        fn route_connect(&self, _: SocketAddr, _: SocketAddr) -> io::Result<Option<SocketAddr>> {
+            Ok(Some(SocketAddr::from((std::net::Ipv6Addr::LOCALHOST, 9))))
+        }
+    }
+
+    // @behavior NW-318
+    #[test]
+    fn a_socket_the_host_cannot_repoint_connects_again_from_a_fresh_one() {
+        let peers = [(); 2].map(|()| UdpSocket::bind("127.0.0.1:0").unwrap());
+        let stack: Arc<dyn Stack> = Arc::new(RefusesRepoint);
+        let (cap, budget) = (OpenConnections::new(Some(1)), ConnectionBudget::new(None));
+        let sock = UdpSock::new();
+        let heard = peers.each_ref().map(|peer| {
+            let at = peer.local_addr().unwrap();
+            let dialed = sock.dial(&stack, at, at, &cap, &budget);
+            wait_for(|table| sock.poll(table), PollMask::OUT);
+            let sent = sock.sendmsg(b"ping").is_ok();
+            peer.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+            let heard = peer.recv_from(&mut [0; 8]).map(|(n, _)| n).ok();
+            (dialed, sent, heard)
+        });
+        sock.release();
+        assert_eq!(
+            heard,
+            [(); 2].map(|()| (Ok(()), true, Some(4))),
+            "a UDP socket's connect to a second peer the host cannot repoint its socket at must \
+             succeed and reach that peer, still within a cap of one connection"
         );
     }
 
