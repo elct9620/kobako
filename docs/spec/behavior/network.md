@@ -4025,3 +4025,15 @@ endpoint "api.example.com", port: 443
 | Given | a UDP socket connected to a loopback peer, under a cap of one connection |
 | When | it connects to a peer the host cannot repoint that socket at, as Linux answers `EINVAL` |
 | Then | the connect succeeds from a fresh host socket and port, as WASI's `stream` disconnects first |
+
+## `NW-319` An egress name is UTF-8 text the entry keeps
+
+| Attribute | Value |
+| --- | --- |
+| relates | `NW-002`, `MT-071` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox |
+| When | an egress entry is named by a binary String whose bytes are UTF-8 |
+| Then | the entry holds that text, and the String stays the Host App's to change. Bytes that are not UTF-8 are refused |

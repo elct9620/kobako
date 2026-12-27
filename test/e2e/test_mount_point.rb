@@ -2,9 +2,9 @@
 
 require "test_helper"
 
-# E2E — the mount point of a Sandbox#mount nested inside another, through the
-# real Guest Binary: busy to a removal or a rename, after a Policy refusing it,
-# and unchanged by a rename to its own name.
+# E2E — the mount point of a Sandbox#mount through the real Guest Binary: the
+# path it was given, and nested inside another Mount, busy to a removal or a
+# rename, after a Policy refusing it, and unchanged by a rename to its own name.
 class TestE2EMountPoint < Minitest::Test
   include E2eGuestHelper
 
@@ -22,6 +22,20 @@ class TestE2EMountPoint < Minitest::Test
     Kobako::Sandbox.new(wasm_path: REAL_WASM)
                    .mount("/data", outer, access: :read_write)
                    .mount("/data/inner", Kobako::Filesystem::Tmpfs.new("note" => "inner"), access: :read_write)
+  end
+
+  # @behavior MT-071
+  def test_a_mount_path_is_a_copy_of_its_own_as_utf8_text
+    sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM)
+    at = "/café".b
+    sandbox.mount(at, Kobako::Filesystem::Tmpfs.new("note" => "hello"))
+    at << "/moved"
+
+    assert_raises(ArgumentError, "Sandbox#mount at a path whose bytes are not UTF-8 must be refused") do
+      sandbox.mount("/\xFF".b, Kobako::Filesystem::Tmpfs.new)
+    end
+    assert_equal "hello", sandbox.eval('File.read("/café/note")').value,
+                 "Sandbox#mount must keep the path it was given, a binary String holding UTF-8 included"
   end
 
   # @behavior MT-036

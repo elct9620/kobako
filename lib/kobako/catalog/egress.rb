@@ -8,7 +8,7 @@ module Kobako
       # and ArgumentError for an empty name, which no Context could replace it
       # by.
       def initialize(name:, entry:)
-        name = Kobako.to_name(name, "egress name").freeze
+        name = Catalog.to_utf8(Kobako.to_name(name, "egress name"), "egress name").freeze
         Kobako::Egress.validate_name(name)
 
         if block_given?

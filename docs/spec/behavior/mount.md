@@ -747,3 +747,15 @@ A mount Linux would refuse fails the run, and so does one whose path passes a li
 | Given | two Threads, each with a Sandbox mounting one Overlay over a Ruby Layer |
 | When | both hold one path of it open at once, and each asks its file's size |
 | Then | each is answered by the file the Layer opened for it. The other's may close, and be freed, whenever its own run says |
+
+## `MT-071` A mount path is UTF-8 text the Mount keeps
+
+| Attribute | Value |
+| --- | --- |
+| relates | `MT-003` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Filesystem mounted at a binary String whose bytes are UTF-8 |
+| When | the Host App changes that String, then a script reads a file at the first path |
+| Then | the file reads. A path whose bytes are not UTF-8 is refused at the mount |
