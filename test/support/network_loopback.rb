@@ -98,9 +98,9 @@ module NetworkLoopback
   end
 
   # A loopback HTTP server answering each request with +body+.
-  def with_repeating_http_server(body)
+  def with_repeating_http_server(body, headers = "")
     server = TCPServer.new("127.0.0.1", 0)
-    response = "HTTP/1.1 200 OK\r\nconnection: close\r\ncontent-length: #{body.bytesize}\r\n\r\n#{body}"
+    response = "HTTP/1.1 200 OK\r\nconnection: close\r\n#{headers}content-length: #{body.bytesize}\r\n\r\n#{body}"
     thread = Thread.new { loop { answer_once(server.accept, response) } }
     yield server.addr[1]
   ensure

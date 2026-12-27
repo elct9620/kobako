@@ -1,10 +1,12 @@
-//! Room for the Reply to a Call, made before the host writes it.
+//! Room for what the host writes during a Call, its Reply or the arguments of
+//! a yield, made before the host writes it.
 //!
 //! The host takes that room while no collection may run, so a run whose memory
 //! is full of garbage would end there. Making the room first collects where
-//! there is none. Only the host knows how long a Reply is, so a Call makes a
-//! quarter of what the run has grown by: a run that took little has little to
-//! collect, and one that makes many Calls peaks little higher for it.
+//! there is none. Only the host knows how much it writes, so a Call as it
+//! leaves, and a yield as it ends, makes a quarter of what the run has grown
+//! by: a run that took little has little to collect, and one that makes many
+//! Calls peaks little higher for it.
 
 use std::hint::black_box;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -12,8 +14,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 /// The memory the run started with.
 static STARTED_WITH: AtomicUsize = AtomicUsize::new(0);
 
-/// The most room a Call makes. Halved each time a collection could not make
-/// it, so a run whose live objects leave less does not collect at every Call.
+/// The most room made at once. Halved each time a collection could not make
+/// it, so a run whose live objects leave less does not collect every time.
 static MOST: AtomicUsize = AtomicUsize::new(256 * 1024);
 
 /// Records the memory a run starts with.
@@ -21,7 +23,7 @@ pub(crate) fn start_run() {
     STARTED_WITH.store(memory_len(), Ordering::Relaxed);
 }
 
-/// Makes room for a Reply, collecting where there is none.
+/// Makes room for what the host writes next, collecting where there is none.
 pub(crate) fn reserve() {
     let grown = memory_len().saturating_sub(STARTED_WITH.load(Ordering::Relaxed));
     let len = MOST.load(Ordering::Relaxed).min(grown / 4);

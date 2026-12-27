@@ -3513,8 +3513,8 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 | Step | Statement |
 | --- | --- |
 | Given | a run whose memory cap is full of Strings it let go of |
-| When | it calls a Service, or reads or writes a file, a socket, or a response |
-| Then | the call lands. The guest collects and asks for the room again, as mruby does for its own. A Reply has room for a quarter of what the run has grown by, up to 256 KiB |
+| When | it calls a Service, takes what one yields, or reads or writes a file, a socket, or a response |
+| Then | the call lands. The guest collects and asks for the room again, as mruby does for its own. A Reply or a yielded value has room for a quarter of the run's growth, up to 256 KiB |
 
 ## `S-343` An interrupt landing as a yielded block answers is raised at the yield
 
