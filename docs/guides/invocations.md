@@ -114,6 +114,9 @@ A `SandboxError` or `ServiceError` from the guest carries where it happened.
 | `#class_name` | the guest exception's class name |
 | `#backtrace_lines` | the guest backtrace |
 
+In mruby, a bare `raise` inside a `rescue` raises a new `RuntimeError`. A
+script that writes `raise error` keeps the first one's class and message.
+
 ### Host Exceptions
 
 A service, a mount's block, a Ruby filesystem, or an egress entry's policy or

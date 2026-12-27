@@ -18,8 +18,8 @@
 //!     - `length` with the high bit set (0x8000_0000): error frame. The
 //!       low 31 bits give the payload length; the first payload byte is a
 //!       single-character tag identifying the `Error` variant
-//!       (`'T'`, `'I'`, `'U'`, `'H'`, `'P'`); remaining bytes are
-//!       a UTF-8 diagnostic. The Ruby side asserts no error frame is ever
+//!       (`'T'`, `'I'`, `'U'`, `'H'`, `'P'`, `'M'`), or `'X'` for bytes left
+//!       after the value; remaining bytes are a UTF-8 diagnostic. The Ruby side asserts no error frame is ever
 //!       emitted during a clean fuzz run.
 //!
 //! EOF on stdin is the normal exit path (clean shutdown, status 0). Any
@@ -84,8 +84,6 @@ fn codec_to_tag(e: Error) -> (u8, String) {
         Error::Utf8 => b'U',
         Error::InvalidHandle => b'H',
         Error::PayloadTooLarge => b'P',
-        // Structural faults are produced by the envelope layer, not by
-        // the value-level round-trip this oracle drives; unreachable here.
         Error::Malformed(_) => b'M',
         // A kind added since this mapping was written. Folding it into an
         // existing tag would let the differential agree on two refusals
