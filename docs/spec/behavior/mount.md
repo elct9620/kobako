@@ -735,3 +735,15 @@ A mount Linux would refuse fails the run, and so does one whose path passes a li
 | Given | a Bind at `/a` holding absolute links to `/b` behind a block, to a read-only `/ro`, and to the host |
 | When | the script reads and writes through each link |
 | Then | each answers as its target's path does in the guest. The block refuses, `/ro` raises `Errno::EROFS`, and a host path raises `Errno::ENOENT` |
+
+## `MT-070` A file a Ruby Layer opened answers only the Sandbox that opened it
+
+| Attribute | Value |
+| --- | --- |
+| relates | `MT-019`, `RF-034` |
+
+| Step | Statement |
+| --- | --- |
+| Given | two Threads, each with a Sandbox mounting one Overlay over a Ruby Layer |
+| When | both hold one path of it open at once, and each asks its file's size |
+| Then | each is answered by the file the Layer opened for it. The other's may close, and be freed, whenever its own run says |

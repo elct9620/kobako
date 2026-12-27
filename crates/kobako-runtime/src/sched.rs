@@ -228,7 +228,7 @@ pub struct Pauses {
 
 /// Who is running, as a lock records Linux's `current` as its owner.
 pub(crate) fn current() -> TaskId {
-    Task::current().state().id
+    Task::current().id()
 }
 
 /// A task as a lock knows its owner, the same on every thread carrying the
@@ -348,7 +348,7 @@ impl Task {
     /// holds what `owner` holds and is refused what `owner` would wait on
     /// itself, while its deadline and signals stay its own.
     pub fn with_owner(owner: &Self) -> Self {
-        Self::new(owner.state().id)
+        Self::new(owner.id())
     }
 
     /// What the calling thread carries out, as Linux's `current`: the task
@@ -359,6 +359,12 @@ impl Task {
             .and_then(|parker| parker.current())
             .or_else(|| CARRIED_TASK.with(|slot| slot.borrow().clone()))
             .unwrap_or_else(|| OWN_TASK.with(Clone::clone))
+    }
+
+    /// Who this task is to a lock, and to whatever a Filesystem keeps for one
+    /// task beside another's: the same for a run and one within it.
+    pub fn id(&self) -> TaskId {
+        self.state().id
     }
 
     /// Carry this task out on the calling thread while `f` runs, as a thread

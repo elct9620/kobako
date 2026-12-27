@@ -93,6 +93,67 @@ class TestE2EOverlayThreads < Minitest::Test
                  "must read, and its write must raise Errno::EDEADLK in its guest"
   end
 
+  # A file as many bytes long as its opener's name.
+  OwnedFile = Struct.new(:owner) do
+    def size = owner.size
+    def close = nil
+  end
+
+  # A Ruby Layer holding only +f+, opened as the calling Thread's name. The
+  # Thread named "late" is told it found the file, then opens it once let go.
+  class OwningLayer
+    attr_reader :found, :let_go
+
+    def initialize
+      @found = Thread::Queue.new
+      @let_go = Thread::Queue.new
+    end
+
+    def open(_path, _flags)
+      owner = Thread.current.name.to_s
+      (found << true) && let_go.pop(timeout: 30) if owner == "late"
+      OwnedFile.new(owner)
+    end
+
+    def stat(path)
+      raise Errno::ENOENT, path unless ["", "f"].include?(path)
+
+      FilesystemStat.new(directory: path.empty?, size: 0, ino: path.empty? ? 1 : 2)
+    end
+  end
+
+  # What a Sandbox on a Thread named +name+ answers for +script+ through
+  # +overlay+, once it called the Service +waiting+ from inside.
+  def start_named(name, overlay, script, waiting)
+    Thread.new do
+      Thread.current.name = name
+      Kobako::Sandbox.new(wasm_path: REAL_WASM).mount("/data", overlay).bind("Wait", waiting).eval(script).value
+    end
+  end
+
+  # The size the Thread "first" and then the Thread "late" reads of the file
+  # it opened through +layer+, "late" opening its own once "first" has.
+  def sizes_of_files_open_at_once(layer)
+    overlay = Kobako::Filesystem::Overlay.new(lower: [layer], upper: Kobako::Filesystem::Tmpfs.new)
+    opened = Thread::Queue.new
+    asked = Thread::Queue.new
+    script = 'File.open("/data/f") { |f| Wait.call; f.size }'
+    late = start_named("late", overlay, script, tell_then_wait(opened, asked))
+    layer.found.pop(timeout: 30)
+    first = start_named("first", overlay, script, tell_then_wait(layer.let_go, opened))
+    [first.value.tap { asked << true }, late.value]
+  end
+
+  # A Service that tells +told+ it was called, then waits for +awaited+.
+  def tell_then_wait(told, awaited) = -> { (told << true) && awaited.pop(timeout: 30) }
+
+  # @behavior MT-070
+  def test_a_file_a_ruby_layer_opened_answers_only_the_sandbox_that_opened_it
+    assert_equal ["first".size, "late".size], sizes_of_files_open_at_once(OwningLayer.new),
+                 "two Sandbox#eval holding one path of an Overlay's Ruby Layer open at once must each read the " \
+                 "size of the file the Layer opened for it, never the other's"
+  end
+
   # @behavior MT-019
   def test_sandboxes_holding_and_releasing_the_gvl_share_an_overlay_with_a_ruby_layer
     assert_equal "[true, true]", run_child(:hold, :release),
