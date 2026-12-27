@@ -789,11 +789,14 @@ impl BlockRun {
         f(mailboxes)
     }
 
-    /// Take back what the block's run holds, so the service that called the
-    /// block raises it and its own run holds it next, as a nested
-    /// invocation's end does.
-    pub(super) fn take(&self) -> Option<PendingError> {
-        self.0.take()
+    /// End the block's run where it holds something, handing that back, so the
+    /// service that called the block raises it and its own run holds it next,
+    /// as a nested invocation's end does. The guest goes no further, whatever
+    /// the service does with it.
+    pub(super) fn end(&self) -> Option<PendingError> {
+        let pending_error = self.0.take()?;
+        self.0.task.interrupt();
+        Some(pending_error)
     }
 }
 

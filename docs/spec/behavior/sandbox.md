@@ -117,6 +117,7 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 - `crates/kobako/tests/integration/value_budget.rs`
 - `ext/kobako/src/gvl.rs`
 - `ext/kobako/src/caller.rs`
+- `ext/kobako/src/runtime/bridge.rs`
 
 ## `S-001` A Sandbox names the artifact it was built over
 
@@ -3514,3 +3515,28 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 | Given | a run whose memory cap is full of Strings it let go of |
 | When | it calls a Service, or reads or writes a file, a socket, or a response |
 | Then | the call lands. The guest collects and asks for the room again, as mruby does for its own. A Reply has room for a quarter of what the run has grown by, up to 256 KiB |
+
+## `S-343` An interrupt landing as a yielded block answers is raised at the yield
+
+| Attribute | Value |
+| --- | --- |
+| refines | `S-305` |
+| relates | `S-242`, `S-304`, `S-310` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox, keeping or releasing the GVL, whose Service yields to the guest's block |
+| When | a `Thread#kill`, a `throw`, or an exception reaches the Thread as the block runs. The block answers before it notices |
+| Then | the Service's yield raises it in place of the answer, as it does for a block it stopped. The run ends there too, so when it landed changes nothing |
+
+## `S-344` A run that already holds an interrupt calls no Service
+
+| Attribute | Value |
+| --- | --- |
+| relates | `S-343`, `S-230` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox, keeping or releasing the GVL, whose Thread took an interrupt as the guest computed |
+| When | the guest calls a Service before it notices |
+| Then | the Service never runs, as Ruby takes an interrupt before a method starts. The run ends and raises the interrupt |
