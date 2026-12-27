@@ -297,8 +297,8 @@ impl Visitor for MrbVisitor<'_> {
             .ary_new_capa(cautious::<Value>(seq.size_hint()))
             .map_err(|_| Error::PayloadTooLarge)?;
         while let Some(item) = seq.next_element_seed(self)? {
-            // Fresh array, never frozen — the push cannot raise.
-            let _ = array.push(mrb, item);
+            // Only a run out of memory refuses it, as a String's bytes are.
+            array.push(mrb, item).map_err(|_| Error::PayloadTooLarge)?;
         }
         Ok(array.as_value())
     }
@@ -307,8 +307,8 @@ impl Visitor for MrbVisitor<'_> {
         let hash = mrb.hash_new();
         while let Some(key) = map.next_key_seed(self)? {
             let value = map.next_value_seed(self)?;
-            // Fresh hash, never frozen — the set cannot raise.
-            let _ = hash.aset(mrb, key, value);
+            hash.aset(mrb, key, value)
+                .map_err(|_| Error::PayloadTooLarge)?;
         }
         Ok(hash.as_value())
     }

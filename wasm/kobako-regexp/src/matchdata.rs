@@ -51,12 +51,16 @@ pub(crate) fn read(mrb: &Mrb, value: Value) -> Result<Option<(Obj<MatchState>, R
 
 /// `subject` must be a String no script holds, so nothing changes it under
 /// the ranges in `state`.
-pub(crate) fn build(mrb: &Mrb, regexp: Value, subject: RString, state: MatchState) -> Value {
+pub(crate) fn build(
+    mrb: &Mrb,
+    regexp: Value,
+    subject: RString,
+    state: MatchState,
+) -> Result<Value, Error> {
     let md = mrb.wrap(state);
-    // Fresh MatchData, never frozen — storing an ivar cannot raise.
-    let _ = md.ivar_set(mrb, c"@regexp", regexp);
-    let _ = md.ivar_set(mrb, SUBJECT, subject.as_value());
-    md.as_value()
+    md.ivar_set(mrb, c"@regexp", regexp)?;
+    md.ivar_set(mrb, SUBJECT, subject.as_value())?;
+    Ok(md.as_value())
 }
 
 fn subject_of(mrb: &Mrb, md: Obj<MatchState>) -> Result<RString, Error> {

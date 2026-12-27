@@ -47,4 +47,15 @@ class TestRegexpMatchDataReaders < Minitest::Test
     assert_equal expected << "abab", eval_regexp(code),
                  "six kept MatchData over a 1000 KB String must fit the default memory_limit and read it as matched"
   end
+
+  # @behavior RX-362
+  def test_a_match_keeps_every_group_while_memory_is_full_of_garbage
+    [380, 416, 440].each do |turns|
+      code = "text = 'key: ' + 'foo = bar(12) + 3; ' * #{turns}; lost = 0; " \
+             '1500.times { lost += 1 unless text =~ /\A(\w+): (.*)\z/m && $2 }; lost'
+
+      assert_equal 0, Kobako::Sandbox.new(wasm_path: REGEXP_WASM, memory_limit: 4 << 20).eval(code).value,
+                   "$2 of 1500 matches over #{turns * 19} bytes under a 4 MiB memory_limit must hold its text"
+    end
+  end
 end

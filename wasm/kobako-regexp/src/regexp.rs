@@ -244,12 +244,12 @@ fn rx_match(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
     let block = crate::args::block(mrb)?;
     let pos = integer_arg(mrb, pos)?;
     if arg.is_nil() {
-        clear_globals(mrb);
+        clear_globals(mrb)?;
         return Ok(qnil().as_value());
     }
     let subject = Subject::new(mrb, string_or_symbol(mrb, arg)?)?;
     let Some(pos) = resolve_pos(&subject, pos) else {
-        clear_globals(mrb);
+        clear_globals(mrb)?;
         return Ok(qnil().as_value());
     };
     let md = do_match(mrb, self_, &subject, pos)?;
@@ -285,7 +285,7 @@ fn rx_match_p(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<bool, Error> {
 
 fn rx_eqtilde(mrb: &Mrb, self_: Value, arg: Value) -> Result<Value, Error> {
     if arg.is_nil() {
-        clear_globals(mrb);
+        clear_globals(mrb)?;
         return Ok(qnil().as_value());
     }
     let subject = Subject::new(mrb, string_or_symbol(mrb, arg)?)?;
@@ -301,7 +301,7 @@ fn rx_eqtilde(mrb: &Mrb, self_: Value, arg: Value) -> Result<Value, Error> {
 /// while text whose bytes are not UTF-8 is refused as every match refuses it.
 fn rx_eqq(mrb: &Mrb, self_: Value, arg: Value) -> Result<bool, Error> {
     if RString::from_value(arg).is_none() && Symbol::from_value(arg).is_none() {
-        clear_globals(mrb);
+        clear_globals(mrb)?;
         return Ok(false);
     }
     let subject = Subject::new(mrb, string_or_symbol(mrb, arg)?)?;
@@ -467,10 +467,10 @@ pub(crate) fn do_match(
                 .map(|i| captures.get(i).map(|m| (m.start(), m.end())))
                 .collect();
             let names = match_names(state);
-            Ok(globals::finalize(mrb, regexp, subject, groups, names))
+            globals::finalize(mrb, regexp, subject, groups, names)
         }
         Ok(None) => {
-            globals::clear_globals(mrb);
+            globals::clear_globals(mrb)?;
             Ok(qnil().as_value())
         }
         Err(error) => Err(regexp_error(mrb, &state.source, &error.to_string())),

@@ -311,3 +311,16 @@ context   pre_match, post_match, string, regexp, to_a, to_s, dup, clone
 | Given | a regexp-capable guest under the default `memory_limit`, and a String of 1000 KB |
 | When | guest code matches it several times, keeps every `MatchData`, then changes the String |
 | Then | each match finishes, and each `MatchData` still reads the text it matched |
+
+## `RX-362` A match keeps every group while memory is full of garbage
+
+| Attribute | Value |
+| --- | --- |
+| refines | `S-263` |
+| relates | `RX-354` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a regexp-capable guest under a 4 MiB `memory_limit` |
+| When | a loop matches text of several KB with a group holding most of it, letting go of each match |
+| Then | the loop finishes, and `$2` answers the text of each match, never `nil` |

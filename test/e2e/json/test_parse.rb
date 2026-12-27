@@ -6,6 +6,7 @@ require "test_helper"
 # the real json guest.
 class TestJsonParse < Minitest::Test
   include JsonGuestHelper
+  include MemoryFilling
 
   # @behavior JS-001
   def test_parse_maps_each_json_value_to_its_native_type
@@ -116,6 +117,17 @@ class TestJsonParse < Minitest::Test
                  eval_json(%q([JSON.parse('{"a":1,"a":2}'), JSON.generate({ "a" => 1, a: 2 })])),
                  "a member named twice through JSON.parse, and a String key beside its Symbol through " \
                  "JSON.generate, must leave the later value alone"
+  end
+
+  # @behavior JS-069
+  def test_a_document_is_never_cut_short
+    [[1] * 100, [1] * 1500, (0...700).to_h { |at| ["k#{at}", 1] }].each do |document|
+      sandbox = Kobako::Sandbox.new(wasm_path: JSON_WASM, memory_limit: 4 << 20)
+
+      assert_equal :full, kept_until_full(sandbox, "JSON.parse(#{document.to_json.inspect})", document.size),
+                   "JSON.parse of #{document.size} elements until the 4 MiB memory_limit is full must answer each " \
+                   "whole"
+    end
   end
 
   # @behavior JS-062
