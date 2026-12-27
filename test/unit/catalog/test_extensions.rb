@@ -73,6 +73,26 @@ module Kobako
                   "install must bind the backend at backend.path, independent of #name"
     end
 
+    # @behavior EX-051
+    def test_an_install_refused_for_its_path_leaves_no_snippet
+      @services.bind("Taken", Object.new)
+      assert_raises(ArgumentError) do
+        install(extension(name: :File, source: "1", backend: static_backend("Taken", Object.new)))
+      end
+
+      assert_empty snippet_names, "an #install refused for a path already bound must leave no snippet behind"
+    end
+
+    # @behavior EX-051
+    def test_an_install_refused_for_its_name_leaves_no_service
+      @snippets.register(code: "1", name: :File)
+      assert_raises(ArgumentError) do
+        install(extension(name: :File, source: "1", backend: static_backend("Storage", Object.new)))
+      end
+
+      assert_empty @services.paths, "an #install refused for a snippet name already taken must leave no Service behind"
+    end
+
     # @behavior EX-003
     def test_install_of_a_pure_guest_extension_binds_no_service
       install(extension(name: :Errno, source: "module Errno; end"))

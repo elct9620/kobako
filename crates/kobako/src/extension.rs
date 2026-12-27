@@ -133,12 +133,15 @@ impl Extensions {
         catalog: &mut Catalog,
         extension: Arc<dyn Extension>,
     ) -> Result<(), Error> {
-        catalog
+        // Either may refuse, so the snippet joins only once the backend is
+        // bound, and a refused Extension leaves nothing behind.
+        let snippet = catalog
             .snippets
-            .register_source(extension.name(), extension.source())?;
+            .source(extension.name(), extension.source())?;
         if let Some(backend) = extension.backend() {
             catalog.bind(&backend.path, object_of(&backend.lifetime))?;
         }
+        catalog.snippets.add(snippet);
         self.entries.push(extension);
         Ok(())
     }
@@ -238,6 +241,54 @@ mod tests {
                 .expect("a well-formed Extension installs");
         }
         registry
+    }
+
+    // @behavior EX-051
+    #[test]
+    fn a_refused_install_leaves_nothing_behind() {
+        struct BacksStorage;
+
+        impl Extension for BacksStorage {
+            fn name(&self) -> &str {
+                "File"
+            }
+
+            fn source(&self) -> &str {
+                "1"
+            }
+
+            fn backend(&self) -> Option<Backend> {
+                Some(Backend {
+                    path: "Storage".to_string(),
+                    lifetime: Lifetime::Static(Arc::new(AnswersNothing)),
+                })
+            }
+        }
+
+        let mut path_taken = Catalog::default();
+        path_taken
+            .bind("Storage", Arc::new(AnswersNothing))
+            .expect("the path is free");
+        let mut name_taken = Catalog::default();
+        name_taken
+            .snippets
+            .register_source("File", "1")
+            .expect("the name is free");
+        let refused = [&mut path_taken, &mut name_taken].map(|catalog| {
+            Extensions::default()
+                .install(catalog, Arc::new(BacksStorage))
+                .is_err()
+        });
+        assert_eq!(
+            (
+                refused,
+                path_taken.snippets.table().entries.len(),
+                name_taken.lookup("Storage").is_some()
+            ),
+            ([true, true], 0, false),
+            "an Extension refused at install for a path already bound must leave no snippet, and \
+             one refused for a name already taken no Service"
+        );
     }
 
     // @behavior EX-023

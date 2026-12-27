@@ -53,13 +53,13 @@ module Kobako
 
           register_binary(binary)
         else
-          register_source(code, name)
+          add(source(code, name))
         end
       end
 
-      private
-
-      def register_source(code, name)
+      # The source snippet #add can take, refused here when its text, its
+      # name, or a name already taken rules it out.
+      def source(code, name)
         code, name = ensure_source_args(code, name)
         body = Catalog.to_utf8(code, "code")
 
@@ -68,9 +68,15 @@ module Kobako
           raise ArgumentError, "snippet #{name_sym.inspect} already preloaded"
         end
 
-        @entries << Snippet::Source.new(name: name_sym, body:)
+        Snippet::Source.new(name: name_sym, body:)
+      end
+
+      def add(snippet)
+        @entries << snippet
         nil
       end
+
+      private
 
       # The +code:+ type check runs first so an explicit +code: nil+ reads
       # as a type error rather than a missing keyword.
@@ -87,8 +93,7 @@ module Kobako
       def register_binary(bytes)
         raise TypeError, "binary must be a String, got #{bytes.class}" unless bytes.is_a?(String)
 
-        @entries << Snippet::Bytecode.new(body: bytes.dup.force_encoding(Encoding::ASCII_8BIT))
-        nil
+        add(Snippet::Bytecode.new(body: bytes.dup.force_encoding(Encoding::ASCII_8BIT)))
       end
 
       def entries_with(compiled)

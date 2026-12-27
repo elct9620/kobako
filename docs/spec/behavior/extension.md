@@ -409,3 +409,15 @@ The `Storage` idiom the end-to-end witnesses install is an illustrative fixture.
 | Given | an Extension whose `depends_on` is not an Array, or holds an entry neither a Symbol nor a String |
 | When | it is installed |
 | Then | it raises `TypeError`, before any invocation |
+
+## `EX-051` A refused install leaves nothing behind
+
+| Attribute | Value |
+| --- | --- |
+| relates | `EX-001`, `EX-002` |
+
+| Step | Statement |
+| --- | --- |
+| Given | an Extension whose backend path is already bound, or whose name a snippet already took |
+| When | either frontend installs it, and the install is refused |
+| Then | neither its snippet nor its Service is registered |
