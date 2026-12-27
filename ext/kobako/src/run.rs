@@ -891,6 +891,17 @@ pub(super) fn hold(ruby: &Ruby, error: MagnusError) -> Result<(), MagnusError> {
     Ok(())
 }
 
+/// What `result` answers, as `Result::ok`, for a question whose failure the
+/// callback reads as no answer: an interrupt that landed as Ruby was asked is
+/// no such failure, and is held.
+pub(super) fn ok_or_hold<T>(ruby: &Ruby, result: Result<T, MagnusError>) -> Option<T> {
+    result
+        .map_err(|error| {
+            let _ = hold(ruby, error);
+        })
+        .ok()
+}
+
 /// Run what is pending on this `Thread`, holding what it raises, whatever its
 /// class: no callback asked for it, so no guest is answered with it.
 pub(super) fn hold_interrupts() {

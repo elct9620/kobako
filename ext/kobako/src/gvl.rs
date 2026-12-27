@@ -139,7 +139,7 @@ pub(crate) fn ask_policy(
         let ruby = Ruby::get().expect("Ruby handle unavailable in a policy");
         call(&ruby)
             .map(|answer| answer.to_bool())
-            .map_err(|error| hold_raised(&ruby, error))
+            .map_err(|error| hold_raised(&ruby, &error))
     };
     let answer = reenter_as_span(name, entry, ask, |answer| {
         let decision = (
@@ -156,10 +156,10 @@ pub(crate) fn ask_policy(
 
 /// What a callback raised, as its span records it, holding anything but a
 /// `StandardError` for the host; a throw records nothing.
-pub(crate) fn hold_raised(ruby: &Ruby, error: MagnusError) -> Option<Exception> {
-    let exception = exception_of(ruby, &error);
-    let _ = run::hold(ruby, error);
-    exception
+pub(crate) fn hold_raised(ruby: &Ruby, error: &MagnusError) -> Option<Exception> {
+    // Held first, as reading its message may be interrupted too.
+    let _ = run::hold(ruby, error.clone());
+    exception_of(ruby, error)
 }
 
 /// Run `f` as `reenter` does, recorded as a span named `name` from the call

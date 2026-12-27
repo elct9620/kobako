@@ -52,14 +52,14 @@ pub(crate) struct RubyFilesystem {
 
 impl RubyFilesystem {
     /// The object as a Filesystem, when it answers `open` and `stat`; what
-    /// its `exclusive?` raises comes back to the mount.
+    /// it raises as it is asked comes back to the mount.
     pub(crate) fn from_value(value: Value) -> Result<Option<Self>, magnus::Error> {
-        let answers = |name| value.respond_to(name, false).unwrap_or(false);
-        if !(answers("open") && answers("stat")) {
+        let answers = |name| value.respond_to(name, false);
+        if !(answers("open")? && answers("stat")?) {
             return Ok(None);
         }
         let exclusive =
-            answers("exclusive?") && value.funcall::<_, _, Value>("exclusive?", ())?.to_bool();
+            answers("exclusive?")? && value.funcall::<_, _, Value>("exclusive?", ())?.to_bool();
         Ok(Some(Self {
             object: Opaque::from(value),
             dev: get_anon_bdev(),
@@ -150,7 +150,7 @@ fn ask_or<T>(
     let ask = || {
         let ruby = Ruby::get().expect("Ruby handle unavailable in a Filesystem call");
         let object: Value = ruby.get_inner(object);
-        if !object.respond_to(name, false).unwrap_or(false) {
+        if !run::ok_or_hold(&ruby, object.respond_to(name, false)).unwrap_or(false) {
             return fallback;
         }
         answer(&ruby, object).map_err(|err| match run::hold(&ruby, err) {
@@ -193,7 +193,7 @@ fn change_if_answered(object: Opaque<Value>, name: &str) -> Result<(), Errno> {
 /// run's trace names one, for the host app alone.
 fn to_error(ruby: &Ruby, err: &MagnusError) -> Errno {
     err.value()
-        .and_then(|exception| errno_of(exception.class()))
+        .and_then(|exception| run::ok_or_hold(ruby, errno_of(exception.class())).flatten())
         .unwrap_or_else(|| {
             Errno::Other(
                 exception_of(ruby, err)

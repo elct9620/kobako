@@ -359,9 +359,9 @@ impl DispatchHandler for RubyDispatchHandler {
                 Ok(answer) => answer_of(&ruby, answer).ok_or(None),
                 Err(error) => {
                     self.yielder_stack.note(&ruby, &error);
-                    let exception = super::exception_of(&ruby, &error);
-                    crate::run::keep(error);
-                    Err(exception)
+                    // Kept first, as reading its message may be interrupted too.
+                    crate::run::keep(error.clone());
+                    Err(super::exception_of(&ruby, &error))
                 }
             }
         })

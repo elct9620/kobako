@@ -68,6 +68,7 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 - `test/e2e/sandbox/test_first_run_interrupt.rb`
 - `test/e2e/sandbox/test_interrupted_run.rb`
 - `test/e2e/sandbox/test_interrupt_in_a_nested_block.rb`
+- `test/e2e/sandbox/test_interrupt_as_a_failure_is_read.rb`
 - `test/e2e/sandbox/test_service_throw.rb`
 - `test/e2e/sandbox/test_wakeup_during_*.rb`
 - `test/e2e/sandbox/test_forked_deadline.rb`
@@ -3540,3 +3541,15 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 | Given | a Sandbox, keeping or releasing the GVL, whose Thread took an interrupt as the guest computed |
 | When | the guest calls a Service before it notices |
 | Then | the Service never runs, as Ruby takes an interrupt before a method starts. The run ends and raises the interrupt |
+
+## `S-345` An interrupt landing as a host object is asked is never lost
+
+| Attribute | Value |
+| --- | --- |
+| relates | `S-307`, `S-343` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox whose host object raises an error, or stands for a Filesystem, an address, or an errno |
+| When | an interrupt lands as kobako reads that error's class or message, or asks what the object answers |
+| Then | the run ends and raises the interrupt, and outside a run the call given the object raises it. Neither reads it as an object that answers nothing |

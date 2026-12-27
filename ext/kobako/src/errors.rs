@@ -97,10 +97,22 @@ pub(super) fn from_invoke(ruby: &Ruby, err: InvokeError) -> MagnusError {
 
 /// The failure the nearest `Errno::` class among `class`'s ancestors names
 /// by its POSIX name, so an `Errno::ENOENT` and its subclasses read alike;
-/// `None` for a class no `Errno::` class is behind.
-pub(super) fn errno_of(class: RClass) -> Option<Errno> {
-    class.ancestors().into_iter().find_map(|module| {
-        let name: Option<String> = module.funcall("name", ()).ok()?;
-        Errno::from_posix_name(name?.strip_prefix("Errno::")?)
-    })
+/// `None` for a class no `Errno::` class is behind. A class that fails to name
+/// itself is passed over, and an interrupt landing as one is asked comes back.
+pub(super) fn errno_of(class: RClass) -> Result<Option<Errno>, MagnusError> {
+    let standard_error = Ruby::get_with(class).exception_standard_error();
+    for module in class.ancestors() {
+        let name = match module.funcall::<_, _, Option<String>>("name", ()) {
+            Err(error) if error.is_kind_of(standard_error) => continue,
+            name => name?,
+        };
+        let errno = name
+            .as_deref()
+            .and_then(|name| name.strip_prefix("Errno::"))
+            .and_then(Errno::from_posix_name);
+        if errno.is_some() {
+            return Ok(errno);
+        }
+    }
+    Ok(None)
 }

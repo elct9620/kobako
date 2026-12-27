@@ -109,7 +109,7 @@ fn refuse(rb_self: &MockNet, args: &[Value]) -> Result<(), MagnusError> {
     let args = scan_args::<(String, u16, RClass), (), (), (), RHash, ()>(args)?;
     let (address, port, errno) = args.required;
     let kwargs = get_kwargs::<_, (), (Option<Value>,), ()>(args.keywords, &[], &["protocol"])?;
-    let err = errno_of(errno).ok_or_else(|| {
+    let err = errno_of(errno)?.ok_or_else(|| {
         let ruby = Ruby::get().expect("Ruby thread");
         MagnusError::new(
             ruby.exception_arg_error(),
