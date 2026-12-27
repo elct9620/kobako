@@ -291,7 +291,7 @@ fn io_write(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
     // closes it. Re-validate where the fd reaches a syscall, so the
     // restriction holds rather than being a construction-time courtesy.
     let writable_fd = || {
-        checked_fd(
+        open_fd_of(
             mrb,
             self_,
             "kobako IO writes only to fd 1 (stdout), fd 2 (stderr), or a file this guest opened",
@@ -718,7 +718,7 @@ pub(crate) fn release(mrb: &Mrb, self_: Value) -> Option<SharedFd> {
 /// The descriptor `self_` stands for, checked again where it reaches a
 /// syscall: a closed stream is an `IOError`, and one whose descriptor this
 /// guest may no longer reach is `refusal`.
-pub(crate) fn checked_fd(mrb: &Mrb, self_: Value, refusal: &str) -> Result<i32, Error> {
+pub(crate) fn open_fd_of(mrb: &Mrb, self_: Value, refusal: &str) -> Result<i32, Error> {
     let Some(fd) = Stream::state(mrb, self_).and_then(|state| state.fd) else {
         return Err(errno::io_error(mrb, "closed stream"));
     };

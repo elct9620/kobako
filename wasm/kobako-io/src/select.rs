@@ -292,7 +292,7 @@ fn wait_target_of(mrb: &Mrb, io: Value, events: c_short) -> Result<Readiness, Er
     if let Some(readiness) = socket::readiness_of(mrb, io, direction_of(events))? {
         return Ok(readiness);
     }
-    let fd = crate::io::checked_fd(mrb, io, crate::stream::REACH_REFUSAL)?;
+    let fd = crate::io::open_fd_of(mrb, io, crate::stream::REACH_REFUSAL)?;
     let (opened, refusal) = match events {
         POLLRDNORM => (
             !descriptors::is_stdout_or_stderr(fd) && crate::io::is_opened_to_read(fd),

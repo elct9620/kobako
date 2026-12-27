@@ -181,7 +181,7 @@ fn file_path(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
 }
 
 fn file_size(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
-    let fd = crate::io::checked_fd(mrb, self_, REACH_REFUSAL)?;
+    let fd = crate::io::open_fd_of(mrb, self_, REACH_REFUSAL)?;
     let len = stat::fstat_of(fd)
         .map_err(|err| errno::from_io(mrb, &err, &crate::stream::label_of(mrb, self_)))?
         .size();
@@ -189,7 +189,7 @@ fn file_size(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
 }
 
 fn file_truncate(mrb: &Mrb, self_: Value, length: i64) -> Result<Value, Error> {
-    let fd = crate::io::checked_fd(mrb, self_, REACH_REFUSAL)?;
+    let fd = crate::io::open_fd_of(mrb, self_, REACH_REFUSAL)?;
     if !crate::io::is_opened_to_write(fd) {
         return Err(errno::io_error(mrb, "not opened for writing"));
     }
