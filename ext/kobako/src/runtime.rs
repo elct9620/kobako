@@ -33,6 +33,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use kobako_runtime::dispatch::{DispatchHandler, Exception};
+use kobako_runtime::error::Trap;
 use kobako_runtime::limits::{Cap, Limits};
 use kobako_runtime::profile::Profile;
 use kobako_runtime::runtime::{ChildPipes, Entry, Runtime as ContractRuntime};
@@ -50,8 +51,9 @@ use crate::{
 use snapshot::Snapshot;
 use trace::Trace;
 
-/// A run's `Snapshot`, and its trace when it was sampled.
-type RunOutput = (Snapshot, Option<Trace>);
+/// A run's `Snapshot`, its trace when it was sampled, and the host exception
+/// behind a trap one caused.
+type RunOutput = (Snapshot, Option<Trace>, Option<magnus::Exception>);
 
 /// What the root `sandbox:invocation` exit says ended the run: the Host App's
 /// exception or `throw` held from a callback, the trap, or the guest's own
@@ -705,7 +707,8 @@ impl Runtime {
         held: Option<&HeldPipes>,
     ) -> Result<RunOutput, MagnusError> {
         let ruby = Ruby::get().expect("Ruby thread");
-        let handler = handler(on_dispatch);
+        let open_frames = Arc::<bridge::OpenFrames>::default();
+        let handler = handler(on_dispatch, open_frames.clone());
         let preamble = setup.entry::<&SealedPreamble>(0)?.0.clone();
         let runtime = self.runtime.clone();
         let buffer = sampled.then(|| Arc::new(TraceBuffer::new().with_content(content)));
@@ -737,7 +740,7 @@ impl Runtime {
                     snapshot
                 })
             })?;
-        let (snapshot, verb_name) = match answer {
+        let (mut snapshot, verb_name) = match answer {
             Ok(answered) => answered,
             Err(error) => {
                 return Err(match pending_error {
@@ -746,6 +749,17 @@ impl Runtime {
                 });
             }
         };
+        // Nested Calls running out of the host's stack end the run as a trap,
+        // as they do running out of the guest's own.
+        let overflow = pending_error
+            .as_ref()
+            .and_then(|pending_error| open_frames.overflow_of(&ruby, pending_error.error()));
+        let pending_error = pending_error.filter(|_| overflow.is_none());
+        if overflow.is_some() {
+            snapshot.completion = Completion::Trap(Trap::Host(
+                "calls nested through blocks used up the host's stack".to_string(),
+            ));
+        }
         let trace = buffer.map(|buffer| {
             if let Some(root) = root {
                 let mut exit = root_exit_of(&ruby, &snapshot, verb_name, pending_error.as_ref());
@@ -758,7 +772,7 @@ impl Runtime {
         });
         let snapshot = Snapshot::new(snapshot, verb_name, gvl);
         let Some(pending_error) = pending_error else {
-            return Ok((snapshot, trace));
+            return Ok((snapshot, trace, overflow));
         };
         if let Some(trace) = trace {
             let exception = pending_error.error().value();
@@ -830,12 +844,15 @@ fn to_profile_name(ruby: &Ruby, profile: Profile) -> StaticSymbol {
 /// The Proc stays GC-rooted for the synchronous invocation call as a
 /// live method argument on the Ruby stack, so the runtime only borrows it
 /// (the safety contract on `kobako_runtime::runtime::Runtime`).
-fn handler(on_dispatch: Value) -> Option<Arc<dyn DispatchHandler>> {
+fn handler(
+    on_dispatch: Value,
+    open_frames: Arc<bridge::OpenFrames>,
+) -> Option<Arc<dyn DispatchHandler>> {
     if on_dispatch.is_nil() {
         return None;
     }
-    Some(
-        Arc::new(bridge::RubyDispatchHandler::new(Opaque::from(on_dispatch)))
-            as Arc<dyn DispatchHandler>,
-    )
+    Some(Arc::new(bridge::RubyDispatchHandler::new(
+        Opaque::from(on_dispatch),
+        open_frames,
+    )) as Arc<dyn DispatchHandler>)
 }

@@ -385,11 +385,11 @@ Everything that answers on the fault arm rather than raising is here, since the 
 | When | the host reads it |
 | Then | it answers as an undefined target |
 
-## `T-043` A call nested past the depth bound is contained
+## `T-043` An argument nested past the depth bound is contained
 
 | Step | Statement |
 | --- | --- |
-| Given | a dispatch to a public method of a bound Service, nested past the depth the host accepts |
+| Given | a dispatch to a bound Service, its argument nested past the depth the host accepts |
 | When | the host reads it |
 | Then | it answers on the fault arm as an internal failure |
 

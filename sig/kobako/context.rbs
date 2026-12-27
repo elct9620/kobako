@@ -42,6 +42,6 @@ module Kobako
 
     def held_emitter: (Kobako::Execution::verb verb, Array[Kobako::Subscribers::subscriber]? subscribers, Array[Symbol] piped_outputs) -> emitter
 
-    def invoke: (Kobako::Execution::verb verb, Array[Kobako::Subscribers::subscriber]? subscribers, ?entrypoint: Symbol?, ?piped_outputs: Array[Symbol]) { (emitter?) -> [Kobako::Snapshot, Kobako::Trace?] } -> Kobako::Execution
+    def invoke: (Kobako::Execution::verb verb, Array[Kobako::Subscribers::subscriber]? subscribers, ?entrypoint: Symbol?, ?piped_outputs: Array[Symbol]) { (emitter?) -> Kobako::Runtime::run_output } -> Kobako::Execution
   end
 end

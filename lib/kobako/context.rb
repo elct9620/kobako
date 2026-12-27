@@ -170,12 +170,12 @@ module Kobako
     # Execution, reaches no subscriber, and gains only the verb prefix.
     def invoke(verb, subscribers, entrypoint: nil, piped_outputs: [])
       begin
-        snapshot, trace = yield(subscribers && held_emitter(verb, subscribers, piped_outputs))
+        snapshot, trace, cause = yield(subscribers && held_emitter(verb, subscribers, piped_outputs))
       rescue Kobako::TrapError => e
         Settlement.raise_with_verb(e, verb)
       end
       settlement = Settlement.new(snapshot, trace, @handles, verb, piped_outputs:)
-      Subscribers.observe(subscribers) { settlement.settle(entrypoint) }
+      Subscribers.observe(subscribers) { settlement.settle(entrypoint, cause) }
     end
   end
 end

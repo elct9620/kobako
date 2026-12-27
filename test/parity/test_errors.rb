@@ -28,6 +28,17 @@ class TestParityErrors < Parity::Case
     )
   end
 
+  # @behavior OC-051
+  def test_calls_nested_without_end
+    assert_parity Parity::Scenario.new(
+      name: "calls-nested-without-end",
+      services: [{ name: "Host::Service", methods: { each: { behavior: "yield_each" } } }],
+      invocations: [
+        { verb: "eval", source: "def nest(level) = Host::Service.each(level) { |n| nest(n + 1) }\nnest(0)" }
+      ]
+    )
+  end
+
   # @behavior OC-057
   # Both a nonzero and a zero status, since a frontend could read the
   # status from a trap's message and still attribute a success.

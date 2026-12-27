@@ -48,8 +48,15 @@ pub(super) fn register(kobako: RModule) -> Result<(), MagnusError> {
 /// typed `&mut dyn Yielder` cannot cross it and is erased here. Each
 /// pointer is pushed before its frame's `funcall` and popped after it, so
 /// every pointer on the stack belongs to a frame still on the Rust stack.
+///
+/// A script nesting its Calls through blocks grows the host's stack along
+/// with its own, so running out of it inside another Call is the script's
+/// doing and is told apart here.
 #[derive(Default)]
-struct OpenFrames(RefCell<Vec<NonNull<dyn Yielder>>>);
+pub(super) struct OpenFrames {
+    yielders: RefCell<Vec<NonNull<dyn Yielder>>>,
+    overflowed: Cell<bool>,
+}
 
 // SAFETY: every push, pop, and read of the stack runs on a thread holding
 // Ruby's GVL: the dispatch frames push and pop it on the fiber driving the
@@ -65,7 +72,7 @@ impl OpenFrames {
         struct Pop<'a>(&'a OpenFrames);
         impl Drop for Pop<'_> {
             fn drop(&mut self) {
-                self.0.0.borrow_mut().pop();
+                self.0.yielders.borrow_mut().pop();
             }
         }
         // SAFETY: the lifetime is erased only for as long as `Pop` keeps
@@ -75,14 +82,39 @@ impl OpenFrames {
                 NonNull::from(yielder),
             )
         };
-        self.0.borrow_mut().push(ptr);
+        self.yielders.borrow_mut().push(ptr);
         let _pop = Pop(self);
         run()
     }
 
     fn innermost(&self) -> Option<NonNull<dyn Yielder>> {
-        self.0.borrow().last().copied()
+        self.yielders.borrow().last().copied()
     }
+
+    /// Note `error` where it ran out of stack in a Call another still holds
+    /// open.
+    fn note(&self, ruby: &Ruby, error: &MagnusError) {
+        if is_stack_overflow(ruby, error) && self.innermost().is_some() {
+            self.overflowed.set(true);
+        }
+    }
+
+    /// The `SystemStackError` in `error` where nested Calls used up the
+    /// host's stack; `None` for any other end.
+    pub(super) fn overflow_of(
+        &self,
+        ruby: &Ruby,
+        error: &MagnusError,
+    ) -> Option<magnus::Exception> {
+        if !self.overflowed.get() || !is_stack_overflow(ruby, error) {
+            return None;
+        }
+        magnus::Exception::from_value(error.value()?)
+    }
+}
+
+fn is_stack_overflow(ruby: &Ruby, error: &MagnusError) -> bool {
+    error.is_kind_of(ruby.exception_sys_stack_error())
 }
 
 /// Frame-scoped Ruby handle that lets the dispatch `Proc` run the block
@@ -259,10 +291,10 @@ pub(super) struct RubyDispatchHandler {
 }
 
 impl RubyDispatchHandler {
-    pub(super) fn new(on_dispatch: Opaque<Value>) -> Self {
+    pub(super) fn new(on_dispatch: Opaque<Value>, open_frames: Arc<OpenFrames>) -> Self {
         Self {
             on_dispatch,
-            open_frames: Arc::default(),
+            open_frames,
         }
     }
 }
@@ -321,6 +353,7 @@ impl DispatchHandler for RubyDispatchHandler {
             match answer {
                 Ok(answer) => answer_of(&ruby, answer).ok_or(None),
                 Err(error) => {
+                    self.open_frames.note(&ruby, &error);
                     let exception = super::exception_of(&ruby, &error);
                     crate::run::keep(error);
                     Err(exception)
