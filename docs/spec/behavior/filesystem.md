@@ -43,6 +43,7 @@ both live in the upper and never show, so no name is reserved
 - `crates/kobako-runtime/src/filesystem/bind/lookup.rs`
 - `crates/kobako-runtime/src/filesystem/bind/walk.rs`
 - `crates/kobako-runtime/src/filesystem/overlay/stack.rs`
+- `crates/kobako-runtime/src/filesystem/overlay/stack/dir.rs`
 - `test/e2e/test_host_descriptors.rb`
 - `test/e2e/test_bind_made_out_of_descriptors.rb`
 
@@ -2681,3 +2682,40 @@ both live in the upper and never show, so no name is reserved
 | Given | a Bind made exclusive over a macOS host directory, where a lookup of `FOO` found nothing |
 | When | the guest makes `foo` |
 | Then | a lookup of `FOO` finds it, as a Linux filesystem folding case keeps no name it found nothing at |
+
+## `FS-248` A directory copied up as its run stops still takes changes
+
+| Attribute | Value |
+| --- | --- |
+| refines | `FS-128` |
+| relates | `FS-215`, `FS-234` |
+
+| Step | Statement |
+| --- | --- |
+| Given | an Overlay copying a lower Layer's directory up, in a run that can wait no more once the copy stands |
+| When | that run, then another, makes a file in the directory |
+| Then | the view records the copy with no wait left to fail, so every change there lands |
+
+## `FS-249` A move through an Overlay answers as it landed
+
+| Attribute | Value |
+| --- | --- |
+| relates | `FS-248` |
+
+| Step | Statement |
+| --- | --- |
+| Given | an upper directory moved over a whiteout, whose run can wait no more once it moved |
+| When | the whiteout left at its old name cannot be taken away |
+| Then | the move answers that it landed, as Linux's `ovl_rename` ignores that cleanup. The old name shows nothing |
+
+## `FS-250` A removal cut short leaves nothing in the workdir
+
+| Attribute | Value |
+| --- | --- |
+| refines | `FS-215` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a removal through an Overlay that built its whiteout, and can wait no more to ask what it hides |
+| When | it fails |
+| Then | the whiteout goes with it, so it keeps none of the upper's room |

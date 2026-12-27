@@ -53,21 +53,24 @@ impl OverlayFs {
             .next()
             .ok_or(Errno::NotFound)?
             .getattr()?;
+        let parent_times = parent.getattr()?;
         let (work, temp) = self.tempname()?;
         work.do_mkdir(&temp)?;
-        let outcome = work
+        let copy = work
             .open_dir(&temp)
-            .and_then(|copy| copy.set_timestamps(&lower));
-        let parent_times = parent.getattr()?;
-        let outcome = outcome
-            .and_then(|()| work.do_rename(&temp, parent, &name, Some(RenameFlag::NoReplace)));
-        if let Err(err) = outcome {
-            self.cleanup_temp(work, &temp);
-            return Err(err);
-        }
-        let _ = parent.set_timestamps(&parent_times);
-        let upper = parent.open_dir(&name)?;
+            .and_then(|copy| {
+                copy.set_timestamps(&lower)?;
+                work.do_rename(&temp, parent, &name, Some(RenameFlag::NoReplace))?;
+                Ok(copy)
+            })
+            .inspect_err(|_| self.cleanup_temp(work, &temp))?;
+        // The move took the copy's own dentry along, so it is recorded with no
+        // wait left that could fail and leave the copy unknown to the view.
+        let upper = parent.beneath(copy.dentry().clone());
         dir.inode.inode_update(&upper);
+        #[cfg(test)]
+        super::super::testing::landed();
+        let _ = parent.set_timestamps(&parent_times);
         Ok(upper)
     }
 
@@ -124,7 +127,7 @@ impl OverlayFs {
         let parent_times = target_dir.getattr()?;
         let dentry = target_dir.do_link(&copy, &name)?;
         #[cfg(test)]
-        super::super::testing::linked();
+        super::super::testing::landed();
         let _ = target_dir.set_timestamps(&parent_times);
         inode.set_real(target_dir.beneath(dentry));
         Ok(())

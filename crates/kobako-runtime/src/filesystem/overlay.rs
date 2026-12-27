@@ -411,19 +411,20 @@ mod testing {
     use crate::sched::testing::PausePoint;
 
     thread_local! {
-        static ON_LINK: PausePoint = const { PausePoint::new() };
+        static ON_LANDED: PausePoint = const { PausePoint::new() };
     }
 
-    /// Runs `stop` the next time a copy up of this thread names its copy, so a
-    /// test holds the copy up there.
-    pub(super) fn on_link(stop: impl FnOnce() + 'static) {
-        ON_LINK.with(|point| point.once(stop));
+    /// Runs `stop` the next time a change of this thread lands in the upper, so
+    /// a test holds the change there.
+    pub(super) fn on_landed(stop: impl FnOnce() + 'static) {
+        ON_LANDED.with(|point| point.once(stop));
     }
 
-    /// Where a copy up of this thread named its copy in the upper, holding
-    /// none of the upper's locks, before it records what it named.
-    pub(super) fn linked() {
-        ON_LINK.with(PausePoint::reach);
+    /// Where a copy up of this thread named its copy in the upper, or a move
+    /// took its place there, holding none of the upper's locks, before what
+    /// follows it.
+    pub(super) fn landed() {
+        ON_LANDED.with(PausePoint::reach);
     }
 }
 
@@ -2998,7 +2999,7 @@ mod tests {
             ..OpenHow::default()
         };
         let removed = Arc::new(Mutex::new(None));
-        super::testing::on_link({
+        super::testing::on_landed({
             let (root, removed) = (root.clone(), removed.clone());
             move || {
                 let removing = thread::spawn(move || {
@@ -3015,6 +3016,64 @@ mod tests {
             (Some(Ok(())), Some(Ok(FileType::RegFile))),
             "File::getattr of a file opened to write through an Overlay as it is removed must \
              report a file"
+        );
+    }
+
+    /// A view of `upper` over a lower Tmpfs holding `a/f`.
+    fn over_a_lower_dir(upper: &Arc<Filesystem>) -> KernPath {
+        let lower = Filesystem::new(tmpfs_with("a/f", "lower")).expect("the instance must stand");
+        at(Overlay::new(vec![lower], Some(upper.clone())).expect("the Overlay must stack"))
+    }
+
+    /// Hold the upper's directory of the view from where the next change of
+    /// this thread lands until what this answers is dropped, so what the change
+    /// does afterwards in that directory fails, as at its run's deadline.
+    fn hold_the_upper_once_landed(
+        upper: &Arc<Filesystem>,
+    ) -> Arc<Mutex<Option<crate::locking::RwSemaphoreGuard>>> {
+        let root = upper.root().expect(crate::vfs::MADE_ROOT);
+        let dir = crate::vfs::lookup_one_unlocked(&Arc::default(), upper, root, "upper")
+            .expect("the upper must hold its directory");
+        let held = Arc::new(Mutex::new(None));
+        super::testing::on_landed({
+            let held = held.clone();
+            move || *held.lock().unwrap() = dir.inode_lock().ok()
+        });
+        held
+    }
+
+    // @behavior FS-248
+    #[test]
+    fn a_directory_copied_up_as_its_run_stops_still_takes_changes() {
+        let upper = Filesystem::new(Tmpfs::new()).expect("the instance must stand");
+        let view = over_a_lower_dir(&upper);
+        let held = hold_the_upper_once_landed(&upper);
+        let first = write(&view, "a/first", b"x");
+        held.lock().unwrap().take();
+        assert_eq!(
+            (first, write(&view, "a/next", b"x")),
+            (Ok(()), Ok(())),
+            "a file made through an Overlay in a directory whose copy up landed as its run could \
+             wait no more must be made, and so must every later one there"
+        );
+    }
+
+    // @behavior FS-249
+    #[test]
+    fn a_move_that_landed_answers_though_its_whiteout_stays() {
+        let upper = Filesystem::new(Tmpfs::new()).expect("the instance must stand");
+        let view = over_a_lower_dir(&upper);
+        view.vfs_unlink("a/f").expect("the file must be removed");
+        view.vfs_rmdir("a").expect("the directory must be removed");
+        view.vfs_mkdir("b").expect("the directory must be made");
+        let held = hold_the_upper_once_landed(&upper);
+        let moved = view.rename("b", &view, "a");
+        held.lock().unwrap().take();
+        assert_eq!(
+            (moved, view.vfs_mkdir("b")),
+            (Ok(()), Ok(())),
+            "a rename through an Overlay that landed as its run could wait no more must answer \
+             that it moved, and leave its old name free"
         );
     }
 
