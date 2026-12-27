@@ -1889,6 +1889,7 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 | Given | an invocation holding a file open beneath a Mount |
 | When | the guest makes a path call starting from that descriptor |
 | Then | the call answers ENOTDIR, as Linux refuses the walk |
+
 ## `RT-186` Setting times asks the Mount, then the Policy, then the entry
 
 | Attribute | Value |
