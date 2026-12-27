@@ -92,7 +92,7 @@ Both types are legal at every value position, so the bytes always cross intact, 
 
 ## Structural Nesting Depth
 
-Encoded values nest at most 128 levels, the host MessagePack library's limit, so both sides refuse at the same depth. Each payload has its own budget; the Envelope needs none. Every decode refuses a value past the bound, and every side refuses to send one.
+Encoded values nest at most 128 levels, the host MessagePack library's limit, so both sides refuse at the same depth. Each payload has its own budget, and a call's `[args, kwargs]` frame takes two levels of it; the Envelope needs none. Every decode refuses a value past the bound, and every side refuses to send one.
 
 | Value past the bound | Fails as |
 |----------------------|----------|
