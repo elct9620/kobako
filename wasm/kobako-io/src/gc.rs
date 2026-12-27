@@ -2,6 +2,7 @@
 //! bytes and descriptors they hold, so a script that lets go of either runs
 //! out long before a collection comes.
 
+use std::hint::black_box;
 use std::io;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -28,6 +29,16 @@ pub(crate) fn str_from_read(mrb: &Mrb, bytes: &[u8]) -> Result<RString, Error> {
         BYTES_READ.store(read, Ordering::Relaxed);
     }
     mrb.str_new(bytes)
+}
+
+/// Makes room for a list of `len` bytes the host is about to write, collecting
+/// where there is none. The host takes that room while no collection may run,
+/// and a run with none left ends there.
+pub(crate) fn reserve(len: usize) {
+    let mut room = Vec::<u8>::new();
+    let _full = room.try_reserve_exact(len);
+    // Kept from the optimizer, which may leave out room nothing uses.
+    drop(black_box(room));
 }
 
 /// Run one turn of a loop, letting go of what it made as it ends, so a loop

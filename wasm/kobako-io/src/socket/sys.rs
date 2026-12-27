@@ -8,6 +8,7 @@ use std::net::Ipv4Addr;
 use std::os::fd::{FromRawFd, OwnedFd, RawFd};
 
 use super::basic::{ReceivedBytes, Wait};
+use crate::gc::reserve;
 use crate::wasi::MAX_READ;
 
 /// wasi-libc's `AF_INET`.
@@ -165,6 +166,7 @@ fn flags_of(wait: Wait) -> c_int {
 /// exceeds it.
 pub(super) fn receive(fd: RawFd, max: usize, wait: Wait) -> io::Result<ReceivedBytes> {
     let mut buf = vec![0; max.min(MAX_READ)];
+    reserve(buf.len());
     let mut from = SockaddrIn::default();
     let mut len = SOCKADDR_IN_LEN;
     // SAFETY: `buf` holds `buf.len()` bytes and `from` `len`, both written

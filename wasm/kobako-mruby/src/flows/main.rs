@@ -24,7 +24,8 @@ use crate::runtime::Kobako;
 const NO_PROGRAM: i64 = 2;
 
 pub(crate) fn main<G: crate::MrbGuest>(preamble: &Preamble) -> Outcome<OkMessage> {
-    run_process::<G>(preamble).unwrap_or_else(Outcome::Panic)
+    boot::with_vm::<G, _>(|kobako| run_process::<G>(kobako, preamble))
+        .unwrap_or_else(Outcome::Panic)
 }
 
 /// What the arguments ask: the program and the name it runs under, and
@@ -122,10 +123,13 @@ unsafe extern "C" {
     fn strerror(errnum: core::ffi::c_int) -> *const core::ffi::c_char;
 }
 
-fn run_process<G: crate::MrbGuest>(preamble: &Preamble) -> Result<Outcome<OkMessage>, Panic> {
+fn run_process<G: crate::MrbGuest>(
+    kobako: &Kobako,
+    preamble: &Preamble,
+) -> Result<Outcome<OkMessage>, Panic> {
     use beni::Ccontext;
 
-    let kobako = boot::enter::<G>(preamble)?;
+    boot::enter::<G>(kobako, preamble)?;
     let mrb = kobako.mrb();
 
     let args: Vec<String> = std::env::args().collect();
@@ -135,10 +139,10 @@ fn run_process<G: crate::MrbGuest>(preamble: &Preamble) -> Result<Outcome<OkMess
         Ok(program) => program,
         Err(refusal) => {
             let _ = writeln!(std::io::stderr(), "{program_name}: {}", refusal.message);
-            return Ok(status_outcome::<G>(&kobako, refusal.status));
+            return Ok(status_outcome::<G>(kobako, refusal.status));
         }
     };
-    set_program(&kobako, &program)?;
+    set_program(kobako, &program)?;
 
     let result = {
         let mut cxt =
@@ -149,19 +153,19 @@ fn run_process<G: crate::MrbGuest>(preamble: &Preamble) -> Result<Outcome<OkMess
     let status = match result {
         Ok(_) => 0,
         Err(err) if is_allocation_failure(mrb, &err) => {
-            return Err(panic::load_panic(&kobako, &program.filename, err));
+            return Err(panic::load_panic(kobako, &program.filename, err));
         }
         Err(err) => match exit_of(mrb, &err) {
             Some(exc) => exit_status_of(mrb, exc)
-                .map_err(|err| panic::panic_from_error(&kobako, err))?
+                .map_err(|err| panic::panic_from_error(kobako, err))?
                 .into(),
             None => {
-                report_escape(&kobako, &program.filename, err);
+                report_escape(kobako, &program.filename, err);
                 1
             }
         },
     };
-    Ok(status_outcome::<G>(&kobako, status))
+    Ok(status_outcome::<G>(kobako, status))
 }
 
 /// Whether the program ended as mruby failed an allocation, raising the

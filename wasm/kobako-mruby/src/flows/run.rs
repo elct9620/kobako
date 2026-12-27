@@ -30,11 +30,15 @@ use kobako_transport::envelope::{
     OkMessage, Outcome, Panic, Preamble, Run, UNDEFINED_ENTRYPOINT_ERROR,
 };
 
+use crate::runtime::Kobako;
+
 pub(crate) fn run<G: crate::MrbGuest>(preamble: &Preamble, run: Run<'_>) -> Outcome<OkMessage> {
-    call_entrypoint::<G>(preamble, run).unwrap_or_else(Outcome::Panic)
+    super::boot::with_vm::<G, _>(|kobako| call_entrypoint::<G>(kobako, preamble, run))
+        .unwrap_or_else(Outcome::Panic)
 }
 
 fn call_entrypoint<G: crate::MrbGuest>(
+    kobako: &Kobako,
     preamble: &Preamble,
     run: Run<'_>,
 ) -> Result<Outcome<OkMessage>, Panic> {
@@ -42,13 +46,13 @@ fn call_entrypoint<G: crate::MrbGuest>(
     use crate::codec::PayloadCodec;
     use beni::{Module, ReprValue};
 
-    let kobako = boot::enter::<G>(preamble)?;
+    boot::enter::<G>(kobako, preamble)?;
     let mrb = kobako.mrb();
 
     // A payload the codec cannot read rejects here, before entrypoint
     // resolution: a request that is both unreadable and aimed at a
     // missing entrypoint reports the payload, not the entrypoint miss.
-    let arguments = G::Codec::decode_run_arguments(&kobako, run.payload).map_err(|err| {
+    let arguments = G::Codec::decode_run_arguments(kobako, run.payload).map_err(|err| {
         panic::to_panic(&crate::refusal::at(
             crate::refusal::Position::RunArguments,
             err,
@@ -68,7 +72,7 @@ fn call_entrypoint<G: crate::MrbGuest>(
         .check_id(run.entrypoint.as_bytes())
         .filter(|&sym| object_class.const_defined(mrb, sym));
     let Some(target_sym) = defined else {
-        let available = super::boot_constants::snippet_constants(&kobako, &preamble.bindings.paths);
+        let available = super::boot_constants::snippet_constants(kobako, &preamble.bindings.paths);
         return Err(Panic {
             available,
             ..panic::sandbox_panic(
@@ -84,7 +88,7 @@ fn call_entrypoint<G: crate::MrbGuest>(
     // silently swallow it.
     let target_val = object_class
         .const_get::<_, beni::Value>(mrb, target_sym)
-        .map_err(|err| panic::panic_from_error(&kobako, err))?;
+        .map_err(|err| panic::panic_from_error(kobako, err))?;
 
     if !target_val.respond_to(mrb, c"call") {
         return Err(panic::flow_panic(format!(
@@ -112,7 +116,7 @@ fn call_entrypoint<G: crate::MrbGuest>(
 
     let result_val = target_val
         .funcall(mrb, c"call", argv.as_slice())
-        .map_err(|err| panic::panic_from_error(&kobako, err))?;
+        .map_err(|err| panic::panic_from_error(kobako, err))?;
 
-    Ok(panic::value_outcome::<G>(&kobako, result_val))
+    Ok(panic::value_outcome::<G>(kobako, result_val))
 }

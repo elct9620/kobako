@@ -16,18 +16,22 @@
 
 use kobako_transport::envelope::{OkMessage, Outcome, Panic, Preamble};
 
+use crate::runtime::Kobako;
+
 pub(crate) fn eval<G: crate::MrbGuest>(preamble: &Preamble, source: &[u8]) -> Outcome<OkMessage> {
-    evaluate::<G>(preamble, source).unwrap_or_else(Outcome::Panic)
+    super::boot::with_vm::<G, _>(|kobako| evaluate::<G>(kobako, preamble, source))
+        .unwrap_or_else(Outcome::Panic)
 }
 
 fn evaluate<G: crate::MrbGuest>(
+    kobako: &Kobako,
     preamble: &Preamble,
     source: &[u8],
 ) -> Result<Outcome<OkMessage>, Panic> {
     use super::{boot, panic};
     use beni::Ccontext;
 
-    let kobako = boot::enter::<G>(preamble)?;
+    boot::enter::<G>(kobako, preamble)?;
     let mrb = kobako.mrb();
 
     // Compile under a ccontext with filename so the resulting IREP
@@ -46,7 +50,7 @@ fn evaluate<G: crate::MrbGuest>(
     // The VM stays in the slot — the host discards the whole instance
     // once the outcome is answered (the per-invocation discipline).
     match result {
-        Ok(value) => Ok(panic::value_outcome::<G>(&kobako, value)),
-        Err(err) => Err(panic::load_panic(&kobako, filename, err)),
+        Ok(value) => Ok(panic::value_outcome::<G>(kobako, value)),
+        Err(err) => Err(panic::load_panic(kobako, filename, err)),
     }
 }

@@ -54,6 +54,7 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 - `test/e2e/test_caps.rb`
 - `test/e2e/test_memory_budget.rb`
 - `test/e2e/test_memory_of_reads.rb`
+- `test/e2e/test_memory_full_of_garbage.rb`
 - `test/e2e/test_open_file_limit.rb`
 - `test/e2e/test_descriptors_let_go.rb`
 - `test/e2e/test_output_cap.rb`
@@ -3500,3 +3501,16 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 | Given | a file or a socket, and a `dup` of it or an `IO` made from its number |
 | When | either is let go of and collected |
 | Then | the other still reads and writes |
+
+## `S-342` Memory full of what a script let go of stops no call
+
+| Attribute | Value |
+| --- | --- |
+| refines | `S-263` |
+| relates | `S-339` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a run whose memory cap is full of Strings it let go of |
+| When | it calls a Service, or reads or writes a file, a socket, or a response |
+| Then | the call lands. The guest collects and asks for the room again, as mruby does for its own |

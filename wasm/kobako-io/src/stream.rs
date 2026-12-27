@@ -27,9 +27,10 @@ use beni::{Error, IntoValue, Module, Mrb, RClass, RString, Symbol, Value};
 
 use crate::convert::num2int;
 use crate::file::fstat_of;
-use crate::gc::str_from_read;
+use crate::gc::{reserve, str_from_read};
 use crate::io::{Stream, is_closed, open_fd_of, read_length_of, release, strbuf_length_of};
 use crate::lines::{self, LineSource};
+use crate::wasi::MAX_READ;
 use crate::{descriptors, errno};
 
 /// What a stream that may not be read from is refused with.
@@ -101,6 +102,24 @@ pub(crate) fn with_file<R>(
 /// where it failed.
 fn read_file<R>(fd: i32, body: impl FnOnce(&mut fs::File) -> io::Result<R>) -> io::Result<R> {
     with_file(fd, body).inspect_err(|_| clear_stream_error(fd))
+}
+
+/// Reads a file, making room for what the host writes before each read. A
+/// buffer that grows between two reads takes the room the first one had.
+struct ReservingReader<'a>(&'a mut fs::File);
+
+impl Read for ReservingReader<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        reserve(buf.len().min(MAX_READ));
+        self.0.read(buf)
+    }
+}
+
+/// How many bytes `file` holds past its position, 0 for one with none.
+fn bytes_left(file: &mut fs::File) -> usize {
+    file.stream_position()
+        .and_then(|at| Ok(file.metadata()?.len().saturating_sub(at)))
+        .map_or(0, |left| usize::try_from(left).unwrap_or(usize::MAX))
 }
 
 /// Have the next read or write of `fd` reach the file anew after one failed,
@@ -177,7 +196,10 @@ fn io_read(mrb: &Mrb, self_: Value, _args: &[Value]) -> Result<Value, Error> {
     }
     let bytes = read_file(fd, |file| match length {
         None => {
-            file.read_to_end(&mut held)?;
+            // Room for the whole rest up front, so the buffer holds no more
+            // than the file does.
+            held.try_reserve_exact(bytes_left(file))?;
+            ReservingReader(file).read_to_end(&mut held)?;
             Ok(held)
         }
         Some(len) => {
@@ -185,7 +207,7 @@ fn io_read(mrb: &Mrb, self_: Value, _args: &[Value]) -> Result<Value, Error> {
             // length the file holds instead of a small probe and regrowth.
             held.reserve(len.min(MAX_FILE_READ));
             let rest = (len - held.len()) as u64;
-            file.take(rest).read_to_end(&mut held)?;
+            ReservingReader(file).take(rest).read_to_end(&mut held)?;
             Ok(held)
         }
     })
@@ -229,7 +251,7 @@ impl LineSource for FileLines {
 fn read_chunk(fd: i32) -> io::Result<Option<Vec<u8>>> {
     read_file(fd, |file| {
         let mut buf = vec![0u8; MAX_FILE_READ];
-        let read = file.read(&mut buf)?;
+        let read = ReservingReader(file).read(&mut buf)?;
         buf.truncate(read);
         Ok((read > 0).then_some(buf))
     })
@@ -429,6 +451,7 @@ fn io_pread(mrb: &Mrb, self_: Value, _args: &[Value]) -> Result<Value, Error> {
     while bytes.len() < length {
         let want = (length - bytes.len()).min(MAX_FILE_READ);
         let at = offset + i64::try_from(bytes.len()).expect("a wasm32 length fits an i64");
+        reserve(want);
         // SAFETY: `chunk` holds `want` writable bytes for the call.
         let read = unsafe { raw::pread(fd, chunk.as_mut_ptr().cast(), want, at) };
         let Ok(read) = usize::try_from(read) else {

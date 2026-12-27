@@ -22,28 +22,35 @@ use beni::Ccontext;
 use beni::Mrb;
 use kobako_transport::envelope::{BYTECODE_ERROR, Flag, Origin, Panic, Preamble, Snippet};
 
+/// Run an entry's `body` on the VM in canonical boot state. Where the shell's
+/// allocator is `beni::EmergencyGcAllocator`, an allocation in `body` that
+/// finds no memory collects the VM and is tried again, as mruby does for its
+/// own.
+pub(super) fn with_vm<G: crate::MrbGuest, T>(
+    body: impl FnOnce(&Kobako) -> Result<T, Panic>,
+) -> Result<T, Panic> {
+    let kobako = acquire_vm::<G>()?;
+    crate::reply_room::start_run();
+    kobako.mrb().with_emergency_gc(|| body(&kobako))
+}
+
 /// Every entry starts the same way from its Preamble, so the VM an entry
 /// body runs on is set up in one place. Flags come first, since a
 /// preloaded snippet may use what a flag turned on.
-pub(super) fn enter<G: crate::MrbGuest>(preamble: &Preamble) -> Result<Kobako, Panic> {
-    let kobako = boot_with_flags::<G>(preamble)?;
-    install_bindings(&kobako, &preamble.bindings.paths)?;
-    replay_snippets(&kobako, &preamble.snippets.entries)?;
-    Ok(kobako)
-}
-
-/// The VM as an invocation has it just before its snippets: booted, with
-/// the Preamble's flags applied. A compile starts here, so what it
-/// compiles under is what a replay would.
-pub(super) fn boot_with_flags<G: crate::MrbGuest>(preamble: &Preamble) -> Result<Kobako, Panic> {
-    let kobako = acquire_vm::<G>()?;
-    apply_flags::<G>(&kobako, &preamble.flags)?;
-    Ok(kobako)
+pub(super) fn enter<G: crate::MrbGuest>(kobako: &Kobako, preamble: &Preamble) -> Result<(), Panic> {
+    apply_flags::<G>(kobako, &preamble.flags)?;
+    install_bindings(kobako, &preamble.bindings.paths)?;
+    replay_snippets(kobako, &preamble.snippets.entries)
 }
 
 /// An unrecognised flag is skipped unless it is critical, so a
 /// restriction the host relies on never lapses on a shell that predates it.
-fn apply_flags<G: crate::MrbGuest>(kobako: &Kobako, flags: &[Flag]) -> Result<(), Panic> {
+/// A compile applies them too, so what it compiles under is what a replay
+/// would.
+pub(super) fn apply_flags<G: crate::MrbGuest>(
+    kobako: &Kobako,
+    flags: &[Flag],
+) -> Result<(), Panic> {
     for flag in flags {
         let recognised = G::apply_flag(kobako.mrb(), flag).map_err(|e| {
             boot_panic(format!(

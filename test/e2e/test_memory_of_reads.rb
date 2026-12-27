@@ -67,26 +67,4 @@ class TestE2EMemoryOfReads < Minitest::Test
     Kobako::Sandbox.new(wasm_path: REAL_WASM, memory_limit: nil)
                    .mount("/m", Kobako::Filesystem::Tmpfs.new("file" => lines))
   end
-
-  # A loopback server sending one connection 16 MiB in lines of 64 KiB.
-  def with_sending_server
-    server = TCPServer.new("127.0.0.1", 0)
-    line = "#{"x" * 65_535}\n"
-    thread = Thread.new { server.accept.then { |client| 256.times { client.write(line) } && client.close } }
-    yield server.addr[1]
-  ensure
-    thread&.kill
-    server&.close
-  end
-
-  # A loopback HTTP server answering each request with +body+.
-  def with_repeating_http_server(body)
-    server = TCPServer.new("127.0.0.1", 0)
-    response = "HTTP/1.1 200 OK\r\nconnection: close\r\ncontent-length: #{body.bytesize}\r\n\r\n#{body}"
-    thread = Thread.new { loop { answer_once(server.accept, response) } }
-    yield server.addr[1]
-  ensure
-    thread&.kill
-    server&.close
-  end
 end

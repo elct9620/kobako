@@ -117,7 +117,16 @@ fn socket_read(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> 
     while length.is_none_or(|length| read.len() < length) {
         let want = length.map_or(MAX_READ, |length| length - read.len());
         match ready_of(read_some(mrb, source, want, Wait::Blocking)?) {
-            Some(bytes) => read.extend(bytes),
+            Some(bytes) => {
+                let needed = read.len() + bytes.len();
+                if needed > read.capacity() {
+                    // Doubled as `Vec` grows, but never past the length asked.
+                    let grown = needed.max(read.len() * 2);
+                    let capacity = length.map_or(grown, |length| grown.min(length));
+                    read.reserve_exact(capacity - read.len());
+                }
+                read.extend(bytes);
+            }
             None => break,
         }
     }

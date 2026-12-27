@@ -18,7 +18,7 @@ use beni::{
 use crate::convert::{obj_as_bytes, obj_as_string};
 use crate::errno;
 use crate::errno::argument_error;
-use crate::gc::{collect_descriptors, in_arena_scope, str_from_read};
+use crate::gc::{collect_descriptors, in_arena_scope, reserve, str_from_read};
 use crate::io::{current_block, split_options, time_interval_of};
 use crate::socket;
 use crate::values::{ivar_get, ivar_set};
@@ -119,6 +119,7 @@ impl UnreadBody {
         let Some(stream) = &self.stream else {
             return Ok(None);
         };
+        reserve(MAX_READ);
         match stream.blocking_read(MAX_READ as u64) {
             Ok(bytes) => Ok(Some(bytes)),
             Err(StreamError::Closed) => {
