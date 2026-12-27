@@ -1214,7 +1214,7 @@ fn the_path_helpers_read_a_name_as_crubys_do() {
         print [
           File.extname("foo."), File.extname("..rb"),
           File.join("a//", "/b"), File.join("a", ["b", ["c"]]),
-          File.basename("a/\xff").bytes,
+          File.basename("a/\xff").bytes, File.dirname("//a///b"),
         ].inspect
     "#;
     let Some(answer) = run(script, &[mount(note_tmpfs(), Access::Read)], Vec::new()) else {
@@ -1222,9 +1222,9 @@ fn the_path_helpers_read_a_name_as_crubys_do() {
     };
     assert_eq!(
         answer,
-        Ok(r#"[".", "", "a/b", "a/b/c", [255]]"#.to_string()),
-        "File.extname, File.join, and File.basename through the bundled guest must answer as \
-         CRuby's do"
+        Ok(r#"[".", "", "a/b", "a/b/c", [255], "/a"]"#.to_string()),
+        "File.extname, File.join, File.basename, and File.dirname through the bundled guest must \
+         answer as CRuby's do"
     );
 }
 

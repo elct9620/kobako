@@ -720,8 +720,8 @@ disable_file flag -> no File constant
 | Step | Statement |
 | --- | --- |
 | Given | a script holding a file of 5 bytes open to read |
-| When | it reads 3 bytes and then 0 bytes from offset 10 with `pread` |
-| Then | the first raises `EOFError`, and the second answers an empty String |
+| When | it reads 3 bytes and then 0 bytes from offset 10 with `pread`, alone and into a String |
+| Then | the first raises `EOFError` and empties the String. The second answers an empty String, or the one given unchanged |
 
 ## `FL-066` A positioned read or write the stream cannot take raises what CRuby raises
 
@@ -901,8 +901,8 @@ disable_file flag -> no File constant
 | Step | Statement |
 | --- | --- |
 | Given | an invocation handed a Mount |
-| When | the script asks `extname` of `foo.` and `..rb`, joins `a//` with `/b` and `a` with an Array. It asks `basename` of bytes not UTF-8 |
-| Then | they answer `.`, nothing, `a/b`, the parts joined, and the bytes as they stand |
+| When | the script asks `extname` of `foo.` and `..rb`, joins `a//` with `/b` and `a` with an Array. It asks `basename` of bytes not UTF-8, and `dirname` of `//a///b` |
+| Then | they answer `.`, nothing, `a/b`, the parts joined, the bytes as they stand, and `/a` |
 
 ## `FL-084` A file reads lines as a socket does
 

@@ -20,6 +20,18 @@ class TestE2EIOPositionedBuffer < Minitest::Test
                  "that String, holding only what it read"
   end
 
+  # @behavior FL-065
+  def test_a_positioned_read_at_the_end_empties_the_buffer_it_is_given
+    script = <<~RUBY
+      File.open("/m/f") do |file|
+        [3, 0].map { |length| into = "stale"; [(file.pread(length, 10, into) rescue :eof), into] }
+      end
+    RUBY
+    assert_equal [[:eof, ""], %w[stale stale]], sandbox("hello").eval(script).value,
+                 "IO#pread past the end into a String through the bundled guest must raise and empty it, " \
+                 "and one of 0 bytes must answer it unchanged"
+  end
+
   INTO_ANY_BUFFER = <<~RUBY
     File.open("/m/f") do |file|
       into = lambda do |buffer, offset|

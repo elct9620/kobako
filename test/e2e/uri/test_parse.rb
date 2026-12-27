@@ -33,6 +33,15 @@ class TestE2EUriParse < Minitest::Test
                  "each scheme and each kind of reference"
   end
 
+  # @behavior UR-015
+  def test_a_script_reference_with_an_empty_authority_part_keeps_none
+    script = '[URI("///x").host, URI("///x").to_s, URI.join("http://a/b", "///x").to_s, URI("file:///x").host, ' \
+             'URI("http://@a/").userinfo, URI("http://@a/").to_s, URI("http://:@a/").userinfo]'
+    assert_equal [nil, "/x", "http://a/x", "", nil, "http://a/", ":"], Kobako::Sandbox.new.eval(script).value,
+                 "URI.parse must read an empty host in a relative reference, and an empty userinfo, as none, as " \
+                 "CRuby's uri does"
+  end
+
   INVALID = <<~'RUBY'
     ["http://a/ b", "http://a:b/", "1a:b", "http://a/#x#y", "http://a/\xC3\xA9", 1].map do |text|
       begin

@@ -19,6 +19,7 @@ The host end of this surface belongs with the Sandbox behaviors. It covers which
 - `test/e2e/test_io_writers.rb`
 - `test/e2e/test_io_rebound.rb`
 - `test/e2e/test_io_state.rb`
+- `test/e2e/test_io_access.rb`
 - `test/e2e/test_io_wait.rb`
 - `test/e2e/test_io_position.rb`
 - `test/e2e/test_io_stdin.rb`
@@ -836,3 +837,15 @@ A script may close a standard stream, as CRuby lets it. Its descriptor stays ope
 | Given | a script that bound `$stdin` to an object with no reader of its own |
 | When | it calls `gets`, `readline`, or `readlines` |
 | Then | the call raises `NoMethodError`, as CRuby's does |
+
+## `IO-086` A call that moves nothing still asks how the stream was opened
+
+| Attribute | Value |
+| --- | --- |
+| relates | `IO-001`, `FL-066` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a file open only to write, one open only to read, and `$stdin` |
+| When | a script reads 0 bytes or a line of 0 from the first, and writes nothing to the others |
+| Then | each raises `IOError`, as does a write of text to `$stdin`. One empty String writes 0 unasked, as CRuby's |

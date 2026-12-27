@@ -190,9 +190,7 @@ fn file_size(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
 
 fn file_truncate(mrb: &Mrb, self_: Value, length: i64) -> Result<Value, Error> {
     let fd = crate::io::open_fd_of(mrb, self_, REACH_REFUSAL)?;
-    if !crate::io::is_opened_to_write(fd) {
-        return Err(errno::io_error(mrb, "not opened for writing"));
-    }
+    crate::io::ensure_writable(mrb, fd)?;
     // SAFETY: `fd` is a file this guest opened; the call takes no buffer.
     if unsafe { ftruncate(fd, length) } != 0 {
         let err = io::Error::last_os_error();
@@ -426,16 +424,19 @@ fn file_s_basename(mrb: &Mrb, _self: Value, _args: &[Value]) -> Result<Value, Er
     Ok(mrb.str_new(&base)?.as_value())
 }
 
+/// The path above the last component, the separators it starts with read as
+/// one, as `rb_file_dirname` reads them.
 fn file_s_dirname(mrb: &Mrb, _self: Value, path: Value) -> Result<Value, Error> {
     let path = path_bytes_of(mrb, path)?;
-    let trimmed = trimmed_path_of(&path);
+    let extra = path.iter().take_while(|b| **b == b'/').count().max(1) - 1;
+    let path = &path[extra..];
+    let trimmed = trimmed_path_of(path);
     let dir: &[u8] = match trimmed.iter().rposition(|b| *b == b'/') {
         Some(0) => b"/",
         Some(at) => trimmed_path_of(&trimmed[..at]),
         None if path.first() == Some(&b'/') => b"/",
         None => b".",
     };
-    let dir: &[u8] = if dir.is_empty() { b"/" } else { dir };
     Ok(mrb.str_new(dir)?.as_value())
 }
 

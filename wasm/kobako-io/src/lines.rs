@@ -23,6 +23,12 @@ pub(crate) trait LineSource {
         mrb: &Mrb,
         take: &mut dyn FnMut(&[u8]) -> usize,
     ) -> Result<bool, Error>;
+
+    /// Refuse a stream not opened to read, for a line that reads nothing and
+    /// so would never find out.
+    fn ensure_readable(&self, _mrb: &Mrb) -> Result<(), Error> {
+        Ok(())
+    }
 }
 
 /// What `gets` and its kin take: the separator, `None` to read to the end,
@@ -97,7 +103,11 @@ pub(crate) fn gets<S: LineSource>(
     source: impl FnOnce() -> Result<S, Error>,
 ) -> Result<Value, Error> {
     let line_args = line_args_of(mrb, args)?;
-    let line = take_line(mrb, &mut source()?, &line_args)?;
+    let mut source = source()?;
+    if let (_, Some(0), _) = line_args {
+        source.ensure_readable(mrb)?;
+    }
+    let line = take_line(mrb, &mut source, &line_args)?;
     Ok(match line {
         Some(line) => str_from_read(mrb, &line)?.as_value(),
         None => qnil().as_value(),

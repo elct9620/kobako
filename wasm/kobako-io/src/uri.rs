@@ -226,10 +226,16 @@ fn split(mrb: &Mrb, uri: Value) -> Result<Components, Error> {
             fragment: owned(fragment),
         });
     }
+    let userinfo = authority.as_ref().and_then(|a| a.userinfo());
+    // CRuby's relative reference takes no empty host right after the `//`.
+    let host = authority
+        .as_ref()
+        .map(|a| a.host())
+        .filter(|host| scheme.is_some() || userinfo.is_some() || !host.is_empty());
     Ok(Components {
         scheme,
-        userinfo: owned(authority.as_ref().and_then(|a| a.userinfo())),
-        host: owned(authority.as_ref().map(|a| a.host())),
+        userinfo: owned(userinfo),
+        host: owned(host),
         port: owned(authority.as_ref().and_then(|a| a.port())),
         path: Some(path.to_string()),
         opaque: None,

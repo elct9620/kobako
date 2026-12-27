@@ -304,9 +304,6 @@ fn io_write(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
             "kobako IO writes only to fd 1 (stdout), fd 2 (stderr), or a file this guest opened",
         )
     };
-    if args.is_empty() {
-        writable_fd()?;
-    }
     let mut total: i64 = 0;
     for &val in args {
         in_arena_scope(mrb, || {
@@ -331,6 +328,8 @@ fn io_write(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
                 let Ok(n) = usize::try_from(n) else {
                     let err = std::io::Error::last_os_error();
                     crate::stream::clear_write_error(fd, before);
+                    // Standard input answers an errno of its own here.
+                    ensure_writable(mrb, fd)?;
                     let label = crate::stream::label_of(mrb, self_);
                     return Err(errno::from_transfer(mrb, &err, &label, "writing"));
                 };
@@ -345,6 +344,11 @@ fn io_write(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
             }
             Ok(())
         })?;
+    }
+    // CRuby's `io_write` answers one empty String unasked; its `io_writev`
+    // asks whatever it is given.
+    if total == 0 && args.len() != 1 {
+        ensure_writable(mrb, writable_fd()?)?;
     }
     Ok(total.into_value(mrb))
 }
@@ -373,16 +377,28 @@ fn access_of(fd: i32) -> Option<core::ffi::c_int> {
     (flags >= 0).then_some(flags)
 }
 
-/// Whether `fd` was opened to write, which CRuby asks before a call that
-/// changes a file.
-pub(crate) fn is_opened_to_write(fd: i32) -> bool {
-    access_of(fd).is_some_and(crate::file::mode::writes)
+/// Refuse a descriptor not opened to write, as CRuby's
+/// `rb_io_check_writable` does ahead of a call that would not reach a
+/// `write(2)` to refuse it.
+pub(crate) fn ensure_writable(mrb: &Mrb, fd: i32) -> Result<(), Error> {
+    if descriptors::is_stdout_or_stderr(fd) || access_of(fd).is_some_and(crate::file::mode::writes)
+    {
+        Ok(())
+    } else {
+        Err(errno::io_error(mrb, "not opened for writing"))
+    }
 }
 
-/// Whether `fd` was opened to read, which CRuby asks before a call that
-/// waits to read.
-pub(crate) fn is_opened_to_read(fd: i32) -> bool {
-    access_of(fd).is_some_and(crate::file::mode::reads)
+/// Refuse a descriptor not opened to read, as CRuby's
+/// `rb_io_check_readable` does ahead of a call that would not reach a
+/// `read(2)` to refuse it.
+pub(crate) fn ensure_readable(mrb: &Mrb, fd: i32) -> Result<(), Error> {
+    if !descriptors::is_stdout_or_stderr(fd) && access_of(fd).is_some_and(crate::file::mode::reads)
+    {
+        Ok(())
+    } else {
+        Err(errno::io_error(mrb, "not opened for reading"))
+    }
 }
 
 /// A closed stream reports nothing of its descriptor, as CRuby's

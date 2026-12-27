@@ -455,6 +455,9 @@ fn split_userinfo(mrb: &Mrb, userinfo: Value) -> Result<(Value, Value), Error> {
     let Some(userinfo) = text_of(mrb, userinfo)? else {
         return Ok((qnil().as_value(), qnil().as_value()));
     };
+    if userinfo.is_empty() {
+        return Ok((qnil().as_value(), qnil().as_value()));
+    }
     Ok(match userinfo.split_once(':') {
         Some((user, password)) => (user.try_into_value(mrb)?, password.try_into_value(mrb)?),
         None => (userinfo.try_into_value(mrb)?, qnil().as_value()),
