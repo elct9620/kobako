@@ -8,6 +8,7 @@
 use std::collections::VecDeque;
 use std::io;
 use std::net::{Shutdown, SocketAddr};
+use std::ops::ControlFlow;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
 use super::connections::{ConnectionBudget, OpenConnections};
@@ -67,6 +68,17 @@ impl State {
             Some(_) => SkState::Established,
             None => SkState::Close,
         }
+    }
+
+    /// The pending failure, else the next datagram, as `__skb_recv_udp` asks
+    /// `sock_error` before the queue.
+    fn dequeue(&mut self) -> Result<(Vec<u8>, SocketAddr), Errno> {
+        if let Some(err) = self.inet.err.take() {
+            return Err(err);
+        }
+        let (datagram, from) = self.receive_queue.pop_front().ok_or(Errno::WouldBlock)?;
+        self.rmem_alloc -= truesize_of(datagram.len());
+        Ok((datagram, from))
     }
 }
 
@@ -308,25 +320,29 @@ impl ProtoOps for UdpSock {
     /// queue holds, as `__skb_recv_udp` reads the socket's own queue; what a
     /// bounded turn left in the host socket comes with the reactor's next.
     fn recvmsg(&self, buf: &mut [u8]) -> Result<(usize, Option<SocketAddr>), Errno> {
-        let (datagram, from) = self.read_skb()?;
+        let (datagram, from) = self.state().dequeue()?;
         let n = buf.len().min(datagram.len());
         buf[..n].copy_from_slice(&datagram[..n]);
         Ok((n, Some(from)))
     }
 
-    /// The datagram `recvmsg` would cut to its buffer, whole, as
+    /// Each datagram `recvmsg` would cut to its buffer, whole, as
     /// `udp_read_skb` dequeues through `skb_recv_udp`, the same step
     /// `udp_recvmsg` takes.
-    fn read_skb(&self) -> Result<(Vec<u8>, SocketAddr), Errno> {
+    fn read_skb(
+        &self,
+        recv_actor: &mut dyn FnMut(Vec<u8>, SocketAddr) -> ControlFlow<()>,
+    ) -> Result<(), Errno> {
         let mut state = self.state();
-        if let Some(err) = state.inet.err.take() {
-            return Err(err);
+        let mut next = state.dequeue()?;
+        while recv_actor(next.0, next.1).is_continue() {
+            // Only an empty queue ends it here, the failure taken already.
+            let Ok(datagram) = state.dequeue() else {
+                break;
+            };
+            next = datagram;
         }
-        let Some((datagram, from)) = state.receive_queue.pop_front() else {
-            return Err(Errno::WouldBlock);
-        };
-        state.rmem_alloc -= truesize_of(datagram.len());
-        Ok((datagram, from))
+        Ok(())
     }
 
     /// One datagram, sent whole and at once, as `udp_sendmsg` sends: one past
@@ -863,17 +879,64 @@ mod tests {
         wait_until_queued(&sock);
         sock.pump(&mut sock.state());
         let queued = sock.state().receive_queue[0].0.as_ptr();
-        let read = sock
-            .read_skb()
-            .map(|(datagram, from)| (datagram.as_ptr(), datagram, from));
+        let mut read = None;
+        sock.read_skb(&mut |datagram, from| {
+            read = Some((datagram.as_ptr(), datagram, from));
+            ControlFlow::Break(())
+        })
+        .unwrap();
         assert_eq!(
             (read, sock.state().rmem_alloc),
             (
-                Ok((queued, b"whole".to_vec(), peer.local_addr().unwrap())),
+                Some((queued, b"whole".to_vec(), peer.local_addr().unwrap())),
                 0
             ),
             "a UDP datagram through read_skb must be the one its queue held, handed over with \
              its peer and its share of the receive buffer released, as udp_read_skb dequeues it"
+        );
+    }
+
+    // The failure comes from another thread once the first datagram is handed
+    // over, so it waits on the socket or lands between the two.
+    // @behavior NW-314
+    #[test]
+    fn a_failure_that_comes_amid_a_batch_answers_the_next_read() {
+        let peer = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let sock = connected_socket(peer.local_addr().unwrap());
+        let local = stop_reactor_for(&sock);
+        send_numbered(&peer, local, 2);
+        assert!(
+            crate::sched::testing::holds_within_max_wait(|| {
+                let mut state = sock.state();
+                sock.pump(&mut state);
+                state.receive_queue.len() == 2
+            }),
+            "the two datagrams must reach the socket's queue"
+        );
+        let mut read = 0;
+        let mut aborting = None;
+        let batch = sock.read_skb(&mut |_, _| {
+            read += 1;
+            aborting.get_or_insert_with(|| {
+                let sock = sock.clone();
+                std::thread::spawn(move || sock.abort())
+            });
+            ControlFlow::Continue(())
+        });
+        aborting
+            .expect("a datagram was read")
+            .join()
+            .expect("the abort returns");
+        let next = [sock.recvmsg(&mut [0; 4]), sock.recvmsg(&mut [0; 4])];
+        assert_eq!(
+            (batch, read, next),
+            (
+                Ok(()),
+                2,
+                [Err(Errno::ConnectionAborted), Err(Errno::WouldBlock)]
+            ),
+            "a failure that reaches a UDP socket while its datagrams are read as a batch must \
+             leave the batch whole and answer the next read once, as do_recvmmsg keeps it in sk_err"
         );
     }
 

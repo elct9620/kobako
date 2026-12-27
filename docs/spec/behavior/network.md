@@ -3960,3 +3960,16 @@ endpoint "api.example.com", port: 443
 | Given | a rule whose path starts with neither `/` nor `*`, or whose method is no HTTP token |
 | When | the rule is built in Ruby, or the invocation compiles it |
 | Then | it is refused as the Host App's argument error, since a denial matching nothing would deny nothing. `any`, a Symbol or a String, is every method |
+
+## `NW-314` A failure that comes amid a batch of datagrams answers the next read
+
+| Attribute | Value |
+| --- | --- |
+| refines | `NW-087` |
+| relates | `NW-115` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a UDP socket holding several datagrams |
+| When | they are read as one batch, and a failure reaches the socket meanwhile |
+| Then | the batch is whole. The next read answers the failure once, as Linux's `do_recvmmsg` keeps it in `sk_err` |

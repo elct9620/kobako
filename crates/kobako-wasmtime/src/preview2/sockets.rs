@@ -8,6 +8,7 @@
 
 use std::any::Any;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, Shutdown, SocketAddr, SocketAddrV4, SocketAddrV6};
+use std::ops::ControlFlow;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -1076,23 +1077,28 @@ impl udp::HostIncomingDatagramStream for Invocation {
         let max_results =
             usize::try_from(max_results).map_or(MAX_DATAGRAMS, |max| max.min(MAX_DATAGRAMS));
         let mut datagrams = Vec::new();
-        let mut sum = 0;
-        while datagrams.len() < max_results && sum < MAX_READ_SIZE_ALLOC {
-            match socket_file.sock.read_skb() {
-                Ok((_, from)) if peer.is_some_and(|peer| peer != from) => {}
-                Ok((data, from)) => {
-                    sum += 1 + data.len();
-                    datagrams.push(IncomingDatagram {
-                        data,
-                        remote_address: from.into(),
-                    });
-                }
-                Err(Errno::WouldBlock) => break,
-                Err(err) if datagrams.is_empty() => return Err(err.into()),
-                Err(_) => break,
-            }
+        if max_results == 0 {
+            return Ok(datagrams);
         }
-        Ok(datagrams)
+        let mut sum = 0;
+        let read = socket_file.sock.read_skb(&mut |data, from| {
+            if peer.is_none_or(|peer| peer == from) {
+                sum += 1 + data.len();
+                datagrams.push(IncomingDatagram {
+                    data,
+                    remote_address: from.into(),
+                });
+            }
+            if datagrams.len() < max_results && sum < MAX_READ_SIZE_ALLOC {
+                ControlFlow::Continue(())
+            } else {
+                ControlFlow::Break(())
+            }
+        });
+        match read {
+            Ok(()) | Err(Errno::WouldBlock) => Ok(datagrams),
+            Err(err) => Err(err.into()),
+        }
     }
 
     fn subscribe(

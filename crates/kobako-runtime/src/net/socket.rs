@@ -5,6 +5,7 @@
 use std::collections::HashSet;
 use std::io;
 use std::net::{IpAddr, Ipv4Addr, Shutdown, SocketAddr};
+use std::ops::ControlFlow;
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
 
 use socket2::{SockRef, Socket};
@@ -57,11 +58,17 @@ pub trait ProtoOps: Send + Sync {
     /// `msg_name`: a datagram's peer as the guest named it, none for a
     /// stream; `WouldBlock` while it holds nothing yet.
     fn recvmsg(&self, buf: &mut [u8]) -> Result<(usize, Option<SocketAddr>), Errno>;
-    /// The next datagram whole, handed over with the peer that sent it, as
-    /// `->read_skb` hands its actor the skb it dequeued rather than copying
-    /// it out; it answers as `recvmsg` does. A protocol with none answers
-    /// `EOPNOTSUPP`, as a socket whose `read_skb` is unset does.
-    fn read_skb(&self) -> Result<(Vec<u8>, SocketAddr), Errno> {
+    /// Hand `recv_actor` each datagram held, whole and with the peer that sent
+    /// it, until it breaks, as `->read_skb` hands its actor the skb it
+    /// dequeued rather than copying it out; with none it answers as `recvmsg`
+    /// does. The socket stays locked throughout, so a failure that comes
+    /// meanwhile waits for the next call, as `do_recvmmsg` leaves it in
+    /// `sk_err`, and the actor may not call the socket. A protocol with none
+    /// answers `EOPNOTSUPP`, as a socket whose `read_skb` is unset does.
+    fn read_skb(
+        &self,
+        _recv_actor: &mut dyn FnMut(Vec<u8>, SocketAddr) -> ControlFlow<()>,
+    ) -> Result<(), Errno> {
         Err(Errno::Unsupported)
     }
     /// Write what the socket takes now; `WouldBlock` while it takes nothing.
