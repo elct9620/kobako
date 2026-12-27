@@ -98,10 +98,20 @@ const FOLDS: [[Fold; 6]; 6] = {
 /// A possessive quantifier is a quantifier MRI folds like any other, then
 /// makes atomic, so the stack under it folds first and the atomic group is
 /// a new unit.
-pub(super) fn write(unit: &str, emptiness: Emptiness, quantities: &[Quantity]) -> String {
+///
+/// `ends_early` says whether a repeat is to end at a pass that takes nothing
+/// ahead of a later choice, which keeps it from the linear matcher.
+pub(super) fn write(
+    unit: &str,
+    emptiness: Emptiness,
+    quantities: &[Quantity],
+    ends_early: bool,
+) -> Repeated {
     let mut text = Repeated {
         text: unit.to_string(),
         emptiness,
+        ends_early,
+        may_end_early: false,
     };
     let mut current: Option<Quantity> = None;
     for &quantity in quantities {
@@ -123,21 +133,27 @@ pub(super) fn write(unit: &str, emptiness: Emptiness, quantities: &[Quantity]) -
     if let Some(quantity) = current {
         text.repeat(quantity);
     }
-    text.text
+    text
 }
 
 /// A unit's text as quantifiers are written after it.
-struct Repeated {
-    text: String,
+pub(super) struct Repeated {
+    pub(super) text: String,
     emptiness: Emptiness,
+    ends_early: bool,
+    /// Whether a repeat written is one an empty pass may end early.
+    pub(super) may_end_early: bool,
 }
 
 impl Repeated {
-    /// Writes `quantity` after the text. A repeat an empty pass may end early
+    /// Writes `quantity` after the text. A repeat to end at an empty pass
     /// holds an empty look-ahead, which keeps it from the linear matcher.
     fn repeat(&mut self, quantity: Quantity) {
         if quantity.upper.is_none() && self.emptiness.comes_early() {
-            self.wrap("(?:(?=)");
+            self.may_end_early = true;
+            if self.ends_early {
+                self.wrap("(?:(?=)");
+            }
         }
         quantity.write(&mut self.text);
         self.emptiness = self.emptiness.repeated(quantity);
@@ -198,21 +214,39 @@ mod tests {
 
     /// `unit` as one that always takes text.
     fn write(unit: &str, quantities: &[Quantity]) -> String {
-        super::write(unit, Emptiness::default(), quantities)
+        super::write(unit, Emptiness::default(), quantities, true).text
     }
 
     #[test]
-    fn keeps_a_repeat_an_empty_pass_ends_early_from_the_linear_matcher() {
+    fn keeps_a_repeat_to_end_early_from_the_linear_matcher() {
         let optional_first = Emptiness::PLAIN.or(Emptiness::default());
-        assert_eq!(
-            super::write("(?:|a)", optional_first, &[STAR]),
-            "(?:(?=)(?:|a))*"
-        );
-        assert_eq!(
-            super::write("(?:|a)", optional_first, &[OPTIONAL]),
-            "(?:|a)?"
-        );
-        assert_eq!(super::write(r"\b", Emptiness::PLAIN, &[STAR]), r"\b*");
+        for (unit, emptiness, quantity, ending, matching, may_end_early) in [
+            (
+                "(?:|a)",
+                optional_first,
+                STAR,
+                "(?:(?=)(?:|a))*",
+                "(?:|a)*",
+                true,
+            ),
+            (
+                "(?:|a)",
+                optional_first,
+                OPTIONAL,
+                "(?:|a)?",
+                "(?:|a)?",
+                false,
+            ),
+            (r"\b", Emptiness::PLAIN, STAR, r"\b*", r"\b*", false),
+        ] {
+            for (ends_early, text) in [(true, ending), (false, matching)] {
+                let written = super::write(unit, emptiness, &[quantity], ends_early);
+                assert_eq!(
+                    (written.text.as_str(), written.may_end_early),
+                    (text, may_end_early)
+                );
+            }
+        }
     }
 
     #[test]

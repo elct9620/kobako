@@ -27,6 +27,14 @@ class TestRegexpAnchor < Minitest::Test
                  "a line start in a look-around through =~ must not match after the final newline"
   end
 
+  # @behavior RX-364
+  def test_lines_are_matched_to_a_final_newline_without_backtracking
+    code = 'text = "> some quoted text here\n" * 6_250;[text[/(?:^> .*\n)+/].size, text =~ /\A(?:^>[ ]\w+ .*\n)+\z/]'
+
+    assert_equal [150_000, 0], eval_regexp(code),
+                 "a repeated line over 150 KB of lines must match them all within the default memory_limit"
+  end
+
   # @behavior RX-335
   def test_the_end_anchor_passes_over_one_final_newline
     assert_equal [0, 0, nil, 2],

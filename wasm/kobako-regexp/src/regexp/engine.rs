@@ -4,7 +4,7 @@ use std::sync::OnceLock;
 
 use fancy_regex::{Captures, Error, Regex, RegexBuilder};
 
-use crate::translate::Translated;
+use crate::translate::{Exact, Translated};
 
 /// Fancy-mode backtracking ceiling. A pattern that exceeds it fails with
 /// `RegexpError` instead of burning the invocation's wall-clock budget;
@@ -16,7 +16,7 @@ pub(crate) struct Engine {
     regex: Regex,
     /// The slower pattern that settles a match the first one may have right
     /// or wrong, compiled once such a match is found.
-    exact: Option<(String, OnceLock<Regex>)>,
+    exact: Option<(Exact, OnceLock<Regex>)>,
 }
 
 impl Engine {
@@ -60,18 +60,19 @@ impl Engine {
     }
 
     /// The pattern to search with again, from where the match started, when a
-    /// match ending at `end` may rest on a `^` after the final newline.
+    /// match ending at `end` may be one MRI does not find.
     fn exact_for(&self, subject: &str, end: usize) -> Result<Option<&Regex>, Error> {
-        let Some((pattern, compiled)) = &self.exact else {
+        let Some((exact, compiled)) = &self.exact else {
             return Ok(None);
         };
-        if end < subject.len() || !subject.ends_with('\n') {
+        let ends_after_final_newline = end == subject.len() && subject.ends_with('\n');
+        if !exact.anywhere && !ends_after_final_newline {
             return Ok(None);
         }
         if let Some(regex) = compiled.get() {
             return Ok(Some(regex));
         }
-        let regex = compile(pattern)?;
+        let regex = compile(&exact.pattern)?;
         Ok(Some(compiled.get_or_init(|| regex)))
     }
 }
