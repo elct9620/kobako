@@ -300,8 +300,9 @@ fn load_artifact(engine: &WtEngine, artifact: &Path) -> Option<Component> {
 /// a partial write, and syncing the bytes before the rename keeps a crash
 /// from leaving the artifact's name over blocks never written, which the
 /// unsafe deserialize would trust. Failures are swallowed because the
-/// cache is only an optimisation, and pruning on write keeps the
-/// directory bounded across rebuilds.
+/// cache is only an optimisation, and one leaves no temp file behind, so a
+/// full disk is not filled further. Pruning on write keeps the directory
+/// bounded across rebuilds.
 fn store_artifact(compiled: &Component, artifact: &Path) {
     use std::io::Write as _;
     let (Some(dir), Some(name)) = (artifact.parent(), artifact.file_name()) else {
@@ -319,15 +320,12 @@ fn store_artifact(compiled: &Component, artifact: &Path) {
     let Some((tmp, mut file)) = dir.create_temp(name) else {
         return;
     };
-    if file
-        .write_all(&bytes)
-        .and_then(|()| file.sync_all())
-        .is_err()
-    {
-        return;
-    }
-    if dir.rename(&tmp, name) {
+    let written = file.write_all(&bytes).and_then(|()| file.sync_all());
+    drop(file);
+    if written.is_ok() && dir.rename(&tmp, name) {
         prune_stale(&dir, name);
+    } else {
+        dir.remove(tmp.as_os_str());
     }
 }
 
@@ -420,6 +418,31 @@ mod tests {
         assert_ne!(
             first, second,
             "two stores of one artifact in one process must each write a temp file of their own"
+        );
+    }
+
+    // A directory standing at the artifact's name refuses the rename on every
+    // platform, as a full disk refuses the write before it.
+    // @behavior RT-470
+    #[test]
+    fn a_store_that_fails_leaves_no_temp_file() {
+        let root = HostDir::new("refused");
+        let artifact = root.join("kobako").join("entry.cwasm");
+        PrivateDir::create(artifact.parent().expect("a cache directory"))
+            .expect("a private directory");
+        std::fs::create_dir(&artifact).expect("a directory at the artifact's name");
+        let engine = load_engine().expect("an engine");
+        let compiled =
+            Component::from_binary(engine, b"\0asm\x0d\0\x01\0").expect("an empty component");
+        store_artifact(&compiled, &artifact);
+        let left: Vec<_> = std::fs::read_dir(root.join("kobako"))
+            .expect("the cache directory")
+            .map(|entry| entry.expect("an entry").file_name())
+            .collect();
+        assert_eq!(
+            left,
+            ["entry.cwasm"],
+            "a Guest Binary the compile cache could not store must leave no temp file beside it"
         );
     }
 

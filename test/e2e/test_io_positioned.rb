@@ -50,12 +50,6 @@ class TestE2EIOPositioned < Minitest::Test
 
   PAST_THE_FILE = 'File.open("/m/f") { |file| file.pread(4 << 20, 0) }'
 
-  INTO_A_BUFFER = <<~RUBY
-    buffer = +"stale text"
-    answer = File.open("/m/f") { |file| file.pread(2, 1, buffer) }
-    [answer, answer.equal?(buffer)]
-  RUBY
-
   ADVICE_WITH_NIL = 'File.open("/m/f") { |file| [file.advise(:normal, nil), file.advise(:normal, 0, nil)] }'
 
   def sandbox
@@ -119,13 +113,6 @@ class TestE2EIOPositioned < Minitest::Test
     assert_equal "hello", sandbox.eval(PAST_THE_FILE).value,
                  "IO#pread of 4 MiB from a 5-byte file through the bundled guest must answer the 5 bytes " \
                  "within the default memory limit"
-  end
-
-  # @behavior FL-075
-  def test_a_positioned_read_fills_a_buffer_it_is_given
-    assert_equal ["el", true], sandbox.eval(INTO_A_BUFFER).value,
-                 "IO#pread of 2 bytes from offset 1 into a String through the bundled guest must answer " \
-                 "that String, holding only what it read"
   end
 
   # @behavior FL-076

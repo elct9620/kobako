@@ -13,6 +13,7 @@ use super::basic::{
 };
 use crate::convert::string_bytes_of;
 use crate::errno::eof_error;
+use crate::gc::str_from_read;
 use crate::io::{Direction, read_length_of, required_block, strbuf_length_of, would_wait};
 use crate::lines::{self, LineArgs, LineSource, line_args_of};
 use crate::wasi::MAX_READ;
@@ -123,7 +124,7 @@ fn socket_read(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> 
     let answer = if read.is_empty() && length.is_some_and(|length| length > 0) {
         qnil().as_value()
     } else {
-        mrb.str_new(&read)?.as_value()
+        str_from_read(mrb, &read)?.as_value()
     };
     fill(mrb, outbuf, answer)
 }
@@ -173,7 +174,7 @@ fn read_partial(
         return fill(mrb, outbuf, mrb.str_new_static(b"").as_value());
     }
     match read_some(mrb, source, maxlen, wait)? {
-        Poll::Ready(Some(bytes)) => fill(mrb, outbuf, mrb.str_new(&bytes)?.as_value()),
+        Poll::Ready(Some(bytes)) => fill(mrb, outbuf, str_from_read(mrb, &bytes)?.as_value()),
         Poll::Ready(None) if !exception => fill(mrb, outbuf, qnil().as_value()),
         Poll::Ready(None) => {
             fill(mrb, outbuf, qnil().as_value())?;
@@ -188,13 +189,18 @@ fn read_partial(
 struct SocketLines<'a>(&'a dyn SocketIo);
 
 impl LineSource for SocketLines<'_> {
-    fn fill(&mut self, mrb: &Mrb) -> Result<Option<Vec<u8>>, Error> {
-        Ok(ready_of(read_some(mrb, self.0, MAX_READ, Wait::Blocking)?))
-    }
-
-    fn give_back(&mut self, _mrb: &Mrb, rest: Vec<u8>) -> Result<(), Error> {
-        self.0.io().rbuf.borrow_mut().splice(0..0, rest);
-        Ok(())
+    fn read_chunk(
+        &mut self,
+        mrb: &Mrb,
+        take: &mut dyn FnMut(&[u8]) -> usize,
+    ) -> Result<bool, Error> {
+        if !ready_of(refill(mrb, self.0, Wait::Blocking)?) {
+            return Ok(false);
+        }
+        let mut held = self.0.io().rbuf.borrow_mut();
+        let taken = take(&held);
+        held.drain(..taken);
+        Ok(true)
     }
 }
 
@@ -216,7 +222,7 @@ fn socket_gets(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> 
 fn socket_readline(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
     let line_args = line_args_of(mrb, args)?;
     match take_line(mrb, reader_of(mrb, self_)?, &line_args)? {
-        Some(line) => Ok(mrb.str_new(&line)?.as_value()),
+        Some(line) => Ok(str_from_read(mrb, &line)?.as_value()),
         None => Err(eof_error(mrb)),
     }
 }

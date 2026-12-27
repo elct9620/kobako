@@ -106,7 +106,9 @@ fn run_parker(ruby: &Ruby, scheduled: bool) -> Result<Arc<RunParker>, MagnusErro
 /// Runs left on a `Thread` that ended give their threads back first, to the
 /// runs queued before this one. A suspended `Fiber` of a living `Thread` may
 /// go on yet, so its run keeps its thread, and nothing here has Ruby collect
-/// to find out: a collection stops every `Thread` of the process.
+/// to find out: a collection stops every `Thread` of the process. As the process
+/// exits, the wait looks for such runs again itself, and raises where only the
+/// main `Thread`'s keep the threads.
 fn take_guest_thread(
     ruby: &Ruby,
     caller_id: run::CallerId,
@@ -146,9 +148,8 @@ fn take_guest_thread(
         // Ruby woke the `Thread` with no thread handed over: what it woke it
         // for is taken here, where the wait gave the GVL up itself and Ruby
         // raised nothing into it.
-        let wakeup = waiter
-            .queued_run
-            .wait()
+        let wakeup = run::next_look_for_guest(ruby)
+            .and_then(|look| waiter.queued_run.wait(look))
             .and_then(|handover| match handover {
                 Some(guest) => Ok(Some(guest)),
                 None => keep_held_jump(|| ruby.thread_check_ints()).map(|()| None),

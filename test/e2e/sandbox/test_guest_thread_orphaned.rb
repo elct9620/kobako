@@ -6,15 +6,7 @@ require "test_helper"
 # collections are disabled in the child, so none gives a thread back.
 class TestE2EGuestThreadOrphaned < Minitest::Test
   include E2eGuestHelper
-  include GuestThreadsChild
-
-  SUSPENDS = <<~RUBY
-    Kobako.max_guest_threads = 2
-    GC.disable
-    suspending = Kobako::Sandbox.new(wasm_path: WASM)
-    suspending.bind("Host::Suspend", -> { Fiber.yield })
-    waiting = Kobako::Sandbox.new(wasm_path: WASM)
-  RUBY
+  include SuspendedRunsChild
 
   # A run that is never handed a thread would wait for good, so the script
   # stops waiting for it and says so.
@@ -28,7 +20,7 @@ class TestE2EGuestThreadOrphaned < Minitest::Test
   # @behavior S-330
   def test_a_run_answers_after_fibers_of_an_ended_thread_kept_every_guest_thread
     ["Host::Suspend.call", "Host::Each.call { Host::Suspend.call }"].each do |script|
-      assert_equal "42", run_guest_threads_child(SUSPENDS + ON_A_THREAD_THAT_ENDED, script),
+      assert_equal "42", run_suspended_runs_child(ON_A_THREAD_THAT_ENDED, script),
                    "Sandbox#eval must answer after two Fibers running #{script.inspect}, suspended in its Service " \
                    "on a Thread that ended, kept both guest threads, as Ruby resumes neither on another Thread"
     end
@@ -57,7 +49,7 @@ class TestE2EGuestThreadOrphaned < Minitest::Test
 
   # @behavior S-330
   def test_a_run_waits_behind_suspended_fibers_that_go_on_and_collects_nothing
-    assert_equal "[0, [1, 1], 42]", run_guest_threads_child(SUSPENDS + ON_THREADS_GOING_ON),
+    assert_equal "[0, [1, 1], 42]", run_suspended_runs_child(ON_THREADS_GOING_ON),
                  "a Sandbox#eval behind two Fibers suspended in a Service on Threads still running must have Ruby " \
                  "collect nothing, as that stops every Thread, and must answer once the Fibers go on and answer too"
   end
@@ -85,27 +77,5 @@ class TestE2EGuestThreadOrphaned < Minitest::Test
     assert_equal "[2, 42]", run_guest_threads_child(QUEUED),
                  "Sandbox#eval must answer after both guest threads went to runs that had queued for them on Fibers " \
                  "whose Threads ended, before Ruby collects those Fibers"
-  end
-
-  # Ruby runs the finalizers left as the process exits, once its main Thread
-  # is no longer listed. The Fiber stays reachable, so its run keeps a thread.
-  AT_EXIT = (SUSPENDS + <<~RUBY).freeze
-    kept = Fiber.new { suspending.eval("Host::Suspend.call") }
-    kept.resume
-    outer = Kobako::Sandbox.new(wasm_path: WASM)
-    outer.bind("Host::Nested", lambda do
-      waiting.eval("1").value
-    rescue Kobako::TrapError => e
-      e.message[/no guest thread is free/]
-    end)
-    KEPT = Object.new
-    ObjectSpace.define_finalizer(KEPT, ->(_id) { $stdout.syswrite(outer.eval("[Host::Nested.call, :went_on]").value.inspect) })
-  RUBY
-
-  # @behavior S-331
-  def test_a_run_from_a_finalizer_at_exit_leaves_the_run_it_stands_in_alone
-    assert_equal '["no guest thread is free", :went_on]', run_guest_threads_child(AT_EXIT),
-                 "as the process exits, a Sandbox#eval a finalizer makes must answer though a Sandbox#eval its " \
-                 "Service makes finds no guest thread free and raises, and the process must exit cleanly"
   end
 end

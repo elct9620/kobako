@@ -2,6 +2,7 @@
 //! `ext/socket/tcpsocket.c` opens one to a peer.
 
 use std::cell::RefCell;
+use std::io;
 use std::net::{Ipv4Addr, Shutdown};
 use std::os::fd::{AsRawFd, RawFd};
 use std::task::Poll;
@@ -16,8 +17,9 @@ use super::address::{ends_of, local_of};
 use super::addrinfo::{IPPROTO_TCP, SOCK_STREAM};
 use super::basic::{IoState, Readiness, SocketIo, Wait};
 use super::sys;
-use crate::descriptors::SocketFd;
+use crate::descriptors::SharedFd;
 use crate::errno;
+use crate::gc::{is_out_of_descriptors, retry_after_gc};
 use crate::io::{Direction, current_block, split_options, time_interval_of, yield_and_close};
 use crate::select::is_ready_within;
 
@@ -25,7 +27,7 @@ use crate::select::is_ready_within;
 /// variables cannot rewrite it; `None` once closed.
 #[beni::wrap(class = "TCPSocket", name = "Kobako::TCPSocket")]
 pub(super) struct Connection {
-    open: RefCell<Option<SocketFd>>,
+    open: RefCell<Option<SharedFd>>,
     io: IoState,
 }
 
@@ -120,7 +122,10 @@ impl SocketIo for Connection {
     }
 
     fn close(&self) {
-        self.open.borrow_mut().take();
+        if let Some(fd) = self.open.borrow_mut().take() {
+            // A socket's close reports nothing of what it left unsent.
+            let _ = fd.close();
+        }
     }
 
     fn is_closed(&self) -> bool {
@@ -251,55 +256,50 @@ fn dial(mrb: &Mrb, args: &[Value], caller: Caller) -> Result<Connection, Error> 
                 }
                 _ => errno::from_io(mrb, &err, &call),
             };
-            let socket = match sys::open_tcp().map(SocketFd::new) {
-                Ok(socket) => socket,
-                Err(err) => return Ok(Err(failed(err))),
+            let local_end = local.as_ref().map(|(ip, port, _)| (*ip, *port));
+            let started = retry_after_gc(
+                mrb,
+                |err: &StartError| is_out_of_descriptors(&err.source),
+                || start_connect((ip, port), local_end),
+            );
+            let (socket, is_connected) = match (started, &local) {
+                (Ok(started), _) => started,
+                (Err(err), Some((ip, port, quoted))) if err.at_bind => {
+                    let bind_call = named("bind(2)", quoted, (*ip, *port));
+                    return Ok(Err(errno::from_io(mrb, &err.source, &bind_call)));
+                }
+                (Err(err), _) => return Ok(Err(failed(err.source))),
             };
             let fd = socket.as_raw_fd();
-            if let Some((local_ip, local_port, quoted)) = &local {
-                let bind_call = named("bind(2)", quoted, (*local_ip, *local_port));
-                if let Err(err) = sys::bind(fd, (*local_ip, *local_port)) {
-                    return Ok(Err(errno::from_io(mrb, &err, &bind_call)));
-                }
-            }
-            let waiting = |wait| {
-                sys::set_waiting(fd, wait).map_err(|err| errno::from_io(mrb, &err, "fcntl(2)"))
-            };
-            // The connect does not wait, so its timeout is read only once it
-            // must, as CRuby's `wait_connectable` is reached only then.
-            waiting(Wait::DontWait)?;
-            match sys::connect(fd, (ip, port)) {
-                Ok(()) => {}
-                Err(err) if errno::names(&err, c"EINPROGRESS") => {
-                    let limit = match connect {
-                        Some(sec) => time_interval_of(mrb, sec)?,
-                        None => None,
-                    };
-                    // A wait without end polls again until the connect ends.
-                    let ready = loop {
-                        let ready = is_ready_within(fd, Direction::Write, limit)
-                            .map_err(|err| errno::from_io(mrb, &err, "poll(2)"))?;
-                        if ready || limit.is_some() {
-                            break ready;
+            if !is_connected {
+                let limit = match connect {
+                    Some(sec) => time_interval_of(mrb, sec)?,
+                    None => None,
+                };
+                // A wait without end polls again until the connect ends.
+                let ready = loop {
+                    let ready = is_ready_within(fd, Direction::Write, limit)
+                        .map_err(|err| errno::from_io(mrb, &err, "poll(2)"))?;
+                    if ready || limit.is_some() {
+                        break ready;
+                    }
+                };
+                if !ready {
+                    return Err(match caller {
+                        Caller::TcpSocketNew => {
+                            Error::new(mrb, io_timeout_error(mrb)?, "Connect timed out!")
                         }
-                    };
-                    if !ready {
-                        return Err(match caller {
-                            Caller::TcpSocketNew => {
-                                Error::new(mrb, io_timeout_error(mrb)?, "Connect timed out!")
-                            }
-                            Caller::SocketTcp => {
-                                errno::error_by_name(mrb, c"ETIMEDOUT", "user specified timeout")
-                            }
-                        });
-                    }
-                    if let Err(err) = sys::connect_result(fd) {
-                        return Ok(Err(failed(err)));
-                    }
+                        Caller::SocketTcp => {
+                            errno::error_by_name(mrb, c"ETIMEDOUT", "user specified timeout")
+                        }
+                    });
                 }
-                Err(err) => return Ok(Err(failed(err))),
+                if let Err(err) = sys::connect_result(fd) {
+                    return Ok(Err(failed(err)));
+                }
             }
-            waiting(Wait::Blocking)?;
+            sys::set_waiting(fd, Wait::Blocking)
+                .map_err(|err| errno::from_io(mrb, &err, "fcntl(2)"))?;
             Ok(Ok(Connection {
                 open: RefCell::new(Some(socket)),
                 io: IoState::new(),
@@ -311,6 +311,33 @@ fn dial(mrb: &Mrb, args: &[Value], caller: Caller) -> Result<Connection, Error> 
         }
     }
     Err(last.expect("a peer names at least one address"))
+}
+
+/// Why a connect could not start, and whether binding the local end is where.
+struct StartError {
+    source: io::Error,
+    at_bind: bool,
+}
+
+/// A new socket connecting to `peer`, bound to `local` first when given, and
+/// whether it connected already. The connect does not wait, so its timeout is
+/// read only once it must, as CRuby's `wait_connectable` is reached only then.
+fn start_connect(
+    peer: (Ipv4Addr, u16),
+    local: Option<(Ipv4Addr, u16)>,
+) -> Result<(SharedFd, bool), StartError> {
+    let failed = |at_bind| move |source| StartError { source, at_bind };
+    let socket = sys::open_tcp().map(SharedFd::new).map_err(failed(false))?;
+    let fd = socket.as_raw_fd();
+    if let Some(local) = local {
+        sys::bind(fd, local).map_err(failed(true))?;
+    }
+    sys::set_waiting(fd, Wait::DontWait).map_err(failed(false))?;
+    match sys::connect(fd, peer) {
+        Ok(()) => Ok((socket, true)),
+        Err(err) if errno::names(&err, c"EINPROGRESS") => Ok((socket, false)),
+        Err(err) => Err(failed(false)(err)),
+    }
 }
 
 /// The limits `TCPSocket.new`'s keywords set on resolving a name, read only

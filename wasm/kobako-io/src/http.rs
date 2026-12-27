@@ -18,6 +18,7 @@ use beni::{
 use crate::convert::{obj_as_bytes, obj_as_string};
 use crate::errno;
 use crate::errno::argument_error;
+use crate::gc::{collect_descriptors, str_from_read};
 use crate::io::{current_block, split_options, time_interval_of};
 use crate::socket;
 use crate::values::{ivar_get, ivar_set};
@@ -28,9 +29,6 @@ use crate::wasi::wasi::http::types::{
 };
 use crate::wasi::wasi::io::streams::{InputStream, StreamError};
 use crate::wasi::{MAX_READ, wait_within, write_within};
-
-/// How much of a streamed body passes between collections.
-const BYTES_PER_COLLECTION: usize = 1 << 20;
 
 // What a method leaves on the objects its request passes through, where CRuby
 // keeps it in a block's closure. Each object is a data carrier, so these
@@ -152,18 +150,11 @@ impl UnreadBody {
         mrb: &Mrb,
         mut each: impl FnMut(Value) -> Result<(), Error>,
     ) -> Result<(), Error> {
-        let mut since_collected = 0;
         while let Some(chunk) = self.read_chunk(mrb)? {
-            // Each chunk is released once `each` returns, and collected as the
-            // stream goes on, since mruby counts objects rather than bytes; a
-            // body larger than the guest's memory streams through a block.
+            // Each chunk is released once `each` returns, so a body larger
+            // than the guest's memory streams through a block.
             let _scope = mrb.arena_scope();
-            since_collected += chunk.len();
-            each(mrb.str_new(&chunk)?.as_value())?;
-            if since_collected >= BYTES_PER_COLLECTION {
-                mrb.gc_start();
-                since_collected = 0;
-            }
+            each(str_from_read(mrb, &chunk)?.as_value())?;
         }
         Ok(())
     }
@@ -1305,6 +1296,7 @@ fn method_of(method: &str) -> Method {
 /// header WASI refuses raises `ArgumentError`, among them one the host frames
 /// itself, such as `host` or `content-length`.
 fn send(mrb: &Mrb, parts: &RequestParts<'_>) -> Result<Answer, Error> {
+    collect_descriptors(mrb);
     let fields = Fields::new();
     for (name, value) in &parts.headers {
         fields
@@ -1631,7 +1623,7 @@ fn response_class_of(mrb: &Mrb, status: u16) -> Result<RClass, Error> {
 /// A response's `@body`: the bytes read, or `nil` for none.
 fn to_body(mrb: &Mrb, body: Option<&[u8]>) -> Result<Value, Error> {
     Ok(match body {
-        Some(body) => mrb.str_new(body)?.as_value(),
+        Some(body) => str_from_read(mrb, body)?.as_value(),
         None => qnil().as_value(),
     })
 }

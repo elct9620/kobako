@@ -11,6 +11,7 @@ use core::ffi::{c_char, c_int};
 use std::ffi::CString;
 use std::fs;
 use std::io;
+use std::os::fd::{FromRawFd, OwnedFd};
 
 use beni::prelude::*;
 use beni::scan_args::scan_args;
@@ -18,10 +19,12 @@ use beni::value::qnil;
 use beni::{Error, IntoValue, Mrb, Object, RArray, RClass, RString, Value};
 
 use crate::convert::{check_funcall, string_value_of};
+use crate::descriptors::SharedFd;
 use crate::errno::argument_error;
+use crate::gc::{is_out_of_descriptors, retry_after_gc};
 use crate::io::{Stream, close_after, required_block};
 use crate::stream::FileLines;
-use crate::{descriptors, errno, lines};
+use crate::{errno, lines};
 
 pub(crate) mod mode;
 mod stat;
@@ -155,13 +158,16 @@ fn file_initialize(mrb: &Mrb, self_: Value, _args: &[Value]) -> Result<(), Error
     let path = path_arg(mrb, path)?;
     let flags = mode::open_flags(mrb, mode, &path)?;
     let c_path = to_c_path(&path);
-    // SAFETY: `c_path` is NUL-terminated and outlives the call.
-    let fd = unsafe { open(c_path.as_ptr(), flags) };
-    if fd < 0 {
-        return Err(errno::from_io(mrb, &io::Error::last_os_error(), &path));
-    }
-    descriptors::remember(fd);
-    crate::io::point_at(mrb, self_, fd, Some(path));
+    let fd = retry_after_gc(mrb, is_out_of_descriptors, || {
+        // SAFETY: `c_path` is NUL-terminated and outlives the call.
+        match unsafe { open(c_path.as_ptr(), flags) } {
+            ..0 => Err(io::Error::last_os_error()),
+            // SAFETY: `open` just handed out `fd`, owned by no one else.
+            fd => Ok(unsafe { OwnedFd::from_raw_fd(fd) }),
+        }
+    })
+    .map_err(|err| errno::from_io(mrb, &err, &path))?;
+    crate::io::point_at(mrb, self_, SharedFd::new(fd), Some(path));
     Ok(())
 }
 
@@ -200,10 +206,15 @@ fn file_s_truncate(mrb: &Mrb, _self: Value, path: Value, length: i64) -> Result<
     require_mount(mrb, "File.truncate")?;
     let path = path_arg(mrb, path)?;
     let c_path = to_c_path(&path);
-    // SAFETY: `c_path` is NUL-terminated and outlives the call.
-    if unsafe { truncate(c_path.as_ptr(), length) } != 0 {
-        return Err(errno::from_io(mrb, &io::Error::last_os_error(), &path));
-    }
+    // WASI 0.2 sets a file's size through a descriptor, so this opens one.
+    retry_after_gc(mrb, is_out_of_descriptors, || {
+        // SAFETY: `c_path` is NUL-terminated and outlives the call.
+        match unsafe { truncate(c_path.as_ptr(), length) } {
+            0 => Ok(()),
+            _ => Err(io::Error::last_os_error()),
+        }
+    })
+    .map_err(|err| errno::from_io(mrb, &err, &path))?;
     Ok(0.into_value(mrb))
 }
 

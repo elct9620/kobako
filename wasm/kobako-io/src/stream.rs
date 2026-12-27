@@ -27,6 +27,7 @@ use beni::{Error, IntoValue, Module, Mrb, RClass, RString, Symbol, Value};
 
 use crate::convert::num2int;
 use crate::file::fstat_of;
+use crate::gc::str_from_read;
 use crate::io::{Stream, checked_fd, is_closed, read_length_of, release, strbuf_length_of};
 use crate::lines::{self, LineSource};
 use crate::{descriptors, errno};
@@ -172,7 +173,7 @@ fn io_read(mrb: &Mrb, self_: Value, _args: &[Value]) -> Result<Value, Error> {
     let mut held = Stream::take_held(mrb, self_);
     if let Some(len) = length.filter(|len| held.len() >= *len) {
         Stream::hold(mrb, self_, held.split_off(len));
-        return Ok(mrb.str_new(&held)?.as_value());
+        return Ok(str_from_read(mrb, &held)?.as_value());
     }
     let bytes = read_file(fd, |file| match length {
         None => {
@@ -192,7 +193,7 @@ fn io_read(mrb: &Mrb, self_: Value, _args: &[Value]) -> Result<Value, Error> {
     if bytes.is_empty() && length.is_some_and(|len| len > 0) {
         return Ok(qnil().as_value());
     }
-    Ok(mrb.str_new(&bytes)?.as_value())
+    Ok(str_from_read(mrb, &bytes)?.as_value())
 }
 
 /// A stream read line by line: what an earlier read held back first, then a
@@ -205,16 +206,21 @@ pub(crate) struct FileLines {
 }
 
 impl LineSource for FileLines {
-    fn fill(&mut self, mrb: &Mrb) -> Result<Option<Vec<u8>>, Error> {
-        let held = Stream::take_held(mrb, self.stream);
-        if !held.is_empty() {
-            return Ok(Some(held));
+    fn read_chunk(
+        &mut self,
+        mrb: &Mrb,
+        take: &mut dyn FnMut(&[u8]) -> usize,
+    ) -> Result<bool, Error> {
+        let mut chunk = Stream::take_held(mrb, self.stream);
+        if chunk.is_empty() {
+            match read_chunk(self.fd).map_err(|err| read_error(mrb, self.stream, &err))? {
+                Some(bytes) => chunk = bytes,
+                None => return Ok(false),
+            }
         }
-        read_chunk(self.fd).map_err(|err| read_error(mrb, self.stream, &err))
-    }
-
-    fn give_back(&mut self, mrb: &Mrb, rest: Vec<u8>) -> Result<(), Error> {
-        give_back(mrb, self.fd, self.stream, rest)
+        let taken = take(&chunk);
+        give_back(mrb, self.fd, self.stream, chunk.split_off(taken))?;
+        Ok(true)
     }
 }
 
@@ -412,12 +418,11 @@ fn io_pread(mrb: &Mrb, self_: Value, _args: &[Value]) -> Result<Value, Error> {
     let args = scan_args::<(Value, i64), (Option<Value>,), (), (), (), ()>(mrb)?;
     let (length, offset) = args.required;
     let (outbuf,) = args.optional;
-    let outbuf = match outbuf.filter(|value| !value.is_nil()) {
-        Some(value) => {
-            Some(RString::from_value(value).ok_or_else(|| errno::type_error(mrb, value))?)
-        }
-        None => None,
-    };
+    let outbuf = outbuf.filter(|value| !value.is_nil());
+    if let Some(value) = outbuf {
+        RString::from_value(value).ok_or_else(|| errno::type_error(mrb, value))?;
+        value.check_frozen(mrb)?;
+    }
     let fd = readable_fd(mrb, self_)?;
     let length = strbuf_length_of(mrb, length)?;
     let mut bytes = Vec::with_capacity(length.min(MAX_FILE_READ));
@@ -438,12 +443,12 @@ fn io_pread(mrb: &Mrb, self_: Value, _args: &[Value]) -> Result<Value, Error> {
     if bytes.is_empty() && length > 0 {
         return Err(crate::errno::eof_error(mrb));
     }
+    let read = str_from_read(mrb, &bytes)?.as_value();
     let Some(outbuf) = outbuf else {
-        return Ok(mrb.str_new(&bytes)?.as_value());
+        return Ok(read);
     };
-    outbuf.resize(mrb, 0)?;
-    outbuf.cat(mrb, &bytes)?;
-    Ok(outbuf.as_value())
+    outbuf.funcall::<_, _, Value>(mrb, c"replace", [read])?;
+    Ok(outbuf)
 }
 
 /// `pwrite(string, offset)` writes at `offset` without moving the position,
@@ -523,12 +528,6 @@ fn io_advise(mrb: &Mrb, self_: Value, _args: &[Value]) -> Result<Value, Error> {
     Ok(qnil().as_value())
 }
 
-unsafe extern "C" {
-    /// wasi-libc `close(2)`: dropping a `std::fs::File` closes it but
-    /// discards the failure a Filesystem reports.
-    fn close(fd: core::ffi::c_int) -> core::ffi::c_int;
-}
-
 /// Closing a file this guest opened releases its descriptor, raising what
 /// the Filesystem reported if releasing it failed; closing one already
 /// closed, or a copy whose descriptor another closed, only marks it
@@ -536,25 +535,11 @@ unsafe extern "C" {
 /// its IO closed and keeps its descriptor, as CRuby's
 /// `fptr_finalize_flush` keeps 0 to 2, so no later file takes its number.
 fn io_close(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
-    if is_closed(mrb, self_) {
-        return Ok(qnil().as_value());
+    if let Some(fd) = release(mrb, self_) {
+        fd.close()
+            .map_err(|err| errno::from_io(mrb, &err, &label_of(mrb, self_)))?;
     }
-    let fd = match checked_fd(mrb, self_, REACH_REFUSAL) {
-        Ok(fd) if !descriptors::is_standard(fd) => fd,
-        _ => {
-            release(mrb, self_);
-            return Ok(qnil().as_value());
-        }
-    };
-    // SAFETY: this guest opened `fd` and has just stopped tracking it, so
-    // nothing else closes it.
-    let failed = descriptors::forget(fd) && unsafe { close(fd) } != 0;
-    let refusal = failed.then(io::Error::last_os_error);
-    release(mrb, self_);
-    match refusal {
-        Some(err) => Err(errno::from_io(mrb, &err, &label_of(mrb, self_))),
-        None => Ok(qnil().as_value()),
-    }
+    Ok(qnil().as_value())
 }
 
 fn io_closed_p(mrb: &Mrb, self_: Value) -> bool {

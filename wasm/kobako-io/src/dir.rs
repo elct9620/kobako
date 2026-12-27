@@ -26,6 +26,7 @@ use crate::convert::to_int;
 use crate::errno;
 use crate::errno::argument_error;
 use crate::file::{path_arg, path_text, require_mount, stat_or_none};
+use crate::gc::{is_out_of_descriptors, retry_after_gc};
 use crate::io::missing_block;
 
 mod glob;
@@ -130,8 +131,17 @@ fn list_path(
     value: Value,
     list: fn(&str) -> io::Result<Vec<Vec<u8>>>,
 ) -> Result<Vec<Vec<u8>>, Error> {
-    let path = dir_path_arg(mrb, call, value)?;
-    list(&path).map_err(|err| errno::from_io(mrb, &err, &path))
+    list_dir(mrb, &dir_path_arg(mrb, call, value)?, list)
+}
+
+/// What `list` reads of the directory `path`, raising why it could not.
+fn list_dir(
+    mrb: &Mrb,
+    path: &str,
+    list: fn(&str) -> io::Result<Vec<Vec<u8>>>,
+) -> Result<Vec<Vec<u8>>, Error> {
+    retry_after_gc(mrb, is_out_of_descriptors, || list(path))
+        .map_err(|err| errno::from_io(mrb, &err, path))
 }
 
 fn names_value(mrb: &Mrb, names: &[Vec<u8>]) -> Result<Value, Error> {
@@ -153,7 +163,7 @@ fn yield_each(mrb: &Mrb, block: Proc, names: &[Vec<u8>]) -> Result<(), Error> {
 /// Opens the directory `value` names for `call`, listing it now.
 fn open_listing(mrb: &Mrb, class: RClass, call: &str, value: Value) -> Result<Value, Error> {
     let path = dir_path_arg(mrb, call, value)?;
-    let entries = entries(&path).map_err(|err| errno::from_io(mrb, &err, &path))?;
+    let entries = list_dir(mrb, &path, entries)?;
     let listing = Listing {
         path,
         opened: RefCell::new(Some(OpenEntries { entries, next: 0 })),
@@ -234,10 +244,11 @@ fn dir_globs(
     let mut paths = Vec::new();
     for pattern in patterns {
         let pattern = path_text(mrb, *pattern)?;
-        let pattern_paths = glob::glob(
-            pattern.as_bytes(),
-            base.as_deref().map(str::as_bytes),
-            options,
+        let base = base.as_deref().map(str::as_bytes);
+        let pattern_paths = retry_after_gc(
+            mrb,
+            |(err, _)| is_out_of_descriptors(err),
+            || glob::glob(pattern.as_bytes(), base, options),
         )
         .map_err(|(err, at)| errno::from_io(mrb, &err, &String::from_utf8_lossy(&at)))?;
         paths.extend(pattern_paths);
@@ -374,8 +385,9 @@ fn dir_s_exist_p(mrb: &Mrb, _self: Value, path: Value) -> Result<bool, Error> {
 /// missing path raises.
 fn dir_s_empty_p(mrb: &Mrb, _self: Value, path: Value) -> Result<bool, Error> {
     let path = dir_path_arg(mrb, "Dir.empty?", path)?;
-    match fs::read_dir(&path) {
-        Ok(mut names) => Ok(names.next().is_none()),
+    let is_empty = || Ok(fs::read_dir(&path)?.next().is_none());
+    match retry_after_gc(mrb, is_out_of_descriptors, is_empty) {
+        Ok(is_empty) => Ok(is_empty),
         Err(err) if err.kind() == io::ErrorKind::NotADirectory => Ok(false),
         Err(err) => Err(errno::from_io(mrb, &err, &path)),
     }
@@ -415,7 +427,7 @@ fn with_opened<R>(
 fn relist(mrb: &Mrb, self_: Value) -> Result<Vec<Vec<u8>>, Error> {
     let path = &Listing::of(mrb, self_)?.path;
     with_opened(mrb, self_, |_| ())?;
-    let names = entries(path).map_err(|err| errno::from_io(mrb, &err, path))?;
+    let names = list_dir(mrb, path, entries)?;
     with_opened(mrb, self_, |opened| {
         opened.entries = names.clone();
         opened.next = names.len();

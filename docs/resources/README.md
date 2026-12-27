@@ -250,11 +250,21 @@ A run's Fiber may be suspended in a Service or in a wait, and nothing may resume
 |---|---|
 | ended | ends at once, queued or started, as Ruby resumes no Fiber on another Thread |
 | is living | keeps its thread, as the Fiber may go on yet |
-| is the one looking | is living, whatever Ruby lists as the process exits |
+| is the main one | keeps its thread, as a finalizer may resume the Fiber at exit |
 
 Only Ruby's collector can tell a dropped Fiber of a living Thread. kobako never asks for that collection here. It would stop every Thread of the process, and a busy process would ask again for each run that waits. A run may be slow, but it never stops the others.
 
 So a Fiber dropped on a living Thread waits for Ruby's own collection. One whose Thread ends after a run was queued waits for that, or for the next run.
+
+### Exiting Process
+
+As a process exits, its main Thread waits for the others to end, and neither a collection nor a later run may come. A run another Thread starts then never waits for what cannot come free, so it never keeps the process from exiting.
+
+| What keeps the guest threads, or the fork gate | The run |
+|---|---|
+| the main Thread's Fibers alone | raises, as they go on only once every other Thread ended |
+| a run going on | waits for it |
+| a Fiber whose Thread ends meanwhile | ends that Fiber's run itself, looking each second as CRuby does |
 
 ## Fork Gate
 
@@ -360,7 +370,7 @@ Each tier but the fork gate has one model, and the whole has two. The fork gate'
 |---|---|
 | `ResourceOrder` | every edge added to `GroupOrder` still runs downward |
 | `Assembly` | the promises alone leave nobody jammed |
-| `GuestThreads` | the fixed count, the queue, the refused nested run, and the orphaned run |
+| `GuestThreads` | the fixed count, the queue, the refused nested run, the orphaned run, and the exit |
 | `SleepingLocks` | the handoff and the bounded operation |
 | `Reactor` | the bounded turn and its order |
 | `Gvl` | the yield without a guest's help |

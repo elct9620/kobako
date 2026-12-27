@@ -37,6 +37,7 @@ endpoint "api.example.com", port: 443
 - `test/e2e/test_network_descriptors.rb`
 - `test/e2e/test_network_socket_open.rb`
 - `test/e2e/test_network_socket_order_cruby.rb`
+- `test/e2e/test_network_frozen_buffer_cruby.rb`
 - `test/e2e/test_network_socket_corners_cruby.rb`
 - `test/e2e/test_network_lookup_arguments_cruby.rb`
 - `test/e2e/test_network_lookup_ints_cruby.rb`
@@ -3895,3 +3896,15 @@ endpoint "api.example.com", port: 443
 | Given | a Linux host whose name server keeps sending datagrams that answer no question the lookup asked |
 | When | the guest looks a name up |
 | Then | each datagram is dropped, and the lookup still gives the server up on time, as glibc's `send_dg` does. The run's own time limit still ends it, and a true reply among them still counts |
+
+## `NW-309` A frozen buffer takes nothing from a socket
+
+| Attribute | Value |
+| --- | --- |
+| refines | `NW-189` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a `TCPSocket` and a `UDPSocket` whose peers' bytes came |
+| When | the script hands each receive a frozen buffer |
+| Then | it raises `FrozenError` before it takes a byte, and the next receive answers them all, as CRuby's do |

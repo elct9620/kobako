@@ -35,8 +35,10 @@ disable_file flag -> no File constant
 - `test/e2e/test_file_sync.rb`
 - `test/e2e/test_file_truncate.rb`
 - `test/e2e/test_io_positioned.rb`
+- `test/e2e/test_io_positioned_buffer.rb`
 - `test/e2e/test_file_position.rb`
 - `test/e2e/test_file_lines_by_name.rb`
+- `test/e2e/test_line_across_reads.rb`
 - `test/e2e/test_file_path_conversion.rb`
 - `test/e2e/test_file_streams.rb`
 - `test/e2e/test_file_stream_failures.rb`
@@ -1107,6 +1109,7 @@ disable_file flag -> no File constant
 | Given | an invocation handed a Mount whose files take no byte of a write |
 | When | the script writes to a file with `IO#write` |
 | Then | the write raises `Errno::EIO`, and the run goes on. WASI 0.2's write answers no count. The host writes again past a short write, and fails one taking nothing |
+
 ## `FL-113` A file that grew reads on past the end met before
 
 | Attribute | Value |
@@ -1154,3 +1157,29 @@ disable_file flag -> no File constant
 | Given | an open file whose Filesystem answers one read with EINTR or EPIPE |
 | When | the script reads it to its end |
 | Then | a read EINTR stopped is made again, and the script gets every byte, as CRuby's does. EPIPE raises `Errno::EPIPE`. WASI 0.2 ends a stream at either |
+
+## `FL-117` A line ends the same however its bytes arrive
+
+| Attribute | Value |
+| --- | --- |
+| refines | `FL-084` |
+| relates | `NW-095` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a file and a socket whose separator, limit, or blank run stands where one read ends |
+| When | the script reads their lines |
+| Then | each answers the lines CRuby's File answers for the same bytes |
+
+## `FL-118` A positioned read takes any buffer the read fits
+
+| Attribute | Value |
+| --- | --- |
+| refines | `FL-075` |
+| relates | `NW-309` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a file of 900 KB open to read, an empty String, one of 700 KB, and a frozen one |
+| When | the script reads the whole file with `pread` into each, and past its end into the frozen one |
+| Then | the first two hold the file. The frozen one raises `FrozenError` each time, as CRuby's does |

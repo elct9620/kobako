@@ -4748,3 +4748,15 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 | Given | a socket released during its Invocation and still sending, whose peer stopped taking its bytes |
 | When | 102.2 seconds pass with none taken, the span of Linux's eight orphan retries |
 | Then | the connection resets, so its peer never reads a cut stream as whole, and the socket gives its place back. Each byte taken starts the span again |
+
+## `RT-470` A store that fails leaves no temporary file
+
+| Attribute | Value |
+| --- | --- |
+| relates | `RT-035`, `RT-113` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a cache directory that takes a temporary file and refuses to store the artifact, as a full disk does |
+| When | a runtime built over a Guest Binary stores what it compiled |
+| Then | the temporary file is removed |
