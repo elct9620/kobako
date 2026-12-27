@@ -4785,3 +4785,24 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 | Given | an environment whose `XDG_CACHE_HOME` is a relative path |
 | When | a runtime is built |
 | Then | its artifact goes to the platform's own cache folder, or nowhere when that is relative too. The working directory gains nothing |
+
+## `RT-473` A relative `wasm_path` names a file of the working directory it is given in
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox built over a relative path, and another file by that name in a second directory |
+| When | another Sandbox is built over the same relative path from the second directory |
+| Then | it is built over the second directory's file |
+
+## `RT-474` A construction a trap stopped says why it trapped
+
+| Attribute | Value |
+| --- | --- |
+| refines | `RT-063` |
+| relates | `OC-029` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Guest Binary whose start function traps |
+| When | a Sandbox is constructed over it |
+| Then | the construction failure carries the trap's reason beside its frames |

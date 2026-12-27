@@ -115,7 +115,7 @@ fn other_trap_message(err: &wasmtime::Error) -> String {
     reason = "a converter `map_err` takes by name, shaped as `From` is"
 )]
 pub(crate) fn to_setup_error(err: wasmtime::Error) -> SetupError {
-    SetupError::Dead(format!("instantiate: {err}"))
+    SetupError::Dead(format!("instantiate: {}", other_trap_message(&err)))
 }
 
 #[cfg(test)]

@@ -2,6 +2,9 @@
 
 require "test_helper"
 
+require "fileutils"
+require "tmpdir"
+
 # E2E — every way an artifact can fail to become a Sandbox's runtime is a
 # construction failure: one that cannot be read, one the engine cannot
 # link, one it cannot instantiate. None of them reaches an invocation, so
@@ -35,6 +38,28 @@ class TestRuntimeConstruction < Minitest::Test
     end
   end
 
+  # @behavior RT-474
+  def test_a_construction_a_trap_stopped_carries_the_trap_reason
+    err = assert_raises(Kobako::SetupError) do
+      Kobako::Sandbox.new(wasm_path: TestPaths.fixture("minimal_uninstantiable.wat"))
+    end
+
+    assert_match(/error while executing.*unreachable/m, err.message,
+                 "Sandbox.new over a guest whose start function traps must say why it trapped, not only where")
+  end
+
+  # The same name in two directories, the second a guest of another ABI
+  # version, so building over it again would only pass by the first's file.
+  # @behavior RT-473
+  def test_a_relative_wasm_path_names_the_file_of_each_working_directory
+    build_beside("minimal_abi_ok.wat")
+
+    assert_raises(Kobako::SetupError, "Sandbox.new over a relative wasm_path must read the file of the working " \
+                                      "directory it is given in, not the one an earlier Sandbox read") do
+      build_beside("minimal_abi_mismatch.wat")
+    end
+  end
+
   # The unlinkable core module and component each ask the host for one name
   # beyond the ABI's imports; the host answering it on either profile would
   # mean the guest can reach something besides WASI and those imports.
@@ -49,6 +74,17 @@ class TestRuntimeConstruction < Minitest::Test
       assert_match(refusal, err.message,
                    "a Sandbox built #{profile} from #{artifact} must link no host import beyond the ones " \
                    "the ABI names")
+    end
+  end
+
+  private
+
+  # Build a Sandbox over +fixture+ by one relative name, from a working
+  # directory of its own.
+  def build_beside(fixture)
+    Dir.mktmpdir do |dir|
+      FileUtils.cp(TestPaths.fixture(fixture), File.join(dir, "relative_probe.wat"))
+      Dir.chdir(dir) { Kobako::Sandbox.new(wasm_path: "relative_probe.wat") }
     end
   end
 end
