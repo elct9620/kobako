@@ -82,6 +82,23 @@ impl State {
     }
 }
 
+/// Connect `socket` to `target` from a source address chosen anew, as WASI's
+/// `stream` disconnects before it connects. Linux alone keeps the earlier one
+/// across a second connect, and gives an ephemeral port up as it disconnects,
+/// so that port is bound again.
+fn repoint(socket: &mio::net::UdpSocket, target: SocketAddr) -> io::Result<()> {
+    #[cfg(target_os = "linux")]
+    {
+        let port = socket.local_addr()?.port();
+        rustix::net::connect_unspec(socket)?;
+        if socket.local_addr()?.port() == 0 {
+            let local = SocketAddr::new(super::resolv::any_address_of(target).ip(), port);
+            SockRef::from(socket).bind(&local.into())?;
+        }
+    }
+    socket.connect(target)
+}
+
 /// One UDP socket, shared by the socket file and the reactor.
 pub struct UdpSock {
     state: Mutex<State>,
@@ -142,17 +159,14 @@ impl UdpSock {
                 // What the old peer sent reads as its own, so it is taken in
                 // before the host socket repoints.
                 self.pump(&mut state);
-                // Linux keeps the source address the first connect chose, so
-                // a socket that named a loopback peer answers `EINVAL` to one
-                // elsewhere. WASI's `stream` disconnects first and has no such
-                // answer, so a host socket that cannot move gives way to a
-                // fresh one, whose own failure is the guest's to read.
+                // A host socket that cannot move gives way to a fresh one,
+                // whose own failure is the guest's to read.
                 let repointed = match state.host.as_ref() {
-                    Some((socket, _)) => socket.connect(target).is_ok(),
+                    Some((socket, _)) => repoint(socket, target).is_ok(),
                     None => false,
                 };
+                state.inet.peer = repointed.then_some(peer);
                 if repointed {
-                    state.inet.peer = Some(peer);
                     state.writable = true;
                     return Ok(());
                 }
@@ -1132,10 +1146,49 @@ mod tests {
         );
     }
 
+    // Linux alone keeps the first source address, so only there can this fail.
+    // @behavior NW-321
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_socket_connected_again_sends_from_the_address_its_new_peer_is_reached_by() {
+        // A host with no address but loopback has one source to send from.
+        let own = super::super::resolv::interface_addrs()
+            .unwrap()
+            .into_iter()
+            .find(|ip| ip.is_ipv4() && !ip.is_loopback())
+            .unwrap_or(std::net::Ipv4Addr::LOCALHOST.into());
+        let stack: Arc<dyn Stack> = Arc::new(HostInet);
+        let (cap, budget) = (OpenConnections::new(None), ConnectionBudget::new(None));
+        // The address the socket sends from, read from it rather than from a
+        // peer, whose datagrams a host's firewall may drop.
+        let sources_of = |peers: &[std::net::IpAddr]| {
+            let sock = UdpSock::new();
+            let sources: Vec<_> = peers
+                .iter()
+                .map(|ip| {
+                    let at = SocketAddr::new(*ip, 9);
+                    sock.dial(&stack, at, at, &cap, &budget)
+                        .expect("an uncapped socket connects to this host");
+                    let state = sock.state();
+                    let (socket, _) = state.host.as_ref().expect("a dialed socket");
+                    socket.local_addr().unwrap().ip()
+                })
+                .collect();
+            sock.release();
+            sources
+        };
+        let loopback = std::net::Ipv4Addr::LOCALHOST.into();
+        assert_eq!(
+            sources_of(&[loopback, own])[1..],
+            sources_of(&[own]),
+            "a UDP socket connected to a loopback peer and then to one at the host's own address \
+             must send to the second from the address a fresh socket would, not from loopback"
+        );
+    }
+
     /// The host's own network, but for a socket connected again, whose route
     /// leads where the host refuses to repoint it: an IPv4 socket at an IPv6
-    /// address, as Linux refuses one that named a loopback peer another
-    /// elsewhere.
+    /// address.
     struct RefusesRepoint;
 
     impl Stack for RefusesRepoint {

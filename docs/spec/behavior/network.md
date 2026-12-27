@@ -4023,7 +4023,7 @@ endpoint "api.example.com", port: 443
 | Step | Statement |
 | --- | --- |
 | Given | a UDP socket connected to a loopback peer, under a cap of one connection |
-| When | it connects to a peer the host cannot repoint that socket at, as Linux answers `EINVAL` |
+| When | it connects to a peer the host cannot repoint that socket at |
 | Then | the connect succeeds from a fresh host socket and port, as WASI's `stream` disconnects first |
 
 ## `NW-319` An egress name is UTF-8 text the entry keeps
@@ -4050,3 +4050,29 @@ endpoint "api.example.com", port: 443
 | Given | a `:tcp` or `:udp` endpoint given rules |
 | When | the invocation compiles it |
 | Then | it is refused as the Host App's argument error, since nothing would judge by them |
+
+## `NW-321` A UDP socket connected again sends from the address its new peer is reached by
+
+| Attribute | Value |
+| --- | --- |
+| refines | `NW-088` |
+| relates | `NW-318` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a UDP socket connected to a loopback peer |
+| When | it connects to a peer at another of the host's addresses and sends |
+| Then | that peer hears from the address a fresh socket would send from, as WASI's `stream` disconnects first |
+
+## `NW-322` A credential no request could carry is refused
+
+| Attribute | Value |
+| --- | --- |
+| refines | `NW-050` |
+| relates | `NW-313` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a placement naming a header, and a placeholder |
+| When | the host app makes a credential of an empty placeholder, or of a header the guest may not set |
+| Then | it is refused, since the placeholder would never be replaced |
