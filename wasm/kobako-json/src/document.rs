@@ -2,8 +2,9 @@
 //!
 //! Under `arbitrary_precision` serde_json hands a number that fits no 64-bit
 //! integer over as a map of one member under a private name, and its own tree
-//! reads an object a script wrote with that name as a number. The two differ in what follows the name:
-//! the number's digits arrive as an owned `String`, which text never does.
+//! reads an object a script wrote with that name as a number. The two differ
+//! in what follows the name: the number's digits arrive as an owned `String`,
+//! which text never does.
 
 use core::fmt;
 use serde::de::{Deserialize, Deserializer, Error, MapAccess, SeqAccess, Visitor};
