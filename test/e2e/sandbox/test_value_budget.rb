@@ -14,6 +14,7 @@ class TestSandboxValueBudget < Minitest::Test
   AT_BUDGET = "a = #{PAST_BUDGET}; a[0].pop; a".freeze
   NAN_KEYS = "h = {}; %d.times { h[0.0 / 0.0] = 0 }; h"
   ARRAY_KEY = "{ Array.new(2) { Array.new(%d, 0) } => 0 }"
+  LONG_KEY = 'k = ["x" * 1_000_000]; %d.times { k = { k => 0 } }; k'
   REFUSAL = /payload holds more values than its budget/
 
   def setup
@@ -64,5 +65,17 @@ class TestSandboxValueBudget < Minitest::Test
     assert_match(REFUSAL, error.detailed_message,
                  "a Hash whose key holds 140,000 Integers through Sandbox#eval must fail as a " \
                  "Sandbox failure whose diagnostic names the budget, as the host hashes them all again")
+  end
+
+  # Each map hashes 1,000,000 bytes again, 16 MiB of them passed at the 17th.
+  # @behavior S-348
+  def test_a_key_pays_for_its_bytes_at_each_map_it_is_nested_through
+    assert_equal 1, answer_of(format(LONG_KEY, 15)).size,
+                 "a Hash keyed through 15 maps by a String of 1,000,000 bytes through Sandbox#eval must " \
+                 "reach the Host App"
+    error = assert_raises(Kobako::SandboxError) { answer_of(format(LONG_KEY, 20)) }
+    assert_match(REFUSAL, error.detailed_message,
+                 "a Hash keyed through 20 maps by a String of 1,000,000 bytes through Sandbox#eval must fail " \
+                 "as a Sandbox failure whose diagnostic names the budget")
   end
 end

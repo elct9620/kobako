@@ -108,3 +108,29 @@ fn a_key_pays_again_for_what_it_holds() {
         past.err()
     );
 }
+
+// Each map hashes 1,000,000 bytes again, 16 MiB of them passed at the 17th.
+// @behavior S-348
+#[test]
+fn a_key_pays_for_its_bytes_at_each_map_it_is_nested_through() {
+    let long_key =
+        |maps: usize| format!("k = ['x' * 1_000_000]; {maps}.times {{ k = {{ k => 0 }} }}; k");
+    let (Some(within), Some(past)) = (
+        answer_under(Some(64 << 20), &long_key(15)),
+        answer_under(Some(64 << 20), &long_key(20)),
+    ) else {
+        return;
+    };
+
+    assert!(
+        within.is_ok(),
+        "a Hash keyed through 15 maps by a String of 1,000,000 bytes through Execution::value \
+         must reach the Host App, got {:?}",
+        within.err()
+    );
+    assert!(
+        is_refused(&past),
+        "a Hash keyed through 20 maps by a String of 1,000,000 bytes through Execution::value \
+         must fail as a Sandbox failure whose diagnostic names the budget"
+    );
+}

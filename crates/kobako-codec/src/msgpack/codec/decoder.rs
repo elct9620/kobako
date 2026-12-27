@@ -146,7 +146,8 @@ impl<'a> Decoder<'a> {
 
     /// Refuse to read more than `budget` values in all, each array, map,
     /// key, and element counting as one, and what a map key holds once more,
-    /// as a host hashes it. A key holding a NaN counts whole once more for
+    /// each 64 of its bytes counting as a value, as a host hashes it. A key
+    /// holding a NaN counts whole once more for
     /// each such key the map already holds. `None` reads without a budget.
     pub fn with_value_budget(mut self, budget: Option<usize>) -> Self {
         self.budget = budget;
@@ -420,17 +421,23 @@ impl MapAccess for Entries<'_, '_> {
             return Ok(None);
         }
         self.left -= 1;
-        let read_before = self.decoder.values_read;
+        let (read_before, starts_at) = (self.decoder.values_read, self.decoder.position());
         let (key, nan) = self.decoder.read_any(visitor, self.depth + 1)?;
         let key_values = self.decoder.values_read - read_before;
+        // A key holding no other is hashed once, as its bytes were read once.
+        let key_bytes = match key_values {
+            1 => 0,
+            _ => self.decoder.position() - starts_at,
+        };
+        let key_cost = key_values + key_bytes / KEY_BYTES_PER_VALUE;
         // A host keeping the map in a hash table hashes each value a key
         // holds, at every map that key is nested through.
-        spend(&mut self.decoder.budget, key_values - 1)?;
+        spend(&mut self.decoder.budget, key_cost - 1)?;
         // It compares each NaN-holding key with every one before it, as all
         // NaNs hash alike and none equals another, and one comparison may walk
         // the whole key.
         if nan {
-            let compared = key_values.saturating_mul(self.nan_keys);
+            let compared = key_cost.saturating_mul(self.nan_keys);
             spend(&mut self.decoder.budget, compared)?;
             self.nan_keys += 1;
         }
@@ -455,6 +462,11 @@ impl MapAccess for Entries<'_, '_> {
         Some(self.left.min(self.decoder.cursor.len() / 2))
     }
 }
+
+/// How many bytes of a key that holds others cost as much as one value, so
+/// hashing them again spends `MAX_PAYLOAD_VALUES` over 16 MiB, the bytes of
+/// one message at its largest.
+const KEY_BYTES_PER_VALUE: usize = 64;
 
 /// Take `values` from `budget`, or refuse once it has fewer left.
 fn spend(budget: &mut Option<usize>, values: usize) -> Result<(), Error> {
@@ -977,6 +989,26 @@ mod tests {
             ([false, true], [false, true]),
             "a map key must cost the values it holds once more for each map it is a key of, \
              directly or inside another key"
+        );
+    }
+
+    #[test]
+    fn a_key_costs_its_bytes_at_each_map_it_is_nested_through() {
+        // [a str of 125 bytes], 128 bytes in all, so two values more.
+        let inner = [&[0x91, 0xd9, 125][..], &[b'x'; 125]].concat();
+        // {inner => 0}: four values, and the one and the two the key costs.
+        let once = [&[0x81][..], &inner, &[0]].concat();
+        // {{inner => 0} => 0}: six values, three for the inner key, and for
+        // the outer one the three it holds and the two its 130 bytes cost.
+        let twice = [&[0x81][..], &once, &[0]].concat();
+        assert_eq!(
+            (
+                [7, 6].map(|budget| refused_within(&once, budget)),
+                [14, 13].map(|budget| refused_within(&twice, budget)),
+            ),
+            ([false, true], [false, true]),
+            "a map key holding others must cost one value for each 64 of its bytes at each map \
+             it is a key of"
         );
     }
 

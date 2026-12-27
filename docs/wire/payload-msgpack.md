@@ -122,13 +122,13 @@ Both frontends hold a payload to `kobako-codec`'s own count, so they refuse the 
 
 ### Map Keys
 
-A map key costs more than a value elsewhere, since the host's hash table reads all of it. Here a key holds `v` values, itself included.
+A map key costs more than a value elsewhere, since the host's hash table reads all of it. Here a key holds `v` values, itself included, and `b` is its length in bytes over 64, rounded down.
 
 | Key | Costs |
 |---|---|
 | a scalar, str, or Symbol | 1 |
-| an array or a map | `v`, and `v - 1` again |
-| one holding a NaN, the `k`-th in its map | as above, and `v × (k - 1)` more |
+| an array or a map | `v`, and `v - 1 + b` again |
+| one holding a NaN, the `k`-th in its map | as above, and `(v + b) × (k - 1)` more |
 
 The host hashes what a key holds once for each map the key is nested through. Every NaN hashes alike and equals no other, so a key holding one is compared with each before it. Charging both keeps the host's work in proportion to the budget, as `max_input_vars` bounds the keys of one request.
 
