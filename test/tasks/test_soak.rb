@@ -33,6 +33,15 @@ class KobakoSoakTest < Minitest::Test
                  "as it has no unit tests to build"
   end
 
+  def test_what_the_suites_leave_out_on_windows_names_none_there
+    file = Dir.glob("test/benchmark/**/test_*.rb", base: Soak::ROOT).first
+
+    assert_empty Soak.targets([file, "ext/kobako/src/lib.rs"], windows: true),
+                 "rake test:soak on Windows given a test the suites leave out there must soak nothing"
+    assert_equal [file], Soak.targets([file], windows: false).map(&:label),
+                 "rake test:soak elsewhere given the same test must soak it"
+  end
+
   def test_a_rust_module_names_its_own_tests
     assert_equal [["net::tcp::"], ["vfs::"], []], %w[net/tcp vfs/mod lib].map { |source| Soak.rust_filter(source) },
                  "rake test:soak given a Rust source file must run that module's tests, and a crate's root file all"

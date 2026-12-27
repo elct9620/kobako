@@ -28,6 +28,8 @@ module Soak
     %r{\A(?<crate>crates/(?<package>[^/]+))/src/(?<module>.+)\.rs\z} => "crates/Cargo.toml",
     %r{\A(?<crate>ext/(?<package>kobako))/src/(?<module>.+)\.rs\z} => "Cargo.toml"
   }.freeze
+  # What the suites leave out on Windows, so a soak there does too.
+  NOT_ON_WINDOWS = %w[test/benchmark/ ext/].freeze
 
   module_function
 
@@ -59,7 +61,8 @@ module Soak
 
   # The tests +paths+ name: each Ruby test file, and the tests of each Rust
   # module, whose test binary cargo builds here. Any other path names none.
-  def targets(paths, root: ROOT)
+  def targets(paths, root: ROOT, windows: Gem.win_platform?)
+    paths = paths.reject { |path| path.start_with?(*NOT_ON_WINDOWS) } if windows
     paths.filter_map { |path| ruby_target(path, root) || rust_target(path, root) }.uniq
   end
 
@@ -109,7 +112,8 @@ module Soak
 
   # Run +targets+ in turn on +copies+ workers at once, each +runs+ times,
   # for +budget+ seconds at most. A failed run keeps its output under +logs+;
-  # a run still going when the time is up is stopped and not counted.
+  # a run still going when the time is up is stopped and not counted, and its
+  # output stays too, as Windows deletes no file a child of it still holds.
   def run(targets, budget:, logs:, copies: Etc.nprocessors, runs: RUNS)
     FileUtils.rm_rf(logs)
     FileUtils.mkdir_p(logs)
@@ -126,7 +130,7 @@ module Soak
       target, number = turn
       log = File.join(logs, "#{target.label.tr("/", "-")}.#{number}.log")
       passed = attempt(target, log, ends)
-      File.delete(log) unless passed == false
+      File.delete(log) if passed
       tally.record(target, passed ? nil : log) unless passed.nil?
     end
   end

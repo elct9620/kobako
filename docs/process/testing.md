@@ -66,7 +66,7 @@ A failure states what decides the next step, so a wait reports what never happen
 
 ## Proofs
 
-Each proof has a way to run it. A soak repeats the tests a change touched, many at once, on this host and in a Linux container.
+Each proof has a way to run it. A soak repeats the tests a change touched, many at once.
 
 | Proof | Run |
 |---|---|
@@ -74,4 +74,6 @@ Each proof has a way to run it. A soak repeats the tests a change touched, many 
 | green, here | `rake "test:soak[<files>]"` |
 | green, on Linux | `rake "test:soak:linux[<files>]"` |
 
-A soak meets a failure that one run in twenty-five shows. A rarer one needs a pause point, since no count of runs places it. A push soaks the tests it changed and holds for a failure, never for a soak that ran long.
+A soak meets a failure that one run in twenty-five shows. A rarer one needs a pause point, since no count of runs places it.
+
+A push soaks the tests it changed on its own host, briefly, since the remote closes a connection left idle. A pull request soaks them on Linux, under Ruby 3.3, 4.0, and 4.1, and on Windows. Both hold for a failure, never for a test that did not end in time.

@@ -184,11 +184,24 @@ jobs:
             suffix: ' (macOS)'
           - os: windows-latest
             suffix: ' (Windows)'
+            soak: true
+          - os: ubuntu-latest
+            ruby: '3.3'
+            soak: true
+          - os: ubuntu-latest
+            ruby: '4.0'
+            soak: true
+          - os: ubuntu-latest
+            ruby: '4.1'
+            soak: true
 
     steps:
+      # A pull request is checked out as its merge into the base. The soak
+      # compares it with the merge's first parent, which takes two commits.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 2
       - name: Read Rust channel from rust-toolchain.toml
         id: rust
         shell: bash
@@ -231,6 +244,16 @@ jobs:
         run: Get-Volume | Format-Table DriveLetter, FileSystemType, FileSystemLabel, Size
       - name: Run the host's checks
         run: bundle exec rake check:host
+      # A test that passed on a developer's machine fails by chance on Linux
+      # and Windows, so the Ruby most run, the oldest, and the newest soak
+      # there. The checks above built what the tests drive, so the time goes
+      # to running them.
+      - name: Soak the tests this pull request changed
+        if: matrix.soak && github.event_name == 'pull_request'
+        env:
+          SOAK_BASE: HEAD^1
+          SOAK_BUDGET: '120'
+        run: bundle exec rake test:soak:push
       - name: cargo fmt --check (every workspace)
         if: matrix.os == 'ubuntu-latest' && matrix.ruby == '4.0'
         run: |
