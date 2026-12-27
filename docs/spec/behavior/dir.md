@@ -360,3 +360,15 @@ A glob of `**/` with `base:` leaves out the `/` CRuby answers for the base itsel
 | Given | a directory given as `base:` |
 | When | the script globs from it with `**/` and with an empty pattern |
 | Then | the base answers as `"/"` and as `""`, as CRuby's does. Without a base the empty pattern answers nothing |
+
+## `FL-125` An opened directory stays the one it opened
+
+| Attribute | Value |
+| --- | --- |
+| refines | `FL-072` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a directory opened by a relative path, and another working directory holding one of that name |
+| When | the script changes into the other, then lists the opened directory and rewinds it |
+| Then | it lists the directory it opened, and `path` answers the path it was given |

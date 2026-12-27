@@ -12,7 +12,7 @@
 use std::cell::RefCell;
 use std::fs;
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use beni::prelude::*;
 use beni::scan_args::{get_kwargs, scan_args};
@@ -41,6 +41,8 @@ struct Listing {
 }
 
 struct OpenEntries {
+    /// The path from `/`, which lists the same directory after a `chdir`.
+    absolute: PathBuf,
     entries: Vec<Vec<u8>>,
     next: usize,
 }
@@ -110,7 +112,7 @@ fn read_entries(path: impl AsRef<Path>) -> io::Result<Vec<(Vec<u8>, bool)>> {
 }
 
 /// The names in `path` but `.` and `..`, as the host lists them.
-fn children(path: &str) -> io::Result<Vec<Vec<u8>>> {
+fn children(path: &Path) -> io::Result<Vec<Vec<u8>>> {
     Ok(read_entries(path)?
         .into_iter()
         .map(|(name, _)| name)
@@ -118,7 +120,7 @@ fn children(path: &str) -> io::Result<Vec<Vec<u8>>> {
 }
 
 /// The names in `path` behind `.` and `..`, as `readdir(3)` answers them.
-fn entries(path: &str) -> io::Result<Vec<Vec<u8>>> {
+fn entries(path: &Path) -> io::Result<Vec<Vec<u8>>> {
     let mut all: Vec<Vec<u8>> = DOTS.iter().map(|dot| dot.to_vec()).collect();
     all.extend(children(path)?);
     Ok(all)
@@ -129,19 +131,22 @@ fn list_path(
     mrb: &Mrb,
     call: &str,
     value: Value,
-    list: fn(&str) -> io::Result<Vec<Vec<u8>>>,
+    list: fn(&Path) -> io::Result<Vec<Vec<u8>>>,
 ) -> Result<Vec<Vec<u8>>, Error> {
-    list_dir(mrb, &dir_path_arg(mrb, call, value)?, list)
+    let path = dir_path_arg(mrb, call, value)?;
+    list_dir(mrb, &path, Path::new(&path), list)
 }
 
-/// What `list` reads of the directory `path`, raising why it could not.
+/// What `list` reads of the directory at `path`, raising why it could not
+/// under the `name` the script gave it.
 fn list_dir(
     mrb: &Mrb,
-    path: &str,
-    list: fn(&str) -> io::Result<Vec<Vec<u8>>>,
+    name: &str,
+    path: &Path,
+    list: fn(&Path) -> io::Result<Vec<Vec<u8>>>,
 ) -> Result<Vec<Vec<u8>>, Error> {
     retry_after_gc(mrb, is_out_of_descriptors, || list(path))
-        .map_err(|err| errno::from_io(mrb, &err, path))
+        .map_err(|err| errno::from_io(mrb, &err, name))
 }
 
 fn names_value(mrb: &Mrb, names: &[Vec<u8>]) -> Result<Value, Error> {
@@ -164,10 +169,15 @@ fn yield_each(mrb: &Mrb, block: Proc, names: &[Vec<u8>]) -> Result<(), Error> {
 /// Opens the directory `value` names for `call`, listing it now.
 fn open_listing(mrb: &Mrb, class: RClass, call: &str, value: Value) -> Result<Value, Error> {
     let path = dir_path_arg(mrb, call, value)?;
-    let entries = list_dir(mrb, &path, entries)?;
+    let entries = list_dir(mrb, &path, Path::new(&path), entries)?;
+    let absolute = std::path::absolute(&path).map_err(|err| errno::from_io(mrb, &err, &path))?;
     let listing = Listing {
         path,
-        opened: RefCell::new(Some(OpenEntries { entries, next: 0 })),
+        opened: RefCell::new(Some(OpenEntries {
+            absolute,
+            entries,
+            next: 0,
+        })),
     };
     Ok(mrb.wrap_as(listing, class).as_value())
 }
@@ -426,9 +436,9 @@ fn with_opened<R>(
 /// Lists the open directory again from its start, as CRuby rewinds before
 /// each walk, and leaves it at the end.
 fn relist(mrb: &Mrb, self_: Value) -> Result<Vec<Vec<u8>>, Error> {
-    let path = &Listing::of(mrb, self_)?.path;
-    with_opened(mrb, self_, |_| ())?;
-    let names = list_dir(mrb, path, entries)?;
+    let name = &Listing::of(mrb, self_)?.path;
+    let path = with_opened(mrb, self_, |opened| opened.absolute.clone())?;
+    let names = list_dir(mrb, name, &path, entries)?;
     with_opened(mrb, self_, |opened| {
         opened.entries = names.clone();
         opened.next = names.len();

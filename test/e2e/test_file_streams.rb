@@ -94,6 +94,14 @@ class TestE2EFileStreams < Minitest::Test
     end
   end
 
+  # @behavior FL-126
+  def test_a_file_opened_as_text_reads_its_bytes_as_they_are
+    script = 'File.write("/data/crlf", "a\r\nb\r\n"); File.open("/data/crlf", "rt") { |f| f.read }'
+
+    assert_equal "a\r\nb\r\n", run_script(Kobako::Filesystem::Tmpfs.new, script),
+                 "IO#read of a file opened rt through Sandbox#eval must keep each \\r, where CRuby drops it"
+  end
+
   # @behavior FL-114
   def test_a_long_string_is_appended_in_one_write
     CountsAppends.lengths = []

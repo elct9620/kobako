@@ -64,6 +64,23 @@ class TestE2EDirWorkingDirectory < Minitest::Test
                  "file, and ArgumentError for no path, leaving the working directory where it was"
   end
 
+  LISTS_AFTER_A_CHDIR = <<~RUBY
+    %w[/m/src /m/work /m/work/src].each { |path| Dir.mkdir(path) }
+    File.write("/m/src/right", ""); File.write("/m/work/src/wrong", "")
+    Dir.chdir("/m"); dir = Dir.new("src"); Dir.chdir("work")
+    [dir.children, dir.rewind.read, dir.read, dir.read, dir.path]
+  RUBY
+
+  # @behavior FL-125
+  def test_an_opened_directory_stays_the_one_it_opened
+    sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM)
+                             .mount("/m", Kobako::Filesystem::Tmpfs.new, access: :read_write)
+
+    assert_equal [%w[right], ".", "..", "right", "src"], sandbox.eval(LISTS_AFTER_A_CHDIR).value,
+                 "Dir#children and Dir#rewind through Sandbox#eval must list the directory Dir.new opened after " \
+                 "Dir.chdir reaches another of its name"
+  end
+
   # CRuby on Linux answers "/t/sub", the directory the link reaches: the guest
   # reads no link's target, so it names the path it was given.
   # @behavior FL-100

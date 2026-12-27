@@ -861,3 +861,51 @@ A script may close a standard stream, as CRuby lets it. Its descriptor stays ope
 | Given | a sandbox opened with two lines of input |
 | When | a method calls `gets`, and its caller then reads `$_` |
 | Then | the caller reads that line, where CRuby keeps one `$_` for each method |
+
+## `IO-088` A line a stream reads is the last line read
+
+| Attribute | Value |
+| --- | --- |
+| relates | `IO-087` |
+
+| Step | Statement |
+| --- | --- |
+| Given | an open file and a socket holding two lines |
+| When | a script calls `gets` or `readline` on either |
+| Then | `$_` holds the line, and `nil` once `gets` meets the end, as CRuby's `rb_io_gets_m` keeps it |
+
+## `IO-089` puts asks no host object what it is made of
+
+| Attribute | Value |
+| --- | --- |
+| refines | `IO-084` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a host object a service answered, a bound constant, and an object answering every name yet having no `to_ary` |
+| When | guest code puts each, and warns with one |
+| Then | each is written by its string form, and no call reaches the host |
+
+## `IO-090` puts takes apart an Array nested to any depth
+
+| Attribute | Value |
+| --- | --- |
+| refines | `IO-053` |
+
+| Step | Statement |
+| --- | --- |
+| Given | an Array nested 20,000 levels deep, and an object whose `to_ary` answers an Array holding that object |
+| When | guest code puts each |
+| Then | the innermost element is written, and the object met again as `[...]` |
+
+## `IO-091` A rebound write takes a line and its newline apart
+
+| Attribute | Value |
+| --- | --- |
+| refines | `IO-049` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a script that bound `$stdout` to an object whose `write` takes any number of arguments |
+| When | it calls `puts` and `p` |
+| Then | the text and the newline each come in a call of their own, where CRuby hands both to one |
