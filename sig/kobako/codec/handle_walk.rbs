@@ -9,6 +9,8 @@ module Kobako
 
       private
 
+      def self.hash_of: (Array[[untyped, untyped]] pairs) -> Hash[untyped, untyped]
+
       def self.primitive_type?: (untyped value) -> bool
 
       def self.container_representable?: (untyped value, Integer depth) -> bool

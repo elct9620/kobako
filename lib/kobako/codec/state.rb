@@ -21,11 +21,16 @@ module Kobako
       end
 
       # ExtTypes#unpack_handle is the sole chokepoint every Handle passes
-      # through, so one decode pass records the whole tree.
+      # through, so one decode pass records the whole tree. A decode begun
+      # inside another, as by a signal handler running a sandbox, leaves the
+      # outer one's record as it was.
       def track_handles
+        outer = @carried_handle
         @carried_handle = false
         result = yield
-        [result, @carried_handle]
+        [result, @carried_handle] # : [untyped, bool]
+      ensure
+        @carried_handle = outer
       end
 
       # Record that an ext 0x01 Capability Handle crossed the current

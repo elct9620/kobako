@@ -59,6 +59,22 @@ class TestE2EHandleRestoration < Minitest::Test
                  "the restored Hash key must still map to its original value"
   end
 
+  # A BasicObject answers no #hash, which Ruby asks of every Hash key.
+  # @behavior T-471
+  def test_a_handle_to_an_object_that_cannot_be_a_key_fails_as_the_guests_value
+    keyless = BasicObject.new
+    sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM)
+    sandbox.bind("Source::Get", -> { keyless }).bind("Sink::Take", lambda(&:size))
+
+    assert_raises(Kobako::SandboxError, "answering a Hash keyed by a BasicObject must raise kobako's own error") do
+      sandbox.eval("{ Source::Get.call => 1 }")
+    end
+    call = "begin; Sink::Take.call({ Source::Get.call => 1 }); rescue => e; e.class.to_s; end"
+    assert_equal "Kobako::NoServiceError", sandbox.eval(call).value,
+                 "a Service call passed a Hash keyed by a BasicObject must fail in the guest as one that reached " \
+                 "no Service"
+  end
+
   # Sink::Run captures its block's return value so the test observes what
   # the yield site received.
   # @behavior T-057

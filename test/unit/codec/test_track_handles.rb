@@ -47,4 +47,20 @@ class TestCodecTrackHandles < Minitest::Test
     refute second,
            "a Handle-free bracket on the same thread must report false — the sighting resets per bracket"
   end
+
+  # Decoded between the Handle and the end of the bracket, as a signal handler
+  # running a sandbox of its own does; one that fails unwinds the same way.
+  # @behavior CD-061
+  def test_a_decode_inside_another_leaves_the_outer_report_alone
+    handle_bytes = Encoder.encode(Handle.restore(7))
+    [Encoder.encode("payload"), "\xC1".b].each do |inner|
+      _, carried = Kobako::Codec.track_handles do
+        Decoder.decode(handle_bytes)
+        Kobako::Codec.track_handles { Decoder.decode(inner) }
+      rescue Kobako::Codec::Error
+        nil
+      end
+      assert carried, "a decode of #{inner.inspect} inside Codec.track_handles must not lose the Handle met before it"
+    end
+  end
 end

@@ -1269,3 +1269,16 @@ Everything that answers on the fault arm rather than raising is here, since the 
 | Given | a Service raising an exception whose message holds an object Ruby writes by its address, as a `KeyError` does |
 | When | the guest calls it and reads the failure |
 | Then | the message names the object's class without the address, whatever follows it. An address would tell a guest where the host keeps its memory |
+
+## `T-471` A reference to an object that cannot be a key fails as the guest's value
+
+| Attribute | Value |
+| --- | --- |
+| refines | `T-035` |
+| relates | `T-037` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Service handing out an object without `hash`, as a `BasicObject` is |
+| When | guest code answers a Hash keyed by it, or passes that Hash to a Service |
+| Then | the answer raises `Kobako::SandboxError` in the Host App. The call reaches no Service, raising `Kobako::NoServiceError` in the guest |
