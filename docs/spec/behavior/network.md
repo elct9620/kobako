@@ -73,6 +73,7 @@ endpoint "api.example.com", port: 443
 - `test/e2e/test_network_http_cruby.rb`
 - `test/e2e/test_network_http_dest.rb`
 - `test/e2e/test_network_http_edges.rb`
+- `test/e2e/test_network_http_empty_body.rb`
 - `test/e2e/test_network_http_headers.rb`
 - `test/e2e/test_network_http_methods.rb`
 - `test/e2e/test_network_http_session.rb`
@@ -3933,3 +3934,15 @@ endpoint "api.example.com", port: 443
 | Given | a TCP socket holding more than one read's first line, character, or byte |
 | When | the block of `each_line`, `each_char`, or `each_byte` closes it at the first |
 | Then | the call raises `IOError` rather than yield what an earlier read held, as CRuby's does |
+
+## `NW-312` A request whose method gives content a meaning declares an empty one
+
+| Attribute | Value |
+| --- | --- |
+| relates | `NW-261` |
+
+| Step | Statement |
+| --- | --- |
+| Given | an `http` endpoint and requests carrying no content |
+| When | the script sends a POST, a PUT, and a PATCH, then a GET and a DELETE |
+| Then | the first three carry `content-length: 0`, as RFC 9110 § 8.6 asks. The others declare no length |

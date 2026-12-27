@@ -1349,14 +1349,23 @@ fn to_hyper_request(request: OutgoingRequest) -> Result<hyper::Request<StreamedB
     for (name, secret) in &request.credentials {
         builder = builder.header(name.as_str(), secret.expose());
     }
-    // A body still streaming is chunked whatever the method, so hyper never
-    // takes a GET's for empty and leaves what the guest writes unsent.
-    if !request.body.is_finished() {
+    let body = StreamedBody(request.body);
+    if !body.0.is_finished() {
+        // A body still streaming is chunked whatever the method, so hyper never
+        // takes a GET's for empty and leaves what the guest writes unsent.
         builder = builder.header("transfer-encoding", "chunked");
+    } else if body.is_end_stream() && gives_content_meaning(&request.method) {
+        // hyper declares no length for an empty body, and a server may answer
+        // 411 to a request that leaves it out.
+        builder = builder.header("content-length", "0");
     }
-    builder
-        .body(StreamedBody(request.body))
-        .map_err(|_| HttpError::ProtocolError)
+    builder.body(body).map_err(|_| HttpError::ProtocolError)
+}
+
+/// Whether `method` defines a meaning for a request's content, so RFC 9110
+/// § 8.6 has the length declared even when it is 0, as CRuby's Net::HTTP does.
+fn gives_content_meaning(method: &str) -> bool {
+    matches!(method, "POST" | "PUT" | "PATCH")
 }
 
 /// Send `request` over `stream` as HTTP/1, driving the connection beside it,
