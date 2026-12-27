@@ -5,28 +5,54 @@ use std::sync::Arc;
 
 use super::super::super::{Errno, FileType, InodeOperations, Kstat};
 use super::super::inode::{OverlayDirInode, OverlayFileInode, ovl_inode_init};
+use super::super::path::OverlayPath;
 use super::{LayerEntry, Level, OverlayFs, Presence, UPPER, layer_dir, presence_of};
 use crate::vfs::{Dentry, Inode};
 
+/// The entry or whiteout the topmost of `layers` to hold one shows at `name`,
+/// and that Layer's place, each Layer asked once.
+fn topmost_presence(
+    layers: &[Option<OverlayPath>],
+    name: &str,
+) -> Result<Option<(usize, Presence)>, Errno> {
+    for (index, dir) in layers.iter().enumerate() {
+        let Some(dir) = dir else {
+            continue;
+        };
+        match presence_of(dir, name)? {
+            Presence::Nothing => {}
+            shown => return Ok(Some((index, shown))),
+        }
+    }
+    Ok(None)
+}
+
 impl OverlayFs {
     /// The topmost Layer holding an entry at `name` in the directory `level`, and
-    /// that entry, each Layer asked once, as `ovl_lookup_layers` walks them.
+    /// that entry, as `ovl_lookup_layers` walks them. A Layer storing it under
+    /// another spelling has the Layers above asked for that one, where a change
+    /// to it stands; overlayfs refuses such a mix of Layers instead.
     pub(in super::super) fn lookup_layer(
         &self,
         level: &Level,
         name: &str,
     ) -> Result<Option<(usize, LayerEntry)>, Errno> {
-        for (index, dir) in level.iter().enumerate() {
-            let Some(dir) = dir else {
-                continue;
+        let mut found = None;
+        let mut asked = name.to_string();
+        let mut layers = level.as_slice();
+        while let Some((index, presence)) = topmost_presence(layers, &asked)? {
+            let Presence::Entry(entry) = presence else {
+                return Ok(None);
             };
-            match presence_of(dir, name)? {
-                Presence::Entry(entry) => return Ok(Some((index, entry))),
-                Presence::Whiteout => break,
-                Presence::Nothing => {}
+            let stored_name = entry.stored_name().to_string();
+            found = Some((index, entry));
+            if stored_name == asked {
+                break;
             }
+            asked = stored_name;
+            layers = &layers[..index];
         }
-        Ok(None)
+        Ok(found)
     }
 
     /// The directory `name` in `level`, from the directory `top` a Layer at `at`

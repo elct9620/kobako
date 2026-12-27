@@ -3346,6 +3346,46 @@ mod tests {
         );
     }
 
+    // A second Overlay on the same Layers reads what the first left in them,
+    // with no dentry of the first to answer for it.
+    // @behavior FS-251
+    #[test]
+    fn a_change_through_an_overlay_stands_for_every_case_of_its_name() {
+        let instance = |fs| Filesystem::new(fs).expect("the instance must stand");
+        let files = [
+            ("removed", "old"),
+            ("written", "old"),
+            ("moved", "old"),
+            ("dir/removed", "old"),
+        ];
+        let lower: Arc<dyn FileSystemType> = Arc::new(FoldsCase::new(files.into_iter().collect()));
+        let layers = (instance(lower), instance(Arc::new(Tmpfs::new())));
+        let view = || {
+            at(Overlay::new(vec![layers.0.clone()], Some(layers.1.clone()))
+                .expect("an upper over a lower Layer must make a view"))
+        };
+        let changed = view();
+        changed.vfs_unlink("removed").expect("a file is removed");
+        write(&changed, "Written", b"new").expect("a file is written");
+        changed
+            .rename("moved", &changed, "elsewhere")
+            .expect("a file is moved");
+        changed
+            .vfs_unlink("dir/removed")
+            .expect("a file in a directory is removed");
+        let fresh = view();
+        assert_eq!(
+            (
+                ["Removed", "MOVED", "DIR/Removed"].map(|path| kind(&fresh, path)),
+                read(&fresh, "WRITTEN"),
+                write(&fresh, "Removed", b"again"),
+            ),
+            ([const { Err(Errno::NotFound) }; 3], b"new".to_vec(), Ok(())),
+            "a file removed, written, or moved through an Overlay whose lower Layer folds case \
+             must be gone, read back, or free to make again when named in another case"
+        );
+    }
+
     // A directory only one Layer shows has nothing to merge or hide, so the
     // walk keeps what that Layer's lookup recorded, as overlayfs leaves it
     // unmerged and reads `d_is_dir` rather than ask for a stat.

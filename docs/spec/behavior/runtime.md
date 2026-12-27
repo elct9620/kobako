@@ -3242,17 +3242,18 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 | When | an open asks to make a name exclusively and to truncate it |
 | Then | its `atomic_open` is asked for no truncation, as Linux's `lookup_open` clears `O_TRUNC` for `O_EXCL` |
 
-## `RT-325` A name found under another spelling takes that spelling's dentry as it stands
+## `RT-325` A stale dentry of the stored spelling is looked up again
 
 | Attribute | Value |
 | --- | --- |
 | refines | `RT-310` |
+| relates | `FS-193` |
 
 | Step | Statement |
 | --- | --- |
-| Given | a Filesystem storing `f` as `F`, and a walk that already holds the dentry of `F` |
+| Given | a Filesystem storing `f` as `F`, and a dentry of `F` that `revalidate` answers is stale |
 | When | a walk reaches `f` |
-| Then | it holds the dentry of `F` without asking `revalidate` about it, as Linux's `d_add_ci` finds it through `d_hash_and_lookup` |
+| Then | it holds what the lookup of `f` found, on a new dentry of `F`. Linux's `d_add_ci` asks no `d_revalidate`, as nothing changes its filesystems from outside |
 
 ## `RT-326` A walk to a name a lookup answered waits on no directory
 

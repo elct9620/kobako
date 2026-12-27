@@ -2719,3 +2719,16 @@ both live in the upper and never show, so no name is reserved
 | Given | a removal through an Overlay that built its whiteout, and can wait no more to ask what it hides |
 | When | it fails |
 | Then | the whiteout goes with it, so it keeps none of the upper's room |
+
+## `FS-251` A change through an Overlay stands for every case of its name
+
+| Attribute | Value |
+| --- | --- |
+| refines | `FS-083` |
+| relates | `FS-011` |
+
+| Step | Statement |
+| --- | --- |
+| Given | an Overlay whose lower Layer folds case, and files removed, written, and moved through it |
+| When | another Overlay on the same Layers names them in another case |
+| Then | the removed and the moved are gone, the written reads back, and a removed name can be made again |

@@ -231,7 +231,7 @@ fn retain(sb: &SuperBlock, dentry: &Arc<Dentry>) {
 /// lookup for the calling walk, as Linux's `__lookup_slow` and `lookup_open`
 /// take what `d_alloc_parallel` hands back: one a lookup answered is asked
 /// `d_revalidate`, and where it no longer names the entry the walk looks again.
-fn d_alloc_parallel(
+pub(super) fn d_alloc_parallel(
     sb: &SuperBlock,
     parent: &Arc<Dentry>,
     name: &str,
@@ -4629,24 +4629,13 @@ mod tests {
 
     /// A test's Filesystem reporting each name it holds as stored in upper
     /// case, handing back the entry found, and counting what it is asked to
-    /// look up and to revalidate.
+    /// look up.
     #[derive(Default)]
     struct ReportsUpperCase {
         asked: AtomicUsize,
-        revalidated: AtomicUsize,
     }
 
     impl wrap::Hook for ReportsUpperCase {
-        fn revalidate(
-            &self,
-            ops: &dyn DentryOperations,
-            dir: &dyn InodeOperations,
-            dentry: &Dentry,
-        ) -> Result<bool, Errno> {
-            self.revalidated.fetch_add(1, Ordering::SeqCst);
-            ops.revalidate(dir, dentry)
-        }
-
         fn lookup(&self, inner: &dyn InodeOperations, dentry: &Dentry) -> Result<Lookup, Errno> {
             self.asked.fetch_add(1, Ordering::SeqCst);
             let stored = dentry.name().to_uppercase();
@@ -4679,27 +4668,64 @@ mod tests {
         );
     }
 
-    // The dentry of `F` stands for what the Filesystem just found under it, so
-    // asking about it again would only cost the Filesystem another question.
+    /// A directory folding case, whose host makes the file `F` once the flag is
+    /// set.
+    #[derive(Clone, Default)]
+    struct MadeByItsHost(Arc<AtomicBool>);
+
+    impl DentryOperations for MadeByItsHost {
+        fn revalidate(&self, _dir: &dyn InodeOperations, dentry: &Dentry) -> Result<bool, Errno> {
+            Ok(dentry.inode().is_some() == self.0.load(Ordering::SeqCst))
+        }
+    }
+
+    impl InodeOperations for MadeByItsHost {
+        fn getattr(&self, dentry: &Dentry) -> Result<Kstat, Errno> {
+            Ok(Kstat::new(dentry.file_type()?, 0))
+        }
+
+        fn lookup(&self, dentry: &Dentry) -> Result<Lookup, Errno> {
+            if !self.0.load(Ordering::SeqCst) {
+                return Ok(Lookup::Absent);
+            }
+            let file = Kstat::new(FileType::RegFile, 0);
+            let inode = Inode::new(&file, Arc::new(self.clone()));
+            Ok(match dentry.name().as_str() {
+                "F" => Lookup::Found(inode),
+                _ => Lookup::Spelled {
+                    name: "F".to_string(),
+                    inode,
+                },
+            })
+        }
+    }
+
+    impl FileSystemType for MadeByItsHost {
+        fn fill_super(self: Arc<Self>, sb: &mut Filesystem) -> Result<(), Errno> {
+            sb.set_default_d_op(self.clone());
+            sb.d_make_root(Inode::new(&Kstat::new(FileType::Dir, 0), self));
+            Ok(())
+        }
+    }
+
     // @behavior RT-325
     #[test]
-    fn a_name_found_under_another_spelling_takes_that_spellings_dentry_as_it_stands() {
-        let tmpfs: Tmpfs = [("f", "x")].into_iter().collect();
-        let hook = Arc::new(ReportsUpperCase::default());
-        let wrapped = Wrap::new(Arc::new(tmpfs), hook.clone());
-        let root = root_of(Filesystem::new(wrapped).expect("the instance must stand"));
-        let first = reach(&root, "f").expect("f is reached");
-        hook.revalidated.store(0, Ordering::SeqCst);
-        let second = reach(&root, "f").expect("f is reached again");
+    fn a_stale_dentry_of_the_stored_spelling_is_looked_up_again() {
+        let filesystem = MadeByItsHost::default();
+        let made = filesystem.0.clone();
+        let root = root_of(Filesystem::new(filesystem).expect("the instance must stand"));
+        let absent = super::filename_lookup(&Arc::default(), &root, "F", false).map(drop);
+        made.store(true, Ordering::SeqCst);
+        let found = super::filename_lookup(&Arc::default(), &root, "f", false)
+            .and_then(|nd| Ok((nd.path()?.name(), nd.file_type()?)));
         assert_eq!(
+            (absent, found),
             (
-                Arc::ptr_eq(&first, &second),
-                hook.revalidated.load(Ordering::SeqCst)
+                Err(Errno::NotFound),
+                Ok(("F".to_string(), FileType::RegFile))
             ),
-            (true, 0),
-            "a second walk reaching `f` over a Filesystem storing it as `F` must hold the \
-             dentry of `F` without asking revalidate about it, as d_add_ci finds it through \
-             d_hash_and_lookup"
+            "vfs::filename_lookup of `f`, stored as `F`, must find the entry though an earlier \
+             walk found nothing at `F`, once revalidate answers that name is stale"
         );
     }
 
