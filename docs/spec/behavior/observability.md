@@ -1632,3 +1632,16 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 | Given | a Sandbox made with `trace_content: true` |
 | When | a run answers a Hash keyed by Hashes nested many levels deep |
 | Then | `output.value` names the member by the key's inspection, quoted once. What it shows grows with the value, never with its depth |
+
+## `OB-137` What lands after a run was ended takes its place
+
+| Attribute | Value |
+| --- | --- |
+| refines | `OB-021` |
+| relates | `OB-022`, `OB-078` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a run a Service ended by an `Interrupt` or a `throw` |
+| When | a subscriber throws, raises an `Interrupt`, or kills its `Thread`, or an interrupt lands as the exception's message is read |
+| Then | the later one goes on in place of the first, as one leaving a Ruby `ensure` does |

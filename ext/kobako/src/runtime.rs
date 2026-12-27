@@ -58,25 +58,27 @@ type RunOutput = (Snapshot, Option<Trace>, Option<magnus::Exception>);
 /// What the root `sandbox:invocation` exit says ended the run: the Host App's
 /// exception or `throw` held from a callback, the trap, or the guest's own
 /// failure or exit, by its class and message as each was raised; nothing for
-/// a run that answered.
+/// a run that answered. An interrupt landing as Ruby is asked for either goes
+/// to `interrupted`, as the run it would be pending in has ended.
 fn root_exit_of(
     ruby: &Ruby,
     snapshot: &RuntimeSnapshot,
     verb: &str,
     pending_error: Option<&run::PendingError>,
+    interrupted: &mut dyn FnMut(MagnusError),
 ) -> Vec<(Key, TraceValue)> {
     let exception = |failure: Exception| vec![(EXCEPTION, TraceValue::from(&failure))];
     if let Some(pending_error) = pending_error {
         if let ErrorType::Jump(tag) = pending_error.error().error_type() {
             return vec![(ABORTED, TraceValue::text(tag.to_string().to_lowercase()))];
         }
-        return exception_of(ruby, pending_error.error())
+        return read_exception(ruby, pending_error.error(), interrupted)
             .map(exception)
             .unwrap_or_default();
     }
     match &snapshot.completion {
         Completion::Trap(trap) => exception(Exception::new(
-            class_name_of(ruby, errors::trap_class(ruby, trap)),
+            class_name_of(ruby, errors::trap_class(ruby, trap), interrupted),
             trap.to_string(),
         )),
         completion => completion_exit_of(completion, verb).unwrap_or_default(),
@@ -88,20 +90,30 @@ fn root_exit_of(
 /// where Ruby cannot answer it, and an interrupt landing meanwhile is left
 /// pending.
 pub(crate) fn exception_of(ruby: &Ruby, error: &MagnusError) -> Option<Exception> {
+    read_exception(ruby, error, &mut run::set_pending)
+}
+
+/// What `exception_of` answers, an interrupt landing meanwhile handed to
+/// `interrupted`.
+fn read_exception(
+    ruby: &Ruby,
+    error: &MagnusError,
+    interrupted: &mut dyn FnMut(MagnusError),
+) -> Option<Exception> {
     match error.error_type() {
         ErrorType::Jump(_) => None,
         ErrorType::Error(class, message) => Some(Exception::new(
-            class_name_of(ruby, *class),
+            class_name_of(ruby, *class, interrupted),
             message.to_string(),
         )),
         ErrorType::Exception(exception) => {
-            let class = class_name_of(ruby, exception.class());
+            let class = class_name_of(ruby, exception.class(), interrupted);
             let message = exception
                 .funcall::<_, _, RString>("message", ())
                 .and_then(|message| to_utf8(ruby, message));
             Some(Exception::new(
                 class,
-                run::ok_or_set_pending(ruby, message).unwrap_or_default(),
+                run::ok_unless_interrupted(ruby, message, interrupted).unwrap_or_default(),
             ))
         }
     }
@@ -121,11 +133,15 @@ fn to_utf8(ruby: &Ruby, text: RString) -> Result<String, MagnusError> {
 }
 
 /// The name `Module#name` gives `class`, empty for an anonymous one.
-fn class_name_of(ruby: &Ruby, class: impl IntoValue) -> String {
+fn class_name_of(
+    ruby: &Ruby,
+    class: impl IntoValue,
+    interrupted: &mut dyn FnMut(MagnusError),
+) -> String {
     let name = class
         .into_value_with(ruby)
         .funcall::<_, _, Option<String>>("name", ());
-    run::ok_or_set_pending(ruby, name)
+    run::ok_unless_interrupted(ruby, name, interrupted)
         .flatten()
         .unwrap_or_default()
 }
@@ -759,7 +775,7 @@ impl Runtime {
         let overflow = pending_error
             .as_ref()
             .and_then(|pending_error| yielder_stack.overflow_of(&ruby, pending_error.error()));
-        let pending_error = pending_error.filter(|_| overflow.is_none());
+        let mut pending_error = pending_error.filter(|_| overflow.is_none());
         if overflow.is_some() {
             snapshot.completion = Completion::Trap(Trap::Host(
                 "calls nested through blocks used up the host's stack".to_string(),
@@ -767,11 +783,20 @@ impl Runtime {
         }
         let trace = buffer.map(|buffer| {
             if let Some(root) = root {
-                let mut exit = root_exit_of(&ruby, &snapshot, verb_name, pending_error.as_ref());
+                let mut interrupt = None;
+                let mut exit = root_exit_of(
+                    &ruby,
+                    &snapshot,
+                    verb_name,
+                    pending_error.as_ref(),
+                    &mut |error| interrupt = Some(run::PendingError::new(error)),
+                );
                 if content {
                     exit.extend(snapshot.content());
                 }
                 buffer.exit(root, &exit);
+                // What lands last is what the run ends with, as in a run.
+                pending_error = interrupt.or(pending_error.take());
             }
             Trace::new(buffer.finish())
         });
@@ -781,14 +806,15 @@ impl Runtime {
         };
         if let Some(trace) = trace {
             let exception = pending_error.error().value();
-            let outcome = gvl::keep_jump(|| {
-                on_held.funcall::<_, _, Value>("call", (snapshot, trace, exception))
-            });
             // A subscriber failing after a host app exception comes back as
-            // that exception, its cause set; a `throw` has no cause to carry.
-            if let (Err(error), Some(_)) = (outcome, exception) {
-                return Err(error);
-            }
+            // that exception, its cause set. Whatever else leaves here came
+            // after what the run held, so it is raised in its place, as from a
+            // Ruby `ensure`.
+            let emit = || on_held.funcall::<_, _, Value>("call", (snapshot, trace, exception));
+            match exception {
+                Some(_) => emit()?,
+                None => gvl::keep_jump(emit)?,
+            };
         }
         Err(pending_error.into_error())
     }

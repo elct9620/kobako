@@ -58,7 +58,7 @@ pub(crate) fn task() -> Option<Task> {
 }
 
 /// Leave what Ruby raised into a wait of the calling `Thread` pending, for the
-/// entry that made the call to raise; the first one set wins. Ruby raises into
+/// entry that made the call to raise; the last one set wins. Ruby raises into
 /// a wait of its own alone, which Windows has none of.
 #[cfg(unix)]
 pub(crate) fn set_pending(error: MagnusError) {
@@ -66,7 +66,7 @@ pub(crate) fn set_pending(error: MagnusError) {
         return;
     };
     with_thread_task(thread, |thread_task| {
-        thread_task.pending_error.keep_first(error)
+        thread_task.pending_error.replace(error)
     });
 }
 
