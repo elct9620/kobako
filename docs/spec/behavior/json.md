@@ -582,3 +582,28 @@ The depth bound is witnessed on both directions at the same depth. A reader and 
 | Given | a Sandbox over the JSON-capable Guest Binary |
 | When | guest code parses an object whose member has the name the parser marks its numbers with |
 | Then | it answers a Hash holding that member |
+
+## `JS-067` A number or String no value holds exactly is refused
+
+| Attribute | Value |
+| --- | --- |
+| refines | `JS-004` |
+| relates | `JS-025`, `JS-026` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox over the JSON-capable Guest Binary |
+| When | guest code parses a real past Float range, and a String whose bytes are not valid text |
+| Then | each raises a parser error, where CRuby's `json` answers infinity and the bytes |
+
+## `JS-068` The last member of one name is the one kept
+
+| Attribute | Value |
+| --- | --- |
+| relates | `JS-022` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox over the JSON-capable Guest Binary |
+| When | guest code parses a member named twice, and generates from a Hash keyed by a String and its Symbol |
+| Then | each holds the later value once |

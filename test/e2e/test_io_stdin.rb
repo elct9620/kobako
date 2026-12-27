@@ -72,6 +72,13 @@ class TestE2EIoStdin < Minitest::Test
                  "Kernel#gets through Sandbox#open must answer the first line of the input and keep it in $_"
   end
 
+  # CRuby answers nil, since the method's `$_` is its own.
+  # @behavior IO-087
+  def test_the_last_line_read_is_one_for_the_whole_script
+    assert_equal '"a\n"', output_of("a\nb\n", "def take = gets; take; print $_.inspect"),
+                 "a line a method reads through Sandbox#open must stand in its caller's $_"
+  end
+
   # @behavior IO-071
   def test_a_line_read_leaves_the_rest_for_the_next_read
     assert_equal '"b\n"', output_of("a\nb\n", "$stdin.gets; print $stdin.read.inspect"),

@@ -103,6 +103,21 @@ class TestJsonParse < Minitest::Test
                  "JSON.parse of #{text} must answer a Hash holding that member, which JSON.generate writes back"
   end
 
+  # @behavior JS-067
+  def test_what_no_value_holds_exactly_raises_parser_error
+    ['JSON.parse("1e309")', 'JSON.parse("[-1e309]")', 'JSON.parse("\"\xFF\"")'].each do |code|
+      assert_guest_raises "JSON::ParserError", code
+    end
+  end
+
+  # @behavior JS-068
+  def test_the_last_member_of_one_name_is_kept
+    assert_equal [{ "a" => 2 }, '{"a":2}'],
+                 eval_json(%q([JSON.parse('{"a":1,"a":2}'), JSON.generate({ "a" => 1, a: 2 })])),
+                 "a member named twice through JSON.parse, and a String key beside its Symbol through " \
+                 "JSON.generate, must leave the later value alone"
+  end
+
   # @behavior JS-062
   def test_a_source_that_is_not_a_string_is_refused
     %w[1 :a nil].each { |source| assert_guest_raises("TypeError", "JSON.parse(#{source})") }

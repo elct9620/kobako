@@ -849,3 +849,15 @@ A script may close a standard stream, as CRuby lets it. Its descriptor stays ope
 | Given | a file open only to write, one open only to read, and `$stdin` |
 | When | a script reads 0 bytes or a line of 0 from the first, and writes nothing to the others |
 | Then | each raises `IOError`, as does a write of text to `$stdin`. One empty String writes 0 unasked, as CRuby's |
+
+## `IO-087` The last line read is one for the whole script
+
+| Attribute | Value |
+| --- | --- |
+| relates | `IO-070`, `IO-083` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a sandbox opened with two lines of input |
+| When | a method calls `gets`, and its caller then reads `$_` |
+| Then | the caller reads that line, where CRuby keeps one `$_` for each method |

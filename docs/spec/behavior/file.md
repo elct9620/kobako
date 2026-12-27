@@ -1209,3 +1209,15 @@ disable_file flag -> no File constant
 | Given | a file opened `a+` that wrote, before another writer appended or a truncate cut the file |
 | When | the script reads on, and asks its position |
 | Then | both go on from the end of its own write, as Linux's `write` moves the position there |
+
+## `FL-124` An open takes a permission and keeps none
+
+| Attribute | Value |
+| --- | --- |
+| relates | `FL-047`, `FL-071` |
+
+| Step | Statement |
+| --- | --- |
+| Given | an invocation handed a read-write Mount |
+| When | the script creates a file with an Integer permission, one with `nil`, and one with a String |
+| Then | the first two open, with no permission to read back. The last raises `TypeError` and makes no file |

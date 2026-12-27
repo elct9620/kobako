@@ -2,8 +2,9 @@
 
 require "test_helper"
 
-# E2E — what a script may name a path by. Each literal is what CRuby 3.4 on
-# Linux answers.
+# E2E — what a script may name a path by, and the permission it opens one
+# with. Each literal is what CRuby 3.4 on Linux answers, but for a report's
+# mode, which no guest file has.
 class TestE2EFilePathConversion < Minitest::Test
   include E2eGuestHelper
 
@@ -33,6 +34,25 @@ class TestE2EFilePathConversion < Minitest::Test
     assert_equal (["Errno::ENOENT"] * 6) + [false, false, false, "/m"], sandbox.eval(EMPTY).value,
                  "an empty path through the bundled guest must raise Errno::ENOENT from each call that " \
                  "raises and answer false from each predicate, never naming the working directory"
+  end
+
+  PERMISSIONS = <<~RUBY
+    opened = [["/m/a", 0o600], ["/m/b", nil], ["/m/c", "0600"]].map do |path, permission|
+      File.open(path, "w", permission) { :opened }
+    rescue TypeError => e
+      e.class.to_s
+    end
+    opened + [Dir.children("/m").sort, File.stat("/m/a").respond_to?(:mode)]
+  RUBY
+
+  # @behavior FL-124
+  def test_an_open_takes_a_permission_and_keeps_none
+    sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM)
+                             .mount("/m", Kobako::Filesystem::Tmpfs.new, access: :read_write)
+
+    assert_equal [:opened, :opened, "TypeError", %w[a b], false], sandbox.eval(PERMISSIONS).value,
+                 "File.open through the bundled guest must take an Integer or nil permission and keep none, " \
+                 "and must raise TypeError for a String, making no file"
   end
 
   # @behavior FL-101

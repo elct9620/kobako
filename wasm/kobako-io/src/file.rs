@@ -150,13 +150,18 @@ unsafe extern "C" {
     fn truncate(path: *const c_char, length: i64) -> c_int;
 }
 
+/// The permission is read as CRuby reads it, then left unused, as
+/// `wasi:filesystem` makes a file with none of its own.
 fn file_initialize(mrb: &Mrb, self_: Value, _args: &[Value]) -> Result<(), Error> {
     require_mount(mrb, "File.open")?;
     let args = scan_args::<(Value,), (Option<Value>, Option<Value>), (), (), (), ()>(mrb)?;
     let (path,) = args.required;
-    let (mode, _perm) = args.optional;
+    let (mode, perm) = args.optional;
     let path = path_arg(mrb, path)?;
     let flags = mode::open_flags(mrb, mode, &path)?;
+    if let Some(perm) = perm.filter(|perm| !perm.is_nil()) {
+        crate::convert::to_int(mrb, perm)?;
+    }
     let c_path = to_c_path(&path);
     let fd = retry_after_gc(mrb, is_out_of_descriptors, || {
         // SAFETY: `c_path` is NUL-terminated and outlives the call.
