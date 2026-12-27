@@ -15,13 +15,15 @@ use beni::value::qnil;
 use beni::{
     Error, Integer, IntoValue, Mrb, RArray, RHash, RString, Symbol, TryConvert, TypedData, Value,
 };
+use std::sync::Arc;
 
 /// Owned snapshot of one successful match.
 #[derive(Clone)]
 #[beni::wrap(class = "MatchData", name = "Kobako::MatchData")]
 pub(crate) struct MatchState {
-    /// The string the pattern matched against.
-    pub subject: String,
+    /// The string the pattern matched against, shared with every other match
+    /// one method found in it.
+    pub subject: Arc<String>,
     /// Byte `(start, end)` of each group; index 0 is the whole match,
     /// `None` for a group that did not participate.
     pub groups: Vec<Option<(usize, usize)>>,

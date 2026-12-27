@@ -2138,3 +2138,15 @@ Memoizing a compiled pattern is meant to be invisible, so its scenarios assert r
 | Given | a Sandbox over the regexp-capable Guest Binary |
 | When | guest code matches a pattern with a lazy unit between two greedy runs of one unit, as `a*b*?a*` or `b*a??b*` |
 | Then | the lazy unit takes as little as the match allows, as CRuby's does. `a*b*?a*` matches `"a"` in `"ab"`, and `b*a??b*` matches the empty string in `"a"` |
+
+## `RX-328` A block over many matches holds what one takes
+
+| Attribute | Value |
+| --- | --- |
+| relates | `RX-263`, `RX-264` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a regexp-capable guest under the default `memory_limit`, and 100 KB of short words |
+| When | guest code substitutes and scans it with a block that keeps nothing. Then a block raises partway |
+| Then | each finishes, as the text is held once and each match goes with its turn. The exception reaches the script whole |

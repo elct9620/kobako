@@ -123,11 +123,14 @@ module GuestThreadsChild
       def close = nil
     end
 
-    # Leave a run of +sandbox+ at its first wait, on a Thread that ends.
+    # Leave a run of +sandbox+ at its first wait, on a Thread that ends. The
+    # Thread's value is not the Fiber, as Ruby scans the stack conservatively
+    # and may keep the Thread.
     def leave_waiting(sandbox)
       Thread.new do
         Fiber.set_scheduler(NeverResumes.new)
         Fiber.schedule { sandbox.eval("1") }
+        nil
       end.join
     end
   RUBY

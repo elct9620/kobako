@@ -11,6 +11,12 @@
 
 mod guest;
 
+/// A script's garbage fills guest memory well before mruby collects by its
+/// count of objects, so an allocation that finds no room collects first.
+#[cfg(target_arch = "wasm32")]
+#[global_allocator]
+static ALLOCATOR: beni::EmergencyGcAllocator = beni::EmergencyGcAllocator::new(std::alloc::System);
+
 /// Build-time wizer pre-initialization entry: bakes the canonical boot
 /// state into the artifact's memory image.
 /// The Guest Binary build runs wizer over the linked module and this function is

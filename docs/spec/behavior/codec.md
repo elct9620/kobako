@@ -522,3 +522,16 @@ The table is specified with the wire format, and its scenarios are the payload e
 | Given | a service answering a value that nests without end beside a String that cannot be converted, in either order |
 | When | guest code calls it and leaves the failure unrescued |
 | Then | it reaches the Host App as a Service failure, never as a Capability Handle |
+
+## `CD-061` A decode inside another leaves the outer one's report alone
+
+| Attribute | Value |
+| --- | --- |
+| refines | `CD-023` |
+| relates | `CD-025` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a decode that met a Capability Handle and has not ended |
+| When | another decode runs inside it, meeting none or failing |
+| Then | the outer one still reports the Handle it met |

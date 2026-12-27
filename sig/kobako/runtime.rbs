@@ -69,13 +69,17 @@ module Kobako
       Array[Kobako::Catalog::Egress::tuple]
     ]
 
+    # One run's result, its trace, and the host exception behind a trap one
+    # caused.
+    type run_output = [Kobako::Snapshot, Kobako::Trace?, Exception?]
+
     def eval: (
       Kobako::Transport::dispatch_proc on_dispatch,
       Kobako::Context::emitter? on_held,
       [bool, bool] recording,
       setup setup,
       String source
-    ) -> [Kobako::Snapshot, Kobako::Trace?]
+    ) -> run_output
 
     def run: (
       Kobako::Transport::dispatch_proc on_dispatch,
@@ -84,7 +88,7 @@ module Kobako
       setup setup,
       String entrypoint,
       String payload
-    ) -> [Kobako::Snapshot, Kobako::Trace?]
+    ) -> run_output
 
     def main: (
       Kobako::Transport::dispatch_proc on_dispatch,
@@ -93,7 +97,7 @@ module Kobako
       setup setup,
       Array[String] argv,
       ChildPipes pipes
-    ) -> [Kobako::Snapshot, Kobako::Trace?]
+    ) -> run_output
 
     def profile: () -> Symbol
 

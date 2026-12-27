@@ -483,7 +483,7 @@ The last two exits have no parity scenario, because the frontends close them at 
 | --- | --- |
 | Given | a Sandbox with a Service that yields to a block calling the Service again |
 | When | guest code nests those yields ever deeper |
-| Then | only the guest's stack bounds the depth |
+| Then | only the guest's stack and the host's bound the depth |
 
 ## `T-264` A guest that trapped is not entered again
 
@@ -826,3 +826,28 @@ The last two exits have no parity scenario, because the frontends close them at 
 | Given | a Service whose ensure clause yields again as a block's break unwinds it |
 | When | that second block calls another Service, whose own block breaks. That Service answers the break, or returns over it |
 | Then | the inner break ends at the inner call, and the outer call answers the first break's value |
+
+## `T-469` Nested yields that use up the host's stack end the run as a trap
+
+| Attribute | Value |
+| --- | --- |
+| refines | `T-262` |
+| relates | `OC-028` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Ruby Service that yields to a block calling it again, and a subscriber |
+| When | the nesting runs out of the host's stack, raising `SystemStackError` in the Service |
+| Then | the run raises `Kobako::TrapError` carrying its Execution, with that error as its `cause`. The subscriber is handed the same failed run |
+
+## `T-470` A Service's own runaway recursion reaches the Host App as raised
+
+| Attribute | Value |
+| --- | --- |
+| relates | `T-469` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Ruby Service that calls itself without end, and no block open |
+| When | guest code calls it |
+| Then | the run raises the `SystemStackError`, as the script had no part in it |

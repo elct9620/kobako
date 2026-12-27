@@ -12,12 +12,14 @@ use beni::DumpOptions;
 use kobako_transport::envelope::{CompileReply, Panic, Preamble, Snippet};
 
 pub(crate) fn compile<G: crate::MrbGuest>(preamble: &Preamble) -> CompileReply {
-    boot::boot_with_flags::<G>(preamble)
-        .and_then(|kobako| compile_sources(&kobako, &preamble.snippets.entries))
-        .map_or_else(
-            |failure| CompileReply::Error(failure.error),
-            CompileReply::Ok,
-        )
+    boot::with_vm::<G, _>(|kobako| {
+        boot::apply_flags::<G>(kobako, &preamble.flags)?;
+        compile_sources(kobako, &preamble.snippets.entries)
+    })
+    .map_or_else(
+        |failure| CompileReply::Error(failure.error),
+        CompileReply::Ok,
+    )
 }
 
 /// One bytecode per source snippet in order, or the first failure: a

@@ -73,6 +73,7 @@ endpoint "api.example.com", port: 443
 - `test/e2e/test_network_http_cruby.rb`
 - `test/e2e/test_network_http_dest.rb`
 - `test/e2e/test_network_http_edges.rb`
+- `test/e2e/test_network_http_empty_body.rb`
 - `test/e2e/test_network_http_headers.rb`
 - `test/e2e/test_network_http_methods.rb`
 - `test/e2e/test_network_http_session.rb`
@@ -3160,8 +3161,8 @@ endpoint "api.example.com", port: 443
 | Step | Statement |
 | --- | --- |
 | Given | a guest naming a host past the 255 bytes a DNS query carries, through the system resolver or a Mock |
-| When | it looks the name up |
-| Then | the lookup answers `name-unresolvable` at once, as glibc's `res_hnok` refuses it. No query is sent, and the lookup takes no place of the open connection limit |
+| When | it looks the name up, or sends an HTTP request to it |
+| Then | the lookup answers `name-unresolvable` at once, as glibc's `res_hnok` refuses it, and the request fails as one with no address. No query is sent, and the lookup takes no place of the open connection limit |
 
 ## `NW-251` A request body holds one socket buffer on the host
 
@@ -3894,7 +3895,7 @@ endpoint "api.example.com", port: 443
 | Step | Statement |
 | --- | --- |
 | Given | a Linux host whose name server keeps sending datagrams that answer no question the lookup asked |
-| When | the guest looks a name up |
+| When | the guest looks a name up, or sends an HTTP request that looks its host up |
 | Then | each datagram is dropped, and the lookup still gives the server up on time, as glibc's `send_dg` does. The run's own time limit still ends it, and a true reply among them still counts |
 
 ## `NW-309` A frozen buffer takes nothing from a socket
@@ -3908,3 +3909,40 @@ endpoint "api.example.com", port: 443
 | Given | a `TCPSocket` and a `UDPSocket` whose peers' bytes came |
 | When | the script hands each receive a frozen buffer |
 | Then | it raises `FrozenError` before it takes a byte, and the next receive answers them all, as CRuby's do |
+
+## `NW-310` Each header reads whole whatever its block does
+
+| Attribute | Value |
+| --- | --- |
+| refines | `NW-062` |
+| relates | `NW-104`, `NW-109` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a request holding several headers |
+| When | the script walks them by `each_header`, its block making enough objects that the guest collects garbage. Then it deletes one ahead |
+| Then | the block takes each name with its own value. The one deleted is passed over, as CRuby's Hash walk does |
+
+## `NW-311` A socket its own block closes yields no more
+
+| Attribute | Value |
+| --- | --- |
+| relates | `NW-118`, `FL-119` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a TCP socket holding more than one read's first line, character, or byte |
+| When | the block of `each_line`, `each_char`, or `each_byte` closes it at the first |
+| Then | the call raises `IOError` rather than yield what an earlier read held, as CRuby's does |
+
+## `NW-312` A request whose method gives content a meaning declares an empty one
+
+| Attribute | Value |
+| --- | --- |
+| relates | `NW-261` |
+
+| Step | Statement |
+| --- | --- |
+| Given | an `http` endpoint and requests carrying no content |
+| When | the script sends a POST, a PUT, and a PATCH, then a GET and a DELETE |
+| Then | the first three carry `content-length: 0`, as RFC 9110 § 8.6 asks. The others declare no length |

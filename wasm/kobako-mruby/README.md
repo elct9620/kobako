@@ -96,6 +96,13 @@ impl kobako_core::Guest for MyGuest {
 
 kobako_core::export_guest!(MyGuest);
 
+// Collects the interpreter and tries again when a Rust allocation finds
+// no memory. Without it, a run whose memory is full of garbage ends there.
+#[cfg(target_arch = "wasm32")]
+#[global_allocator]
+static ALLOCATOR: beni::EmergencyGcAllocator =
+    beni::EmergencyGcAllocator::new(std::alloc::System);
+
 // Build-time pre-initialization entry: a kobako host expects the
 // canonical boot state baked into the artifact, so expose bake_boot
 // and run kobako-baker over the linked component. A world exporting

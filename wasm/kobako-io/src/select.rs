@@ -292,7 +292,7 @@ fn wait_target_of(mrb: &Mrb, io: Value, events: c_short) -> Result<Readiness, Er
     if let Some(readiness) = socket::readiness_of(mrb, io, direction_of(events))? {
         return Ok(readiness);
     }
-    let fd = crate::io::checked_fd(mrb, io, crate::stream::REACH_REFUSAL)?;
+    let fd = crate::io::open_fd_of(mrb, io, crate::stream::REACH_REFUSAL)?;
     let (opened, refusal) = match events {
         POLLRDNORM => (
             !descriptors::is_stdout_or_stderr(fd) && crate::io::is_opened_to_read(fd),
@@ -364,7 +364,7 @@ fn io_s_select(mrb: &Mrb, _self: Value, _args: &[Value]) -> Result<Value, Error>
             continue;
         };
         let set = RArray::try_convert(set, mrb)?;
-        for object in set.entries(mrb) {
+        for object in set.iter(mrb) {
             watched_ios.push(WatchedIo {
                 object,
                 io: to_io(mrb, object)?,
@@ -374,7 +374,7 @@ fn io_s_select(mrb: &Mrb, _self: Value, _args: &[Value]) -> Result<Value, Error>
     }
     if let Some(error) = error.filter(|set| !set.is_nil()) {
         let error = RArray::try_convert(error, mrb)?;
-        for object in error.entries(mrb) {
+        for object in error.iter(mrb) {
             to_io(mrb, object)?;
         }
     }

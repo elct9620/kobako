@@ -162,7 +162,7 @@ fn encode_array(mrb: &Mrb, ary: RArray, depth: usize) -> Result<JsonValue, Error
     if depth >= MAX_NESTING_DEPTH {
         return Err(too_deep(mrb));
     }
-    let entries = ary.entries(mrb);
+    let entries = ary.iter(mrb);
     let mut items = Vec::with_capacity(entries.len());
     for elem in entries {
         items.push(encode(mrb, elem, depth + 1)?);
@@ -181,7 +181,7 @@ fn encode_hash(mrb: &Mrb, hash: RHash, depth: usize) -> Result<JsonValue, Error>
     let size = hash.len();
     let keys = hash.keys(mrb)?;
     let mut map = Map::with_capacity(size);
-    for key in keys.entries(mrb) {
+    for key in keys.iter(mrb) {
         // `has_key` and `aref` are the C lookups, not a Ruby `[]`
         // dispatch; a key whose own `hash` raises still reads as present.
         if !hash.has_key(mrb, key).unwrap_or(true) {
@@ -197,7 +197,7 @@ fn encode_hash(mrb: &Mrb, hash: RHash, depth: usize) -> Result<JsonValue, Error>
     // unchanged, so the addition shows only as more pairs than the snapshot
     // keys still present.
     let kept = keys
-        .entries(mrb)
+        .iter(mrb)
         .filter(|&key| hash.has_key(mrb, key).unwrap_or(true))
         .count();
     if hash.len() > kept {

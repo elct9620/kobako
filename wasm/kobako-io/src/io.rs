@@ -12,7 +12,7 @@
 //! ships no Ruby boot source and needs no mrbc pipeline.
 //! Composite methods route their output through `self.write(...)`
 //! funcalls, so a subclass overriding `#write` redirects them all.
-//! Per-argument loops bracket each iteration in `Mrb::arena_scope`: a C
+//! Per-argument loops bracket each iteration in an arena scope: a C
 //! frame does not restore the GC arena as the VM does each instruction,
 //! so without the scope a long argument list would accumulate arena slots
 //! until overflow.
@@ -42,6 +42,7 @@ use beni::{
 use crate::convert::{num2int, obj_as_string, to_int};
 use crate::descriptors::SharedFd;
 use crate::errno::argument_error;
+use crate::gc::in_arena_scope;
 use crate::{descriptors, errno};
 
 /// What an `IO` stands for, kept in its payload: a script reaches every
@@ -290,42 +291,51 @@ fn io_write(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
     // self-enforcing: a copy keeps the descriptor after the original
     // closes it. Re-validate where the fd reaches a syscall, so the
     // restriction holds rather than being a construction-time courtesy.
-    let fd = checked_fd(
-        mrb,
-        self_,
-        "kobako IO writes only to fd 1 (stdout), fd 2 (stderr), or a file this guest opened",
-    )?;
+    let writable_fd = || {
+        open_fd_of(
+            mrb,
+            self_,
+            "kobako IO writes only to fd 1 (stdout), fd 2 (stderr), or a file this guest opened",
+        )
+    };
+    if args.is_empty() {
+        writable_fd()?;
+    }
     let mut total: i64 = 0;
     for &val in args {
-        let _scope = mrb.arena_scope();
-        // A guest-defined `to_s` that raises propagates as an ordinary
-        // guest exception instead of unwinding past this Rust frame.
-        let s = obj_as_string(mrb, val)?;
-        // SAFETY: the slice is consumed before the next mruby call.
-        let mut rest = unsafe { s.as_slice(mrb) };
-        while !rest.is_empty() {
-            let before = crate::stream::position(fd);
-            // SAFETY: ptr / len describe a live mruby-owned
-            // buffer; `write(2)` reads it without retaining.
-            let n = unsafe {
-                write(
-                    fd as core::ffi::c_int,
-                    rest.as_ptr() as *const core::ffi::c_void,
-                    rest.len(),
-                )
-            };
-            let Ok(n) = usize::try_from(n) else {
-                let err = std::io::Error::last_os_error();
-                crate::stream::clear_write_error(fd, before);
-                let label = crate::stream::label_of(mrb, self_);
-                return Err(errno::from_transfer(mrb, &err, &label, "writing"));
-            };
-            if n == 0 {
-                break;
+        in_arena_scope(mrb, || {
+            // A guest-defined `to_s` that raises propagates as an ordinary
+            // guest exception instead of unwinding past this Rust frame. It may
+            // close or reopen the stream, so the descriptor is read after it.
+            let s = obj_as_string(mrb, val)?;
+            let fd = writable_fd()?;
+            // SAFETY: the slice is consumed before the next mruby call.
+            let mut rest = unsafe { s.as_slice(mrb) };
+            while !rest.is_empty() {
+                let before = crate::stream::position(fd);
+                // SAFETY: ptr / len describe a live mruby-owned
+                // buffer; `write(2)` reads it without retaining.
+                let n = unsafe {
+                    write(
+                        fd as core::ffi::c_int,
+                        rest.as_ptr() as *const core::ffi::c_void,
+                        rest.len(),
+                    )
+                };
+                let Ok(n) = usize::try_from(n) else {
+                    let err = std::io::Error::last_os_error();
+                    crate::stream::clear_write_error(fd, before);
+                    let label = crate::stream::label_of(mrb, self_);
+                    return Err(errno::from_transfer(mrb, &err, &label, "writing"));
+                };
+                if n == 0 {
+                    break;
+                }
+                total = total.saturating_add(i64::try_from(n).unwrap_or(i64::MAX));
+                rest = &rest[n..];
             }
-            total = total.saturating_add(i64::try_from(n).unwrap_or(i64::MAX));
-            rest = &rest[n..];
-        }
+            Ok(())
+        })?;
     }
     Ok(total.into_value(mrb))
 }
@@ -389,9 +399,9 @@ fn io_print(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<(), Error> {
 /// `rb_io_print` does for `IO#print` and `Kernel#print` alike.
 pub(crate) fn print_to(mrb: &Mrb, out: Value, args: &[Value]) -> Result<(), Error> {
     for &val in args {
-        let _scope = mrb.arena_scope();
-        let s = obj_as_string(mrb, val)?;
-        write_one(mrb, out, s.as_value())?;
+        in_arena_scope(mrb, || {
+            write_one(mrb, out, obj_as_string(mrb, val)?.as_value())
+        })?;
     }
     Ok(())
 }
@@ -436,14 +446,15 @@ fn puts_one(
         // Walk the C-level slots, never a Ruby `#each`: a hostile Array
         // subclass cannot override iteration to drive the recursion past the
         // real elements.
-        for elem in ary.entries(mrb) {
+        for elem in ary.iter(mrb) {
             puts_one(mrb, elem, within, emit)?;
         }
         within.pop();
         return Ok(());
     }
-    let _scope = mrb.arena_scope();
-    line_of(mrb, obj_as_string(mrb, val)?.as_value(), emit)
+    in_arena_scope(mrb, || {
+        line_of(mrb, obj_as_string(mrb, val)?.as_value(), emit)
+    })
 }
 
 /// `line`, then a newline unless it ends in one.
@@ -512,10 +523,11 @@ pub(crate) fn strbuf_length_of(mrb: &Mrb, length: Value) -> Result<usize, Error>
 /// what `Kernel#p` answers, as `rb_p_write` does.
 pub(crate) fn p_to(mrb: &Mrb, out: Value, args: &[Value]) -> Result<Value, Error> {
     for &val in args {
-        let _scope = mrb.arena_scope();
-        let insp: Value = val.funcall(mrb, c"inspect", ())?;
-        let nl = mrb.str_new_static(b"\n").as_value();
-        out.funcall::<_, _, Value>(mrb, c"write", [insp, nl])?;
+        in_arena_scope(mrb, || {
+            let insp: Value = val.funcall(mrb, c"inspect", ())?;
+            let nl = mrb.str_new_static(b"\n").as_value();
+            out.funcall::<_, _, Value>(mrb, c"write", [insp, nl])
+        })?;
     }
     Ok(match args {
         [] => qnil().as_value(),
@@ -711,7 +723,7 @@ pub(crate) fn release(mrb: &Mrb, self_: Value) -> Option<SharedFd> {
 /// The descriptor `self_` stands for, checked again where it reaches a
 /// syscall: a closed stream is an `IOError`, and one whose descriptor this
 /// guest may no longer reach is `refusal`.
-pub(crate) fn checked_fd(mrb: &Mrb, self_: Value, refusal: &str) -> Result<i32, Error> {
+pub(crate) fn open_fd_of(mrb: &Mrb, self_: Value, refusal: &str) -> Result<i32, Error> {
     let Some(fd) = Stream::state(mrb, self_).and_then(|state| state.fd) else {
         return Err(errno::io_error(mrb, "closed stream"));
     };

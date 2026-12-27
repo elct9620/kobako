@@ -18,7 +18,7 @@ use beni::{
 use crate::convert::{obj_as_bytes, obj_as_string};
 use crate::errno;
 use crate::errno::argument_error;
-use crate::gc::{collect_descriptors, str_from_read};
+use crate::gc::{collect_descriptors, in_arena_scope, reserve, str_from_read};
 use crate::io::{current_block, split_options, time_interval_of};
 use crate::socket;
 use crate::values::{ivar_get, ivar_set};
@@ -119,6 +119,7 @@ impl UnreadBody {
         let Some(stream) = &self.stream else {
             return Ok(None);
         };
+        reserve(MAX_READ);
         match stream.blocking_read(MAX_READ as u64) {
             Ok(bytes) => Ok(Some(bytes)),
             Err(StreamError::Closed) => {
@@ -153,8 +154,7 @@ impl UnreadBody {
         while let Some(chunk) = self.read_chunk(mrb)? {
             // Each chunk is released once `each` returns, so a body larger
             // than the guest's memory streams through a block.
-            let _scope = mrb.arena_scope();
-            each(str_from_read(mrb, &chunk)?.as_value())?;
+            in_arena_scope(mrb, || each(str_from_read(mrb, &chunk)?.as_value()))?;
         }
         Ok(())
     }
@@ -788,7 +788,7 @@ fn start_sending(
 fn send_pending(mrb: &Mrb, args: &[Value], _: Option<Proc>) -> Result<Value, Error> {
     let http = args.first().copied().unwrap_or(qnil().as_value());
     let call = RArray::try_convert(ivar_get(mrb, http, PENDING_CALL)?, mrb)?
-        .entries(mrb)
+        .iter(mrb)
         .collect::<Vec<_>>();
     match Proc::from_value(ivar_get(mrb, http, PENDING_BLOCK)?) {
         Some(block) => http.funcall_with_block(mrb, c"__send__", call.as_slice(), block),
@@ -1160,7 +1160,7 @@ fn headers_of(mrb: &Mrb, header: Value) -> Result<Vec<(String, Vec<u8>)>, Error>
     let mut headers = Vec::new();
     hash.foreach(mrb, |name: Value, values: RArray| {
         let name = to_text(mrb, name)?;
-        for value in values.entries(mrb) {
+        for value in values.iter(mrb) {
             headers.push((name.clone(), obj_as_bytes(mrb, value)?));
         }
         Ok(ForEach::Continue)
@@ -2075,7 +2075,7 @@ fn append_field_value(mrb: &Mrb, values: RArray, value: Value) -> Result<(), Err
     let enumerable = mrb.module_get(c"Enumerable")?.as_value();
     if value.funcall::<_, _, bool>(mrb, c"is_a?", [enumerable])? {
         let each: RArray = value.funcall(mrb, c"to_a", ())?;
-        for value in each.entries(mrb) {
+        for value in each.iter(mrb) {
             append_field_value(mrb, values, value)?;
         }
         return Ok(());
@@ -2096,7 +2096,12 @@ fn append_field_value(mrb: &Mrb, values: RArray, value: Value) -> Result<(), Err
 /// `[name]`: the header's values joined, as CRuby joins them, or `nil`.
 fn header_aref(mrb: &Mrb, self_: Value, name: Value) -> Result<Value, Error> {
     let header = RHash::try_convert(ivar_get(mrb, self_, c"@header")?, mrb)?;
-    let key = to_field_key(mrb, name)?;
+    let key = to_field_key(mrb, name)?.try_into_value(mrb)?;
+    join_values(mrb, header, key)
+}
+
+/// The values `header` holds at `key`, joined as CRuby joins them, or `nil`.
+fn join_values(mrb: &Mrb, header: RHash, key: Value) -> Result<Value, Error> {
     let values = header.aref::<_, Value>(mrb, key)?;
     if values.is_nil() {
         return Ok(values);
@@ -2104,8 +2109,9 @@ fn header_aref(mrb: &Mrb, self_: Value, name: Value) -> Result<Value, Error> {
     RArray::try_convert(values, mrb)?.funcall(mrb, c"join", [mrb.str_new_static(b", ").as_value()])
 }
 
-/// `each_header { |name, value| }` over each header, its values joined; with
-/// no block, what `to_enum` answers, as CRuby's does.
+/// `each_header { |name, value| }` over each header, its values joined as its
+/// turn comes, so one the block deletes ahead is passed over; with no block,
+/// what `to_enum` answers, as CRuby's does.
 fn header_each(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
     let Some(block) = current_block(mrb)? else {
         return self_.funcall(
@@ -2115,16 +2121,11 @@ fn header_each(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
         );
     };
     let header = RHash::try_convert(ivar_get(mrb, self_, c"@header")?, mrb)?;
-    let mut pairs = Vec::new();
-    header.foreach(mrb, |name: Value, values: RArray| {
-        pairs.push([
-            name,
-            values.funcall::<_, _, Value>(mrb, c"join", [mrb.str_new_static(b", ").as_value()])?,
-        ]);
-        Ok(ForEach::Continue)
-    })?;
-    for pair in pairs {
-        block.call::<_, Value>(mrb, pair)?;
+    for name in header.keys(mrb)?.iter(mrb) {
+        let joined = join_values(mrb, header, name)?;
+        if !joined.is_nil() {
+            block.call::<_, Value>(mrb, [name, joined])?;
+        }
     }
     Ok(header.as_value())
 }

@@ -26,6 +26,7 @@ mod flows;
 #[cfg(feature = "msgpack")]
 mod msgpack;
 mod refusal;
+mod reply_room;
 mod runtime;
 
 pub use call::{CallMessage, DispatchError, ReplyValue, Target, dispatch};

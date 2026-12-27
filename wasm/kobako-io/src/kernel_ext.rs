@@ -197,7 +197,7 @@ fn kernel_warn(mrb: &Mrb, _self: Value, _args: &[Value]) -> Result<Value, Error>
         &[],
         &["uplevel", "category"],
     )?;
-    let messages: Vec<Value> = args.splat.entries(mrb).collect();
+    let messages: Vec<Value> = args.splat.iter(mrb).collect();
     if messages.is_empty() {
         return Ok(qnil().as_value());
     }

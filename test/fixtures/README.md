@@ -35,6 +35,15 @@ Hand-written text-format modules around the construction-time ABI version check.
 
 `9999.0.0` stays a mismatch regardless of future bumps, the same convention as `snippet_wrong_version.mrb`.
 
+## `minimal_post_return.wat` / `component_post_return.wat`
+
+A core module and a component whose downcall frees its answer through a post-return. Each is the frozen stand-in for a guest built with a WASI 0.2 toolchain's default cleanup.
+
+| Step | What happens |
+|---|---|
+| construction | raises `Kobako::SetupError` naming `cabi_post_*` |
+| any invocation | is never reached |
+
 ## `minimal_alloc_trap.wat`
 
 Hand-written text-format module that passes the ABI version check but whose `cabi_realloc` always traps, as a guest with no room left does. It is the frozen stand-in for a failed guest allocation.

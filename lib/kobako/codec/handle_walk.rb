@@ -37,7 +37,7 @@ module Kobako
           # resolve to equal host objects collapse to the later pair, as in
           # any Ruby Hash. The guest authored this payload, so that collapse
           # is its own concern, not a fidelity guarantee the host owes it.
-          value.to_h { |key, val| [deep_restore(key, handles), deep_restore(val, handles)] }
+          hash_of(value.map { |key, val| [deep_restore(key, handles), deep_restore(val, handles)] })
         when Kobako::Handle then handles.fetch(value.id)
         else value
         end
@@ -45,6 +45,15 @@ module Kobako
 
       class << self
         private
+
+        # The guest chose the keys, so a host object that cannot be one, as
+        # a BasicObject without +hash+, fails the guest's value rather than
+        # raising the host's own error.
+        def hash_of(pairs)
+          pairs.to_h
+        rescue StandardError
+          raise Kobako::SandboxError, "a Hash key stands for a host object that cannot be a key"
+        end
 
         def primitive_type?(value)
           case value

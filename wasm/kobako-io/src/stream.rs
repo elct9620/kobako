@@ -27,9 +27,10 @@ use beni::{Error, IntoValue, Module, Mrb, RClass, RString, Symbol, Value};
 
 use crate::convert::num2int;
 use crate::file::fstat_of;
-use crate::gc::str_from_read;
-use crate::io::{Stream, checked_fd, is_closed, read_length_of, release, strbuf_length_of};
+use crate::gc::{reserve, str_from_read};
+use crate::io::{Stream, is_closed, open_fd_of, read_length_of, release, strbuf_length_of};
 use crate::lines::{self, LineSource};
+use crate::wasi::MAX_READ;
 use crate::{descriptors, errno};
 
 /// What a stream that may not be read from is refused with.
@@ -103,6 +104,24 @@ fn read_file<R>(fd: i32, body: impl FnOnce(&mut fs::File) -> io::Result<R>) -> i
     with_file(fd, body).inspect_err(|_| clear_stream_error(fd))
 }
 
+/// Reads a file, making room for what the host writes before each read. A
+/// buffer that grows between two reads takes the room the first one had.
+struct ReservingReader<'a>(&'a mut fs::File);
+
+impl Read for ReservingReader<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        reserve(buf.len().min(MAX_READ));
+        self.0.read(buf)
+    }
+}
+
+/// How many bytes `file` holds past its position, 0 for one with none.
+fn bytes_left(file: &mut fs::File) -> usize {
+    file.stream_position()
+        .and_then(|at| Ok(file.metadata()?.len().saturating_sub(at)))
+        .map_or(0, |left| usize::try_from(left).unwrap_or(usize::MAX))
+}
+
 /// Have the next read or write of `fd` reach the file anew after one failed,
 /// as Linux's next `read(2)` or `write(2)` does. WASI 0.2 closes a stream for
 /// good once it fails, and wasi-libc keeps the one it opened until the
@@ -131,8 +150,8 @@ pub(crate) fn clear_write_error(fd: i32, before: Option<u64>) {
     }
 }
 
-fn readable_fd(mrb: &Mrb, self_: Value) -> Result<i32, Error> {
-    let fd = checked_fd(mrb, self_, READ_REFUSAL)?;
+fn readable_fd_of(mrb: &Mrb, self_: Value) -> Result<i32, Error> {
+    let fd = open_fd_of(mrb, self_, READ_REFUSAL)?;
     if descriptors::is_stdout_or_stderr(fd) {
         return Err(errno::io_error(mrb, "not opened for reading"));
     }
@@ -141,7 +160,7 @@ fn readable_fd(mrb: &Mrb, self_: Value) -> Result<i32, Error> {
 
 /// Whether the stream stands for a directory opened as a `File`.
 fn is_directory(mrb: &Mrb, self_: Value) -> bool {
-    checked_fd(mrb, self_, REACH_REFUSAL)
+    open_fd_of(mrb, self_, REACH_REFUSAL)
         .is_ok_and(|fd| fstat_of(fd).is_ok_and(|stat| stat.is_dir()))
 }
 
@@ -164,12 +183,12 @@ fn position_error(mrb: &Mrb, self_: Value, err: &io::Error) -> Error {
 /// `read` with no length reads to the end, "" at the end; with one, up
 /// to that many bytes, `nil` at the end.
 fn io_read(mrb: &Mrb, self_: Value, _args: &[Value]) -> Result<Value, Error> {
-    let fd = readable_fd(mrb, self_)?;
     let (length,) = scan_args::<(), (Option<Value>,), (), (), (), ()>(mrb)?.optional;
     let length = length
         .filter(|v| !v.is_nil())
         .map(|v| read_length_of(mrb, v))
         .transpose()?;
+    let fd = readable_fd_of(mrb, self_)?;
     let mut held = Stream::take_held(mrb, self_);
     if let Some(len) = length.filter(|len| held.len() >= *len) {
         Stream::hold(mrb, self_, held.split_off(len));
@@ -177,7 +196,10 @@ fn io_read(mrb: &Mrb, self_: Value, _args: &[Value]) -> Result<Value, Error> {
     }
     let bytes = read_file(fd, |file| match length {
         None => {
-            file.read_to_end(&mut held)?;
+            // Room for the whole rest up front, so the buffer holds no more
+            // than the file does.
+            held.try_reserve_exact(bytes_left(file))?;
+            ReservingReader(file).read_to_end(&mut held)?;
             Ok(held)
         }
         Some(len) => {
@@ -185,7 +207,7 @@ fn io_read(mrb: &Mrb, self_: Value, _args: &[Value]) -> Result<Value, Error> {
             // length the file holds instead of a small probe and regrowth.
             held.reserve(len.min(MAX_FILE_READ));
             let rest = (len - held.len()) as u64;
-            file.take(rest).read_to_end(&mut held)?;
+            ReservingReader(file).take(rest).read_to_end(&mut held)?;
             Ok(held)
         }
     })
@@ -199,9 +221,9 @@ fn io_read(mrb: &Mrb, self_: Value, _args: &[Value]) -> Result<Value, Error> {
 /// A stream read line by line: what an earlier read held back first, then a
 /// chunk at a time from its position. A read past the line is given back by
 /// seeking, since the host keeps a file's position; a pipe cannot seek, so
-/// the stream holds it.
+/// the stream holds it. What a line is yielded to may close or reopen the
+/// stream, so each chunk asks for its descriptor again.
 pub(crate) struct FileLines {
-    fd: i32,
     stream: Value,
 }
 
@@ -211,15 +233,16 @@ impl LineSource for FileLines {
         mrb: &Mrb,
         take: &mut dyn FnMut(&[u8]) -> usize,
     ) -> Result<bool, Error> {
+        let fd = readable_fd_of(mrb, self.stream)?;
         let mut chunk = Stream::take_held(mrb, self.stream);
         if chunk.is_empty() {
-            match read_chunk(self.fd).map_err(|err| read_error(mrb, self.stream, &err))? {
+            match read_chunk(fd).map_err(|err| read_error(mrb, self.stream, &err))? {
                 Some(bytes) => chunk = bytes,
                 None => return Ok(false),
             }
         }
         let taken = take(&chunk);
-        give_back(mrb, self.fd, self.stream, chunk.split_off(taken))?;
+        give_back(mrb, fd, self.stream, chunk.split_off(taken))?;
         Ok(true)
     }
 }
@@ -228,7 +251,7 @@ impl LineSource for FileLines {
 fn read_chunk(fd: i32) -> io::Result<Option<Vec<u8>>> {
     read_file(fd, |file| {
         let mut buf = vec![0u8; MAX_FILE_READ];
-        let read = file.read(&mut buf)?;
+        let read = ReservingReader(file).read(&mut buf)?;
         buf.truncate(read);
         Ok((read > 0).then_some(buf))
     })
@@ -257,10 +280,8 @@ fn give_back(mrb: &Mrb, fd: i32, stream: Value, rest: Vec<u8>) -> Result<(), Err
 impl FileLines {
     /// The lines `self_` reads, as every IO reads them.
     pub(crate) fn new(mrb: &Mrb, self_: Value) -> Result<Self, Error> {
-        Ok(FileLines {
-            fd: readable_fd(mrb, self_)?,
-            stream: self_,
-        })
+        readable_fd_of(mrb, self_)?;
+        Ok(FileLines { stream: self_ })
     }
 }
 
@@ -292,7 +313,7 @@ fn io_readlines(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error>
 /// position, so it waits for bytes or its writer's close, holding what came,
 /// as CRuby fills its buffer.
 fn io_eof_p(mrb: &Mrb, self_: Value) -> Result<bool, Error> {
-    let fd = readable_fd(mrb, self_)?;
+    let fd = readable_fd_of(mrb, self_)?;
     if Stream::state(mrb, self_).is_some_and(|state| !state.rbuf.is_empty()) {
         return Ok(false);
     }
@@ -350,7 +371,7 @@ fn io_set_pos(mrb: &Mrb, self_: Value, offset: i64) -> Result<Value, Error> {
 /// A position before the start, or a `whence` no constant names, is
 /// `EINVAL`, as `lseek(2)` answers it.
 fn seek(mrb: &Mrb, self_: Value, offset: i64, whence: i64) -> Result<(), Error> {
-    let fd = checked_fd(mrb, self_, REACH_REFUSAL)?;
+    let fd = open_fd_of(mrb, self_, REACH_REFUSAL)?;
     let invalid = || errno::error_by_name(mrb, c"EINVAL", &label_of(mrb, self_));
     let to = match whence {
         0 => SeekFrom::Start(u64::try_from(offset).map_err(|_| invalid())?),
@@ -363,13 +384,13 @@ fn seek(mrb: &Mrb, self_: Value, offset: i64, whence: i64) -> Result<(), Error> 
 }
 
 fn io_rewind(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
-    let fd = checked_fd(mrb, self_, REACH_REFUSAL)?;
+    let fd = open_fd_of(mrb, self_, REACH_REFUSAL)?;
     with_file(fd, |file| file.rewind()).map_err(|err| position_error(mrb, self_, &err))?;
     Ok(0.into_value(mrb))
 }
 
 fn io_pos(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
-    let fd = checked_fd(mrb, self_, REACH_REFUSAL)?;
+    let fd = open_fd_of(mrb, self_, REACH_REFUSAL)?;
     let pos = with_file(fd, |file| file.stream_position())
         .map_err(|err| position_error(mrb, self_, &err))?;
     Ok(i64::try_from(pos).unwrap_or(i64::MAX).into_value(mrb))
@@ -423,13 +444,14 @@ fn io_pread(mrb: &Mrb, self_: Value, _args: &[Value]) -> Result<Value, Error> {
         RString::from_value(value).ok_or_else(|| errno::type_error(mrb, value))?;
         value.check_frozen(mrb)?;
     }
-    let fd = readable_fd(mrb, self_)?;
     let length = strbuf_length_of(mrb, length)?;
+    let fd = readable_fd_of(mrb, self_)?;
     let mut bytes = Vec::with_capacity(length.min(MAX_FILE_READ));
     let mut chunk = [0u8; MAX_FILE_READ];
     while bytes.len() < length {
         let want = (length - bytes.len()).min(MAX_FILE_READ);
         let at = offset + i64::try_from(bytes.len()).expect("a wasm32 length fits an i64");
+        reserve(want);
         // SAFETY: `chunk` holds `want` writable bytes for the call.
         let read = unsafe { raw::pread(fd, chunk.as_mut_ptr().cast(), want, at) };
         let Ok(read) = usize::try_from(read) else {
@@ -454,8 +476,8 @@ fn io_pread(mrb: &Mrb, self_: Value, _args: &[Value]) -> Result<Value, Error> {
 /// `pwrite(string, offset)` writes at `offset` without moving the position,
 /// answering how many bytes one call took, as CRuby does.
 fn io_pwrite(mrb: &Mrb, self_: Value, data: Value, offset: i64) -> Result<Value, Error> {
-    let fd = checked_fd(mrb, self_, REACH_REFUSAL)?;
     let data = crate::convert::obj_as_string(mrb, data)?;
+    let fd = open_fd_of(mrb, self_, REACH_REFUSAL)?;
     // SAFETY: the slice is consumed before the next mruby call.
     let bytes = unsafe { data.as_slice(mrb) };
     // SAFETY: `bytes` is a live buffer the call only reads.
@@ -473,7 +495,7 @@ fn io_pwrite(mrb: &Mrb, self_: Value, data: Value, offset: i64) -> Result<Value,
 }
 
 fn sync(mrb: &Mrb, self_: Value, data_only: bool) -> Result<Value, Error> {
-    let fd = checked_fd(mrb, self_, REACH_REFUSAL)?;
+    let fd = open_fd_of(mrb, self_, REACH_REFUSAL)?;
     with_file(fd, |file| {
         if data_only {
             file.sync_data()
@@ -517,7 +539,7 @@ fn io_advise(mrb: &Mrb, self_: Value, _args: &[Value]) -> Result<Value, Error> {
     let (advice,) = args.required;
     let (offset, len) = (args.optional.0.flatten(), args.optional.1.flatten());
     let advice = advice_of(mrb, advice)?;
-    let fd = checked_fd(mrb, self_, REACH_REFUSAL)?;
+    let fd = open_fd_of(mrb, self_, REACH_REFUSAL)?;
     // SAFETY: `fd` is a descriptor this guest may reach; the call only reads
     // its arguments.
     let code = unsafe { raw::posix_fadvise(fd, offset.unwrap_or(0), len.unwrap_or(0), advice) };

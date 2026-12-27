@@ -20,6 +20,7 @@ use kobako_core::proxy;
 pub use kobako_core::{DispatchError, ReplyValue};
 pub use kobako_transport::envelope::{CallMessage, Target};
 
+use crate::reply_room;
 use crate::runtime::block_exit::BLOCK_EXIT;
 use crate::runtime::block_stack::BlockFrame;
 
@@ -49,6 +50,7 @@ pub(crate) fn dispatch_with_exit(
     block: Option<Proc>,
 ) -> (Result<ReplyValue, DispatchError>, Option<Value>) {
     BLOCK_EXIT.scope(|| {
+        reply_room::reserve();
         let frame = BlockFrame::park(block);
         let answer = proxy::dispatch(message, frame.block_given());
         drop(frame);

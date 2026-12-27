@@ -56,6 +56,7 @@ impl Gem for KobakoIo {
         uri::init(mrb)?;
         kernel_ext::init(mrb)?;
         exit::init(mrb)?;
+        gc::init();
         Ok(())
     }
 }

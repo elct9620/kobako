@@ -206,7 +206,7 @@ pub(super) fn s_build(mrb: &Mrb, self_: Value, given: Value) -> Result<Value, Er
     let mut components: Vec<Value> = if let Some(array) =
         RArray::from_value(given).filter(|array| array.len() == COMPONENT.len())
     {
-        array.entries(mrb).collect::<Vec<_>>()
+        array.iter(mrb).collect::<Vec<_>>()
     } else if let Some(hash) = RHash::from_value(given) {
         let mut components = Vec::with_capacity(COMPONENT.len());
         for name in COMPONENT {
@@ -245,7 +245,7 @@ fn s_build2(mrb: &Mrb, self_: Value, given: Value) -> Result<Value, Error> {
     }
     if let Some(array) = RArray::from_value(given) {
         let escaped = mrb.ary_new();
-        for value in array.entries(mrb).collect::<Vec<_>>() {
+        for value in array.iter(mrb).collect::<Vec<_>>() {
             escaped.push(
                 mrb,
                 match RString::from_value(value) {
@@ -258,7 +258,7 @@ fn s_build2(mrb: &Mrb, self_: Value, given: Value) -> Result<Value, Error> {
     }
     if let Some(hash) = RHash::from_value(given) {
         let escaped = mrb.hash_new();
-        for key in hash.keys(mrb)?.entries(mrb).collect::<Vec<_>>() {
+        for key in hash.keys(mrb)?.iter(mrb).collect::<Vec<_>>() {
             let value: Value = hash.aref(mrb, key)?;
             let value = if value.to_bool() {
                 escape_rfc2396(&string_bytes_of(mrb, value)?).try_into_value(mrb)?
@@ -536,7 +536,7 @@ fn assign_userinfo(mrb: &Mrb, self_: Value, userinfo: Value) -> Result<Value, Er
         return Ok(qnil().as_value());
     }
     let parts = match RArray::from_value(userinfo) {
-        Some(array) => array.entries(mrb).collect::<Vec<_>>(),
+        Some(array) => array.iter(mrb).collect::<Vec<_>>(),
         None => vec![userinfo],
     };
     send(mrb, self_, c"check_userinfo", parts.as_slice())?;
@@ -1045,7 +1045,7 @@ pub(super) fn merge(mrb: &Mrb, self_: Value, oth: Value) -> Result<Value, Error>
     let base_path = send(mrb, base, c"path", ())?;
     if authority.to_bool() {
         let parts = match RArray::from_value(authority) {
-            Some(array) => array.entries(mrb).collect::<Vec<_>>(),
+            Some(array) => array.iter(mrb).collect::<Vec<_>>(),
             None => vec![authority],
         };
         send(mrb, base, c"set_authority", parts.as_slice())?;
@@ -1085,7 +1085,7 @@ fn replace_bang(mrb: &Mrb, self_: Value, oth: Value) -> Result<Value, Error> {
     }
     let names = RArray::try_convert(send(mrb, self_, c"component", ())?, mrb)?;
     let mut last = qnil().as_value();
-    for name in names.entries(mrb).collect::<Vec<_>>() {
+    for name in names.iter(mrb).collect::<Vec<_>>() {
         let name = Symbol::try_convert(name, mrb)?.name(mrb)?;
         let value = send(mrb, oth, c"__send__", [Symbol::new(mrb, &name)?.as_value()])?;
         let setter = Symbol::new(mrb, format!("{name}="))?.as_value();
@@ -1326,7 +1326,7 @@ pub(super) fn to_s(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
 fn component_ary(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
     let names = RArray::try_convert(send(mrb, self_, c"component", ())?, mrb)?;
     let values = mrb.ary_new();
-    for name in names.entries(mrb).collect::<Vec<_>>() {
+    for name in names.iter(mrb).collect::<Vec<_>>() {
         values.push(mrb, send(mrb, self_, c"__send__", [name])?)?;
     }
     Ok(values.as_value())

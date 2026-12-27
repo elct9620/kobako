@@ -40,6 +40,7 @@ A glob of `**/` with `base:` leaves out the `/` CRuby answers for the base itsel
 - `test/e2e/test_dir.rb`
 - `test/e2e/test_dir_opened.rb`
 - `test/e2e/test_dir_glob.rb`
+- `test/e2e/test_dir_glob_braces.rb`
 - `test/e2e/test_dir_working_directory.rb`
 
 ## `FL-050` A script lists a directory beneath a Mount
@@ -323,3 +324,39 @@ A glob of `**/` with `base:` leaves out the `/` CRuby answers for the base itsel
 | Given | a script holding as many files as its open-file cap allows, and a Mount holding a directory |
 | When | the script globs through that directory |
 | Then | the glob raises what an open past the cap raises. CRuby's raises for every listing failure but a missing entry, no directory, or no permission |
+
+## `FL-120` A glob's braces answer in the order its walk meets them
+
+| Attribute | Value |
+| --- | --- |
+| refines | `FL-092` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a tree where several of a pattern's alternatives name paths |
+| When | the script globs with the braces beneath `**/`, and past a wildcard or at the start |
+| Then | beneath `**/` each path answers once, in walk order. Elsewhere each alternative answers in turn where the walk met the braces, as CRuby does |
+
+## `FL-121` A glob's braces past a segment beneath `**/` may answer nothing
+
+| Attribute | Value |
+| --- | --- |
+| refines | `FL-120` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a tree with paths that `**/*/{a,c}.rb` and `**/sub/{deep/a,a}.rb` name |
+| When | the script globs with each |
+| Then | neither answers a path, as CRuby's walk goes on with one part of the pattern where it expands the braces |
+
+## `FL-122` A glob naming its base answers the base
+
+| Attribute | Value |
+| --- | --- |
+| refines | `FL-093` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a directory given as `base:` |
+| When | the script globs from it with `**/` and with an empty pattern |
+| Then | the base answers as `"/"` and as `""`, as CRuby's does. Without a base the empty pattern answers nothing |

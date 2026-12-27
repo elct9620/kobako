@@ -7,7 +7,7 @@
 //! back to the preserved core methods whenever the argument is not a `Regexp`.
 
 use crate::errors::{index_error, type_error};
-use crate::regexp;
+use crate::regexp::{self, Subject};
 use beni::prelude::*;
 use beni::value::qnil;
 use beni::{Error, Integer, IntoValue, Mrb, Proc, RHash, RString, TryConvert, Value};
@@ -82,17 +82,17 @@ fn str_scan(mrb: &Mrb, self_: Value, pattern: Value) -> Result<Value, Error> {
     let block = crate::args::block(mrb)?;
     let result = mrb.ary_new();
     let re = regexp::literal_regexp(mrb, pattern)?;
-    let subject = regexp::to_text(mrb, self_)?;
+    let subject = Subject::new(mrb, regexp::to_text(mrb, self_)?)?;
     let spans = regexp::match_spans(mrb, re, &subject)?;
     for span in &spans {
-        let item = scan_item(mrb, &subject, span)?;
-        match block {
-            Some(b) => {
-                regexp::set_span_globals(mrb, re, &subject, span);
-                b.call::<_, Value>(mrb, [item])?;
-            }
-            None => result.push(mrb, item)?,
-        }
+        in_arena_scope(mrb, || {
+            let item = scan_item(mrb, &subject, span)?;
+            let Some(b) = block else {
+                return result.push(mrb, item);
+            };
+            regexp::set_span_globals(mrb, re, &subject, span);
+            b.call::<_, Value>(mrb, [item]).map(drop)
+        })?;
     }
     regexp::settle_span_globals(mrb, re, &subject, spans.last());
     if block.is_some() {
@@ -100,6 +100,14 @@ fn str_scan(mrb: &Mrb, self_: Value, pattern: Value) -> Result<Value, Error> {
     } else {
         Ok(result.as_value())
     }
+}
+
+/// Run one match's turn, letting go of what it made as it ends, so a method
+/// that finds many holds what one takes. An exception leaves the scope
+/// protected.
+fn in_arena_scope<T>(mrb: &Mrb, turn: impl FnOnce() -> Result<T, Error>) -> Result<T, Error> {
+    let scope = mrb.arena_scope();
+    turn().map_err(|err| scope.escape(err))
 }
 
 fn scan_item(mrb: &Mrb, subject: &str, span: &regexp::MatchSpan) -> Result<Value, Error> {
@@ -125,17 +133,19 @@ fn str_gsub(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
     }
     require_replacement(mrb, replacement)?;
     let re = regexp::literal_regexp(mrb, pattern)?;
-    let subject = regexp::to_text(mrb, self_)?;
+    let subject = Subject::new(mrb, regexp::to_text(mrb, self_)?)?;
     let spans = regexp::match_spans(mrb, re, &subject)?;
     let mut out = String::with_capacity(subject.len());
     let mut last = 0;
     for span in &spans {
         let (start, end) = span.whole;
         out.push_str(&subject[last..start]);
-        if block.is_some() {
-            regexp::set_span_globals(mrb, re, &subject, span);
-        }
-        out.push_str(&replace_span(mrb, re, &subject, span, block, replacement)?);
+        out.push_str(&in_arena_scope(mrb, || {
+            if block.is_some() {
+                regexp::set_span_globals(mrb, re, &subject, span);
+            }
+            replace_span(mrb, re, &subject, span, block, replacement)
+        })?);
         last = end;
     }
     regexp::settle_span_globals(mrb, re, &subject, spans.last());
@@ -153,7 +163,7 @@ fn str_sub(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
     }
     require_replacement(mrb, replacement)?;
     let re = regexp::literal_regexp(mrb, pattern)?;
-    let subject = regexp::to_text(mrb, self_)?;
+    let subject = Subject::new(mrb, regexp::to_text(mrb, self_)?)?;
     let spans = regexp::match_spans(mrb, re, &subject)?;
     // Set once, ahead of any block: unlike gsub, sub leaves `$~` as its block
     // left it, as in MRI.

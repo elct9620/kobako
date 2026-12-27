@@ -1865,6 +1865,7 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 | Given | a permissive guest and a hermetic guest, each holding a Mount of a file |
 | When | each stats the file and lists its directory |
 | Then | each guest reads one number for the file in both, and another for its directory |
+
 ## `RT-184` A directory answers as one open to read does
 
 | Attribute | Value |
@@ -4760,3 +4761,27 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 | Given | a cache directory that takes a temporary file and refuses to store the artifact, as a full disk does |
 | When | a runtime built over a Guest Binary stores what it compiled |
 | Then | the temporary file is removed |
+
+## `RT-471` A guest freeing its answers before they are read does not run
+
+| Attribute | Value |
+| --- | --- |
+| relates | `RT-006` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Guest Binary whose downcall carries a post-return, as a `cabi_post_*` export gives it |
+| When | a Sandbox is constructed over it |
+| Then | construction fails, naming the function as the reason |
+
+## `RT-472` A cache root that is a relative path is not used
+
+| Attribute | Value |
+| --- | --- |
+| relates | `RT-037`, `RT-412` |
+
+| Step | Statement |
+| --- | --- |
+| Given | an environment whose `XDG_CACHE_HOME` is a relative path |
+| When | a runtime is built |
+| Then | its artifact goes to the platform's own cache folder, or nowhere when that is relative too. The working directory gains nothing |

@@ -50,6 +50,7 @@ use wasmtime::{Config as WtConfig, Engine as WtEngine};
 use kobako_runtime::error::SetupError;
 use kobako_runtime::fork::ProcessLocal;
 
+use crate::abi::ensure_no_post_return;
 use crate::componentize::componentize;
 
 static SHARED_ENGINE: OnceLock<WtEngine> = OnceLock::new();
@@ -213,6 +214,7 @@ pub(crate) fn load_compiled(path: &Path) -> Result<Component, SetupError> {
     // than when its artifact was stored compiles anew.
     let binary = wat::parse_bytes(&bytes).map_err(|e| not_compiled(&e))?;
     let binary = componentize(binary.into_owned())?;
+    ensure_no_post_return(&binary)?;
     let artifact = artifact_path(engine, &binary);
     let compiled = match artifact.as_deref().and_then(|p| load_artifact(engine, p)) {
         Some(compiled) => compiled,
@@ -243,9 +245,7 @@ const ARTIFACT_TTL: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 /// artifact from a release with a since-fixed miscompile would load
 /// under the patched one.
 fn artifact_path(engine: &WtEngine, component: &[u8]) -> Option<PathBuf> {
-    let base = std::env::var_os("XDG_CACHE_HOME")
-        .map(PathBuf::from)
-        .or_else(cache_home)?;
+    let base = absolute_dir("XDG_CACHE_HOME").or_else(cache_home)?;
     let digest = Sha256::digest(component);
     let mut name = String::with_capacity(96);
     for byte in digest {
@@ -260,12 +260,22 @@ fn artifact_path(engine: &WtEngine, component: &[u8]) -> Option<PathBuf> {
 /// local application data folder on Windows.
 #[cfg(unix)]
 fn cache_home() -> Option<PathBuf> {
-    std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".cache"))
+    absolute_dir("HOME").map(|home| home.join(".cache"))
 }
 
 #[cfg(windows)]
 fn cache_home() -> Option<PathBuf> {
-    std::env::var_os("LOCALAPPDATA").map(PathBuf::from)
+    absolute_dir("LOCALAPPDATA")
+}
+
+/// The directory the environment names by `variable`. A relative path, an
+/// empty one included, names none, as the XDG Base Directory spec sets: it
+/// would move the cache with the working directory, into one that may be the
+/// guest's to write.
+fn absolute_dir(variable: &str) -> Option<PathBuf> {
+    std::env::var_os(variable)
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
 }
 
 /// wasmtime's hash of everything an artifact's compatibility depends on,

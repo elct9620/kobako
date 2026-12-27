@@ -20,8 +20,6 @@ The class hierarchy is asserted as relations rather than through failures. A hos
 
 The parity scenarios settle that both frontends attribute the same origin. They do not settle that either is right; the attribution scenarios state what is right.
 
-The parity scenarios cannot stage one trap: an engine trap no cap caused. The guest turns runaway recursion into its own exception, so no scenario either frontend can run reaches one. Its parity is unverifiable, and each frontend routes it under its own witness.
-
 One block here is deliberately written in one frontend's own names. The ancestry scenarios say what the Ruby gem's error classes descend from. That is a promise that frontend makes, and no other frontend can answer for it. Everything else states the attribution itself, so either frontend's tests witness it in its own spelling.
 
 ## Includes
@@ -383,11 +381,11 @@ One block here is deliberately written in one frontend's own names. The ancestry
 
 | Attribute | Value |
 | --- | --- |
-| unverifiable | the guest turns runaway recursion into its own exception, so no guest code reaches such a trap |
+| relates | `OC-028` |
 
 | Step | Statement |
 | --- | --- |
-| Given | a scenario whose guest code traps the engine without reaching either cap |
+| Given | a scenario whose guest code calls a service from inside its own block without end |
 | When | both frontends run it |
 | Then | they observe the same failure |
 

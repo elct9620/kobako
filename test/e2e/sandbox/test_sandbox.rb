@@ -134,6 +134,17 @@ class TestSandbox < Minitest::Test
     end
   end
 
+  # @behavior RT-471
+  def test_construction_rejects_a_guest_that_frees_its_answers
+    %w[minimal_post_return.wat component_post_return.wat].each do |fixture|
+      err = assert_raises(Kobako::SetupError, "a Guest Binary with a post-return (#{fixture}) must not construct") do
+        Kobako::Sandbox.new(wasm_path: TestPaths.fixture(fixture))
+      end
+      assert_match(/cabi_post_/, err.message,
+                   "a Guest Binary refused for its post-return (#{fixture}) must be told that function is why")
+    end
+  end
+
   # @behavior S-130
   def test_eval_rejects_non_string_code
     sandbox = Kobako::Sandbox.new(wasm_path: FIXTURE_PATH)

@@ -87,7 +87,7 @@ fn forward_to_dispatch(
     let args =
         beni::scan_args::scan_args::<(Symbol,), (), RArray, (), RHash, Option<Proc>>(kobako.mrb())?;
     let (method_sym,) = args.required;
-    let rest: Vec<Value> = args.splat.entries(kobako.mrb()).collect();
+    let rest: Vec<Value> = args.splat.iter(kobako.mrb()).collect();
     let kwargs_hash = args.keywords;
     let block = args.block;
 

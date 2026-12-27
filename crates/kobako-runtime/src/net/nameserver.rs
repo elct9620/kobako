@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use super::Namespace;
 use super::connections::{ConnectionBudget, OpenConnections};
-use super::lookup::{LookupError, NS_MAXCDNAME, NameLookup, Resolver};
+use super::lookup::{LookupError, NameLookup, Resolver, fits_query};
 use super::socket::{LOCAL_ADDRESS, VIRTUAL_BASE};
 use crate::egress::{Host, Name};
 use crate::policy::Policy;
@@ -75,7 +75,7 @@ impl Nameserver {
             Host::Address(ip) => return Ok(NameLookup::from_address(ip.to_canonical())),
             Host::Name(name) => name,
         };
-        if name.len() + 2 > NS_MAXCDNAME {
+        if !fits_query(&name) {
             return Ok(NameLookup::with_answer(
                 String::new(),
                 Err(LookupError::NoName),

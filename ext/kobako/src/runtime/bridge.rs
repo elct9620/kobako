@@ -48,24 +48,31 @@ pub(super) fn register(kobako: RModule) -> Result<(), MagnusError> {
 /// typed `&mut dyn Yielder` cannot cross it and is erased here. Each
 /// pointer is pushed before its frame's `funcall` and popped after it, so
 /// every pointer on the stack belongs to a frame still on the Rust stack.
+///
+/// A script nesting its Calls through blocks grows the host's stack along
+/// with its own, so running out of it inside another Call is the script's
+/// doing and is told apart here.
 #[derive(Default)]
-struct OpenFrames(RefCell<Vec<NonNull<dyn Yielder>>>);
+pub(super) struct YielderStack {
+    yielders: RefCell<Vec<NonNull<dyn Yielder>>>,
+    overflowed: Cell<bool>,
+}
 
 // SAFETY: every push, pop, and read of the stack runs on a thread holding
 // Ruby's GVL: the dispatch frames push and pop it on the fiber driving the
 // invocation, and a `GuestYielder` reads it before refusing any other fiber,
 // so no two threads reach it at once.
-unsafe impl Send for OpenFrames {}
-unsafe impl Sync for OpenFrames {}
+unsafe impl Send for YielderStack {}
+unsafe impl Sync for YielderStack {}
 
-impl OpenFrames {
+impl YielderStack {
     /// Lend `yielder` for the frame `run` answers, popping it however
     /// `run` returns.
     fn lend<T>(&self, yielder: &mut dyn Yielder, run: impl FnOnce() -> T) -> T {
-        struct Pop<'a>(&'a OpenFrames);
+        struct Pop<'a>(&'a YielderStack);
         impl Drop for Pop<'_> {
             fn drop(&mut self) {
-                self.0.0.borrow_mut().pop();
+                self.0.yielders.borrow_mut().pop();
             }
         }
         // SAFETY: the lifetime is erased only for as long as `Pop` keeps
@@ -75,14 +82,39 @@ impl OpenFrames {
                 NonNull::from(yielder),
             )
         };
-        self.0.borrow_mut().push(ptr);
+        self.yielders.borrow_mut().push(ptr);
         let _pop = Pop(self);
         run()
     }
 
     fn innermost(&self) -> Option<NonNull<dyn Yielder>> {
-        self.0.borrow().last().copied()
+        self.yielders.borrow().last().copied()
     }
+
+    /// Note `error` where it ran out of stack in a Call another still holds
+    /// open.
+    fn note(&self, ruby: &Ruby, error: &MagnusError) {
+        if is_stack_overflow(ruby, error) && self.innermost().is_some() {
+            self.overflowed.set(true);
+        }
+    }
+
+    /// The `SystemStackError` in `error` where nested Calls used up the
+    /// host's stack; `None` for any other end.
+    pub(super) fn overflow_of(
+        &self,
+        ruby: &Ruby,
+        error: &MagnusError,
+    ) -> Option<magnus::Exception> {
+        if !self.overflowed.get() || !is_stack_overflow(ruby, error) {
+            return None;
+        }
+        magnus::Exception::from_value(error.value()?)
+    }
+}
+
+fn is_stack_overflow(ruby: &Ruby, error: &MagnusError) -> bool {
+    error.is_kind_of(ruby.exception_sys_stack_error())
 }
 
 /// Frame-scoped Ruby handle that lets the dispatch `Proc` run the block
@@ -105,7 +137,7 @@ impl OpenFrames {
 #[magnus::wrap(class = "Kobako::GuestYielder", free_immediately, size)]
 struct GuestYielder {
     frame: u32,
-    open_frames: Arc<OpenFrames>,
+    yielder_stack: Arc<YielderStack>,
     live: Cell<bool>,
     fiber: Option<crate::run::FiberId>,
     /// The run whose guest frames the block re-enters, on that guest's own
@@ -114,17 +146,17 @@ struct GuestYielder {
 }
 
 // SAFETY: magnus requires `Send + Sync` on wrapped types. `call` runs only
-// on a thread holding Ruby's GVL, as `OpenFrames` reads require, and refuses
+// on a thread holding Ruby's GVL, as `YielderStack` reads require, and refuses
 // every fiber but the one driving the invocation before it re-enters the
 // guest.
 unsafe impl Send for GuestYielder {}
 unsafe impl Sync for GuestYielder {}
 
 impl GuestYielder {
-    fn new(frame: u32, open_frames: Arc<OpenFrames>) -> Self {
+    fn new(frame: u32, yielder_stack: Arc<YielderStack>) -> Self {
         Self {
             frame,
-            open_frames,
+            yielder_stack,
             live: Cell::new(true),
             fiber: crate::run::fiber_id(),
             block_run: crate::run::BlockRun::current(),
@@ -142,7 +174,7 @@ impl GuestYielder {
     /// decodes only a payload.
     fn call(&self, args: RString) -> Result<ReplyFields, MagnusError> {
         let ruby = Ruby::get().expect("Ruby handle unavailable in the block bridge");
-        let innermost = self.open_frames.innermost().filter(|_| self.live.get());
+        let innermost = self.yielder_stack.innermost().filter(|_| self.live.get());
         let Some(mut ptr) = innermost else {
             return Err(MagnusError::new(
                 ruby.exception_local_jump_error(),
@@ -209,12 +241,6 @@ impl GuestYielder {
 /// the class it raised under and the yield it failed.
 type ReplyFields = (StaticSymbol, RString, Option<String>, Option<u32>);
 
-/// The Ruby-Proc bridge: a `DispatchHandler` backed by the per-invocation
-/// dispatch `Proc` handed to `Runtime#eval`, `#run`, or `#main` as a call argument.
-/// This is the one place the dispatch seam touches `magnus`; the wasm
-/// runtime sees only the trait. The Proc stays GC-rooted as a live argument
-/// on the Ruby stack for the synchronous call; this struct holds an
-/// `Opaque` copy of the same handle.
 /// What the dispatch Proc answers: the arm, its body, the fault's category,
 /// the yield a block's fault names, and the exception behind a fault.
 type ProcAnswer = (
@@ -253,16 +279,22 @@ fn answer_of(ruby: &Ruby, (arm, body, kind, seq, raised_exception): ProcAnswer) 
     }
 }
 
+/// The Ruby-Proc bridge: a `DispatchHandler` backed by the per-invocation
+/// dispatch `Proc` handed to `Runtime#eval`, `#run`, or `#main` as a call argument.
+/// This is the one place the dispatch seam touches `magnus`; the wasm
+/// runtime sees only the trait. The Proc stays GC-rooted as a live argument
+/// on the Ruby stack for the synchronous call; this struct holds an
+/// `Opaque` copy of the same handle.
 pub(super) struct RubyDispatchHandler {
     on_dispatch: Opaque<Value>,
-    open_frames: Arc<OpenFrames>,
+    yielder_stack: Arc<YielderStack>,
 }
 
 impl RubyDispatchHandler {
-    pub(super) fn new(on_dispatch: Opaque<Value>) -> Self {
+    pub(super) fn new(on_dispatch: Opaque<Value>, yielder_stack: Arc<YielderStack>) -> Self {
         Self {
             on_dispatch,
-            open_frames: Arc::default(),
+            yielder_stack,
         }
     }
 }
@@ -299,20 +331,23 @@ impl DispatchHandler for RubyDispatchHandler {
             // Hand the Proc a frame-scoped yielder object as its last arg and
             // invalidate it the instant the Proc returns, so a guest block that
             // escapes the dispatch frame never re-enters the guest.
-            let guest_yielder =
-                ruby.obj_wrap(GuestYielder::new(yielder.frame(), self.open_frames.clone()));
-            let answer: Result<ProcAnswer, magnus::Error> = self.open_frames.lend(yielder, || {
-                proc_value.funcall(
-                    "call",
-                    (
-                        target,
-                        ruby.str_new(call.method),
-                        call.block_given,
-                        ruby.str_from_slice(call.payload),
-                        guest_yielder,
-                    ),
-                )
-            });
+            let guest_yielder = ruby.obj_wrap(GuestYielder::new(
+                yielder.frame(),
+                self.yielder_stack.clone(),
+            ));
+            let answer: Result<ProcAnswer, magnus::Error> =
+                self.yielder_stack.lend(yielder, || {
+                    proc_value.funcall(
+                        "call",
+                        (
+                            target,
+                            ruby.str_new(call.method),
+                            call.block_given,
+                            ruby.str_from_slice(call.payload),
+                            guest_yielder,
+                        ),
+                    )
+                });
             guest_yielder.invalidate();
             // The Proc folds every StandardError a Service raises into a
             // fault, so what escapes it was never the Service's: an interrupt
@@ -321,6 +356,7 @@ impl DispatchHandler for RubyDispatchHandler {
             match answer {
                 Ok(answer) => answer_of(&ruby, answer).ok_or(None),
                 Err(error) => {
+                    self.yielder_stack.note(&ruby, &error);
                     let exception = super::exception_of(&ruby, &error);
                     crate::run::keep(error);
                     Err(exception)

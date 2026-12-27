@@ -41,6 +41,7 @@ disable_file flag -> no File constant
 - `test/e2e/test_line_across_reads.rb`
 - `test/e2e/test_file_path_conversion.rb`
 - `test/e2e/test_file_streams.rb`
+- `test/e2e/test_file_closed_midway.rb`
 - `test/e2e/test_file_stream_failures.rb`
 
 ## `FL-001` A script reads a file beneath a mounted path
@@ -1183,3 +1184,15 @@ disable_file flag -> no File constant
 | Given | a file of 900 KB open to read, an empty String, one of 700 KB, and a frozen one |
 | When | the script reads the whole file with `pread` into each, and past its end into the frozen one |
 | Then | the first two hold the file. The frozen one raises `FrozenError` each time, as CRuby's does |
+
+## `FL-119` A stream closed midway through its own call reaches no other file
+
+| Attribute | Value |
+| --- | --- |
+| relates | `IO-052` |
+
+| Step | Statement |
+| --- | --- |
+| Given | an argument to `write`, `pwrite`, `read`, or `pread`, or a block to `each_line` |
+| When | converting or yielding to it closes the stream and opens another file |
+| Then | the call raises `IOError`, as CRuby's does. The file opened since is neither read nor written |

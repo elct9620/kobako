@@ -41,7 +41,7 @@ pub(crate) fn instrument(mrb: &Mrb, _self: Value, _args: &[Value]) -> Result<Val
     let payload = payload.unwrap_or_else(|| mrb.hash_new());
     // A key that cannot be read names no field kobako writes; the exit leaves
     // it out and counts it.
-    for key in payload.keys(mrb)?.entries(mrb) {
+    for key in payload.keys(mrb)?.iter(mrb) {
         let Ok(key) = key_name_of(mrb, key) else {
             continue;
         };
@@ -112,7 +112,7 @@ fn fields_of(mrb: &Mrb, payload: RHash) -> (Vec<(String, OwnedFieldValue)>, u32)
     let Ok(keys) = payload.keys(mrb) else {
         return (Vec::new(), u32::try_from(payload.len()).unwrap_or(u32::MAX));
     };
-    let keys = keys.entries(mrb).collect::<Vec<_>>();
+    let keys = keys.iter(mrb).collect::<Vec<_>>();
     let mut dropped_fields = 0;
     let fields = keys
         .into_iter()

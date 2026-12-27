@@ -29,22 +29,24 @@ module Kobako
     # cap subclasses keep their identity through the rebuild. The rebuild is
     # the same failure reworded, so its cause is what the host app was
     # handling: once a rescue here has taken +err+, that is +err+'s own cause.
-    def self.raise_with_verb(err, verb, execution = nil)
+    # A trap a host exception caused names that one, as +cause+.
+    def self.raise_with_verb(err, verb, execution = nil, cause: nil)
       prefixed = err.class.new("Sandbox##{verb} failed: #{err.message}")
       prefixed.with_execution(execution) if execution
       handling = $! # rubocop:disable Style/SpecialGlobalVars -- English has no stdlib RBS
-      raise prefixed, cause: err.equal?(handling) ? err.cause : handling
+      raise prefixed, cause: cause || (err.equal?(handling) ? err.cause : handling)
     end
 
     # The Execution the run settles into, or the error raised carrying it.
-    def settle(entrypoint)
+    # +cause+ is the host exception behind a trap one caused.
+    def settle(entrypoint, cause)
       status = @snapshot.exit_status
       return settle_exit(status) if status
 
       trap = @snapshot.trap_error
       return settle_outcome(entrypoint) unless trap
 
-      Settlement.raise_with_verb(trap, @verb, execution(nil, failed: true))
+      Settlement.raise_with_verb(trap, @verb, execution(nil, failed: true), cause:)
     end
 
     # +failed+ keeps a +nil+ value from a successful run apart from a failed

@@ -2,6 +2,7 @@
 //! bytes and descriptors they hold, so a script that lets go of either runs
 //! out long before a collection comes.
 
+use std::hint::black_box;
 use std::io;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -9,25 +10,73 @@ use beni::{Error, Mrb, RString};
 
 use crate::{descriptors, errno};
 
-/// How many bytes pass into Strings between collections.
-const BYTES_PER_COLLECTION: usize = 1 << 20;
+/// The fewest bytes that pass into Strings between collections.
+const LEAST_BYTES_PER_COLLECTION: usize = 1 << 20;
 
 /// The bytes that passed into Strings since the last collection.
 static BYTES_READ: AtomicUsize = AtomicUsize::new(0);
 
+/// The memory the guest booted with, which the baked image keeps.
+static BOOTED_WITH: AtomicUsize = AtomicUsize::new(0);
+
+pub(crate) fn init() {
+    BOOTED_WITH.store(memory_len(), Ordering::Relaxed);
+}
+
+/// How many bytes pass into Strings before the next collection: half of what
+/// the run has grown by, so garbage comes to as much as the live objects at
+/// most, as Go's `GOGC` has it. A collection costs as much as those objects,
+/// so a run that keeps many collects less often.
+fn bytes_per_collection() -> usize {
+    let grown = memory_len().saturating_sub(BOOTED_WITH.load(Ordering::Relaxed));
+    LEAST_BYTES_PER_COLLECTION.max(grown / 2)
+}
+
+/// The bytes the guest's linear memory holds, 0 outside a Guest Binary.
+fn memory_len() -> usize {
+    #[cfg(target_arch = "wasm32")]
+    {
+        core::arch::wasm32::memory_size::<0>() * 64 * 1024
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        0
+    }
+}
+
 /// `bytes` a read brought, as a String. What earlier reads left behind is
-/// collected each `BYTES_PER_COLLECTION`, as CRuby collects by the memory
+/// collected each `bytes_per_collection`, as CRuby collects by the memory
 /// `rb_gc_adjust_memory_usage` counts, so a script streams more than its
 /// memory holds.
 pub(crate) fn str_from_read(mrb: &Mrb, bytes: &[u8]) -> Result<RString, Error> {
     let read = BYTES_READ.load(Ordering::Relaxed) + bytes.len();
-    if read >= BYTES_PER_COLLECTION {
+    if read >= bytes_per_collection() {
         mrb.gc_start();
         BYTES_READ.store(0, Ordering::Relaxed);
     } else {
         BYTES_READ.store(read, Ordering::Relaxed);
     }
     mrb.str_new(bytes)
+}
+
+/// Makes room for a list of `len` bytes the host is about to write, collecting
+/// where there is none. The host takes that room while no collection may run,
+/// and a run with none left ends there.
+pub(crate) fn reserve(len: usize) {
+    let mut room = Vec::<u8>::new();
+    let _full = room.try_reserve_exact(len);
+    // Kept from the optimizer, which may leave out room nothing uses.
+    drop(black_box(room));
+}
+
+/// Run one turn of a loop, letting go of what it made as it ends, so a loop
+/// holds what one turn takes. An exception leaves the scope protected.
+pub(crate) fn in_arena_scope<T>(
+    mrb: &Mrb,
+    turn: impl FnOnce() -> Result<T, Error>,
+) -> Result<T, Error> {
+    let scope = mrb.arena_scope();
+    turn().map_err(|err| scope.escape(err))
 }
 
 /// What `open` answers, asked once more after a collection when it failed for

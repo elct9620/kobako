@@ -26,7 +26,7 @@ use crate::convert::to_int;
 use crate::errno;
 use crate::errno::argument_error;
 use crate::file::{path_arg, path_text, require_mount, stat_or_none};
-use crate::gc::{is_out_of_descriptors, retry_after_gc};
+use crate::gc::{in_arena_scope, is_out_of_descriptors, retry_after_gc};
 use crate::io::missing_block;
 
 mod glob;
@@ -154,8 +154,9 @@ fn names_value(mrb: &Mrb, names: &[Vec<u8>]) -> Result<Value, Error> {
 
 fn yield_each(mrb: &Mrb, block: Proc, names: &[Vec<u8>]) -> Result<(), Error> {
     for name in names {
-        let _scope = mrb.arena_scope();
-        block.call::<_, Value>(mrb, [mrb.str_new(name)?.as_value()])?;
+        in_arena_scope(mrb, || {
+            block.call::<_, Value>(mrb, [mrb.str_new(name)?.as_value()])
+        })?;
     }
     Ok(())
 }
@@ -199,7 +200,7 @@ fn dir_s_glob(mrb: &Mrb, _self: Value, _args: &[Value]) -> Result<Value, Error> 
         None => 0,
     };
     let patterns = match RArray::from_value(patterns) {
-        Some(each) => each.entries(mrb).collect(),
+        Some(each) => each.iter(mrb).collect(),
         None => vec![patterns],
     };
     dir_globs(mrb, "Dir.glob", &patterns, args.keywords, flags, args.block)
@@ -208,7 +209,7 @@ fn dir_s_glob(mrb: &Mrb, _self: Value, _args: &[Value]) -> Result<Value, Error> 
 /// `Dir[*patterns, base: nil, sort: true]`: the paths each pattern names.
 fn dir_s_aref(mrb: &Mrb, _self: Value, _args: &[Value]) -> Result<Value, Error> {
     let args = scan_args::<(), (), RArray, (), RHash, ()>(mrb)?;
-    let patterns: Vec<Value> = args.splat.entries(mrb).collect();
+    let patterns: Vec<Value> = args.splat.iter(mrb).collect();
     dir_globs(mrb, "Dir[]", &patterns, args.keywords, 0, None)
 }
 
