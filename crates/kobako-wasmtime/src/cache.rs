@@ -245,9 +245,7 @@ const ARTIFACT_TTL: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 /// artifact from a release with a since-fixed miscompile would load
 /// under the patched one.
 fn artifact_path(engine: &WtEngine, component: &[u8]) -> Option<PathBuf> {
-    let base = std::env::var_os("XDG_CACHE_HOME")
-        .map(PathBuf::from)
-        .or_else(cache_home)?;
+    let base = absolute_dir("XDG_CACHE_HOME").or_else(cache_home)?;
     let digest = Sha256::digest(component);
     let mut name = String::with_capacity(96);
     for byte in digest {
@@ -262,12 +260,22 @@ fn artifact_path(engine: &WtEngine, component: &[u8]) -> Option<PathBuf> {
 /// local application data folder on Windows.
 #[cfg(unix)]
 fn cache_home() -> Option<PathBuf> {
-    std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".cache"))
+    absolute_dir("HOME").map(|home| home.join(".cache"))
 }
 
 #[cfg(windows)]
 fn cache_home() -> Option<PathBuf> {
-    std::env::var_os("LOCALAPPDATA").map(PathBuf::from)
+    absolute_dir("LOCALAPPDATA")
+}
+
+/// The directory the environment names by `variable`. A relative path, an
+/// empty one included, names none, as the XDG Base Directory spec sets: it
+/// would move the cache with the working directory, into one that may be the
+/// guest's to write.
+fn absolute_dir(variable: &str) -> Option<PathBuf> {
+    std::env::var_os(variable)
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
 }
 
 /// wasmtime's hash of everything an artifact's compatibility depends on,

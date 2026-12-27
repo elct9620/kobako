@@ -1877,6 +1877,7 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 | Given | a directory opened beneath a Mount |
 | When | a caller reads, writes, sizes, allocates, syncs, advises on it, or asks its position |
 | Then | it answers EISDIR, EBADF, EINVAL, EBADF, success, success, and EBADF |
+
 ## `RT-185` A call starting from anything but a directory is not a directory
 
 | Attribute | Value |
@@ -1888,7 +1889,6 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 | Given | an invocation holding a file open beneath a Mount |
 | When | the guest makes a path call starting from that descriptor |
 | Then | the call answers ENOTDIR, as Linux refuses the walk |
-
 ## `RT-186` Setting times asks the Mount, then the Policy, then the entry
 
 | Attribute | Value |
@@ -4772,3 +4772,15 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 | Given | a Guest Binary whose downcall carries a post-return, as a `cabi_post_*` export gives it |
 | When | a Sandbox is constructed over it |
 | Then | construction fails, naming the function as the reason |
+
+## `RT-472` A cache root that is a relative path is not used
+
+| Attribute | Value |
+| --- | --- |
+| relates | `RT-037`, `RT-412` |
+
+| Step | Statement |
+| --- | --- |
+| Given | an environment whose `XDG_CACHE_HOME` is a relative path |
+| When | a runtime is built |
+| Then | its artifact goes to the platform's own cache folder, or nowhere when that is relative too. The working directory gains nothing |

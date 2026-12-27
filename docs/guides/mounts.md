@@ -184,7 +184,7 @@ one per layer that is a `Bind`, though `open_file_limit` counts it once. The
 process's `Bind`s also keep up to 64 directories between them for walks,
 besides their roots. [Host Descriptors](limits.md#host-descriptors) sizes both.
 
-The compile cache is `$XDG_CACHE_HOME/kobako` when it is set, else
+The compile cache is `$XDG_CACHE_HOME/kobako` when that is an absolute path, else
 `~/.cache/kobako` on Unix and `%LOCALAPPDATA%\kobako` on Windows. A `Bind` of the
 home directory covers it, and so does a Ruby filesystem or service that writes
 there.
