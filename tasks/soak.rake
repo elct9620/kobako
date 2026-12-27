@@ -1,17 +1,15 @@
 # frozen_string_literal: true
 
 # Rake tasks proving a test's green: the tests a change touched, run many
-# times at once on this host and on Linux. Not part of the release gate
+# times at once on this host or on Linux. Not part of the release gate
 # (+rake default+); a push runs them through the hook `rake hooks:install`
-# registers.
+# registers, and CI for a pull request on the hosts a push does not reach.
 
 require_relative "support/soak"
 require_relative "support/soak/container"
 
 # Where a failed run's output is kept; the container is handed its own.
 SOAK_LOGS = ENV.fetch("SOAK_LOGS", File.join(Soak::ROOT, "tmp", "soak", "host")).freeze
-# How long a push waits for its soak, the host's and Linux's together.
-SOAK_PUSH_LIMIT = 120
 
 def soak_paths(args)
   named = [args[:files], *args.extras].compact.flat_map(&:split)
@@ -26,21 +24,22 @@ end
 
 # The oracles are built first when a Ruby test may drive one, as for the
 # suite: a run's budget is for the test, and copies building one at once
-# re-link what another spawns.
+# re-link what another spawns. +nil+ where +paths+ name no test.
 def soak_here(paths, budget)
   targets = Soak.targets(paths)
-  return puts("[soak] no test among the files named") || true if targets.empty?
+  return puts("[soak] no test among the files named") if targets.empty?
 
   Rake::Task["test:oracles"].invoke if Soak.ruby_tests_among?(paths)
   outcome = Soak.run(targets, budget:, logs: SOAK_LOGS, runs: Integer(ENV.fetch("SOAK_RUNS", Soak::RUNS)))
   soak_report(outcome)
-  outcome.held?
+  outcome
 end
 
 namespace :test do
   desc "Run the tests changed since origin/main (or [files]) many times at once, for SOAK_BUDGET seconds"
   task :soak, [:files] do |_task, args|
-    abort "[soak] a test failed under load" unless soak_here(soak_paths(args), Float(ENV.fetch("SOAK_BUDGET", "60")))
+    outcome = soak_here(soak_paths(args), Float(ENV.fetch("SOAK_BUDGET", "60")))
+    abort "[soak] a test failed under load, or never ended in time" unless outcome.nil? || outcome.held?
   end
 
   namespace :soak do
@@ -52,44 +51,14 @@ namespace :test do
       sh(*Soak::Container.soak(soak_paths(args), budget: ENV.fetch("SOAK_BUDGET", "60")))
     end
 
-    # A push holds for a test that failed, never for a soak that ran long:
-    # the limit keeps the wait short, and CI runs what it cut off.
-    desc "Soak what a push changed, here and on Linux, within #{SOAK_PUSH_LIMIT} seconds"
+    # It holds for a test that failed, never for one no run of which ended:
+    # a change may touch more tests than the budget runs once. The budget is
+    # short by default, as the remote closes a push's connection left idle.
+    desc "Soak what a push changed on this host for SOAK_BUDGET seconds, holding only for a failure"
     task :push do
       paths = Soak.changed(ENV.fetch("SOAK_BASE", "origin/main"))
-      next unless Soak.tests_among?(paths)
-
-      ends = Soak.clock + SOAK_PUSH_LIMIT
-      linux = soak_on_linux(paths)
-      held = soak_here(paths, SOAK_PUSH_LIMIT / 2)
-      held &&= soak_linux_held?(linux, ends)
-      abort "[soak] a test failed under load; the push is held" unless held
+      outcome = soak_here(paths, Float(ENV.fetch("SOAK_BUDGET", "30")))
+      abort "[soak] a test failed under load" unless outcome.nil? || outcome.failures.empty?
     end
   end
-end
-
-# The container's soak, started beside the host's so both fit one limit;
-# +nil+ where docker does not run. It stops with this process, so a push the
-# host's soak holds, or one interrupted, leaves nothing loading the machine.
-def soak_on_linux(paths)
-  return puts("[soak] docker is not running; Linux is left to CI") unless Soak::Container.available?
-  return puts("[soak] the Linux image did not build; Linux is left to CI") unless
-    system(*Soak::Container.build, out: File::NULL)
-
-  at_exit { Soak::Container.stop }
-  Process.spawn(*Soak::Container.soak(paths, budget: SOAK_PUSH_LIMIT / 4))
-end
-
-def soak_linux_held?(pid, ends)
-  return true unless pid
-
-  until Process.wait(pid, Process::WNOHANG)
-    next sleep(0.1) if Soak.clock < ends
-
-    Soak::Container.stop
-    Process.wait(pid)
-    puts "[soak] Linux ran past #{SOAK_PUSH_LIMIT} s and is left to CI"
-    return true
-  end
-  Process.last_status.success?
 end

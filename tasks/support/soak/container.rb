@@ -3,12 +3,11 @@
 require_relative "../soak"
 
 module Soak
-  # The Linux container a soak runs in beside the host's own, as most of
-  # CI runs on Linux. Named volumes keep the build between runs.
+  # The Linux container a soak runs in on request, as most of CI runs on
+  # Linux. Named volumes keep the build between runs.
   module Container
     DIRECTORY = __dir__
     IMAGE = "kobako-soak"
-    NAME = "kobako-soak-#{Process.pid}".freeze
     VOLUMES = { "kobako-soak-target" => "/target", "kobako-soak-bundle" => "/bundle",
                 "kobako-soak-registry" => "/opt/cargo/registry" }.freeze
 
@@ -36,9 +35,7 @@ module Soak
           "--env", "#{name}=#{value}"
         ]
       end
-      ["docker", "run", "--rm", "--name", NAME, *volumes, *settings, IMAGE, "/src/tasks/support/soak/linux.sh", *paths]
+      ["docker", "run", "--rm", *volumes, *settings, IMAGE, "/src/tasks/support/soak/linux.sh", *paths]
     end
-
-    def stop = system("docker", "kill", NAME, out: File::NULL, err: File::NULL)
   end
 end

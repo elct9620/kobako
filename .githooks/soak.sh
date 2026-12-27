@@ -1,8 +1,8 @@
 #!/bin/bash
-# pre-push: run the tests this push changed many times at once, here and in a
-# Linux container, since a test that passed once on a quiet machine may rest
-# on that machine. A push that changed no test starts nothing. `rake
-# hooks:install` registers it.
+# pre-push: run the tests this push changed many times at once, since a test
+# that passed once on a quiet machine may rest on that machine. CI does the
+# same on the hosts this one is not. A push that changed no test starts
+# nothing. `rake hooks:install` registers it.
 set -euo pipefail
 
 cd "$(git rev-parse --show-toplevel)"
