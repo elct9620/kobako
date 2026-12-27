@@ -23,6 +23,11 @@ module Kobako
     # address is +:public+, +:private+, +:local+, or a CIDR as a String or an
     # IPAddr.
     #
+    # The host is a name, an address, or a CIDR. <tt>*.example.com</tt> is
+    # every name beneath +example.com+, and <tt>*</tt> every name; neither
+    # holds a literal address, so a rule on one says nothing of an address
+    # another endpoint opens, and neither leads to +:private+ or +:local+.
+    #
     # An +:http+ endpoint's +rules+ say which methods and paths it allows and
     # denies; with none, it allows every request.
     #
