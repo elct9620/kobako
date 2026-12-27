@@ -85,7 +85,7 @@ fn str_scan(mrb: &Mrb, self_: Value, pattern: Value) -> Result<Value, Error> {
     let block = crate::args::block(mrb)?;
     let result = mrb.ary_new();
     let re = regexp::literal_regexp(mrb, pattern)?;
-    let subject = Subject::new(mrb, regexp::to_text(mrb, self_)?)?;
+    let subject = Subject::new(mrb, regexp::obj_as_string(mrb, self_)?)?;
     let mut last = None;
     for span in regexp::matches(mrb, re, &subject) {
         let span = span?;
@@ -164,12 +164,13 @@ fn replace_with(mrb: &Mrb, self_: Value, text: Option<Value>) -> Result<Value, E
 
 /// A String of its own holding what `self_` does.
 fn copy_of(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
-    Ok(mrb
-        .str_new(regexp::to_text(mrb, self_)?.as_bytes())?
-        .as_value())
+    Ok(regexp::obj_as_string(mrb, self_)?.dup(mrb).as_value())
 }
 
 /// `self_` with every match replaced, or `None` for no match.
+///
+/// The answer grows as a String, whose allocation collects garbage and tries
+/// again where the memory limit refuses it, as a Rust one does not.
 fn substitute_all(
     mrb: &Mrb,
     self_: Value,
@@ -179,27 +180,28 @@ fn substitute_all(
 ) -> Result<Option<Value>, Error> {
     require_replacement(mrb, replacement)?;
     let re = regexp::literal_regexp(mrb, pattern)?;
-    let subject = Subject::new(mrb, regexp::to_text(mrb, self_)?)?;
-    let mut out = String::with_capacity(subject.len());
+    let subject = Subject::new(mrb, regexp::obj_as_string(mrb, self_)?)?;
+    let out = mrb.str_buf_new(subject.len())?;
     let mut last: Option<regexp::MatchSpan> = None;
     let end_of = |span: &Option<regexp::MatchSpan>| span.as_ref().map_or(0, |span| span.whole.1);
     for span in regexp::matches(mrb, re, &subject) {
         let span = span?;
-        out.push_str(&subject[end_of(&last)..span.whole.0]);
-        out.push_str(&in_arena_scope(mrb, || {
+        let mut part = String::from(&subject[end_of(&last)..span.whole.0]);
+        part.push_str(&in_arena_scope(mrb, || {
             if block.is_some() {
                 regexp::set_span_globals(mrb, re, &subject, &span);
             }
             replace_span(mrb, re, &subject, &span, block, replacement)
         })?);
+        out.cat(mrb, part.as_bytes())?;
         last = Some(span);
     }
     regexp::settle_span_globals(mrb, re, &subject, last.as_ref());
     if last.is_none() {
         return Ok(None);
     }
-    out.push_str(&subject[end_of(&last)..]);
-    Ok(Some(mrb.str_new(out.as_bytes())?.as_value()))
+    out.cat(mrb, &subject.as_bytes()[end_of(&last)..])?;
+    Ok(Some(out.as_value()))
 }
 
 fn str_sub(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
@@ -226,7 +228,7 @@ fn substitute_first(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Option<Va
     }
     require_replacement(mrb, replacement)?;
     let re = regexp::literal_regexp(mrb, pattern)?;
-    let subject = Subject::new(mrb, regexp::to_text(mrb, self_)?)?;
+    let subject = Subject::new(mrb, regexp::obj_as_string(mrb, self_)?)?;
     let span = regexp::matches(mrb, re, &subject).next().transpose()?;
     // Set once, ahead of any block: unlike gsub, sub leaves `$~` as its block
     // left it, as in MRI.
@@ -235,11 +237,16 @@ fn substitute_first(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Option<Va
         return Ok(None);
     };
     let (start, end) = span.whole;
-    let mut out = String::with_capacity(subject.len());
-    out.push_str(&subject[..start]);
-    out.push_str(&replace_span(mrb, re, &subject, span, block, replacement)?);
-    out.push_str(&subject[end..]);
-    Ok(Some(mrb.str_new(out.as_bytes())?.as_value()))
+    let part = replace_span(mrb, re, &subject, span, block, replacement)?;
+    let pieces = [&subject[..start], &part, &subject[end..]];
+    let len: usize = pieces.iter().map(|piece| piece.len()).sum();
+    // One byte more than the text, or mruby doubles a buffer left no room
+    // past its end.
+    let out = mrb.str_buf_new(len + 1)?;
+    for piece in pieces {
+        out.cat(mrb, piece.as_bytes())?;
+    }
+    Ok(Some(out.as_value()))
 }
 
 /// A replacement is a Hash or a String; anything else is refused before
@@ -309,7 +316,7 @@ fn str_split(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
         return Ok(self_);
     }
     mrb.check_arity(args.len(), 0..=2)?;
-    let subject = Subject::new(mrb, regexp::to_text(mrb, self_)?)?;
+    let subject = Subject::new(mrb, regexp::obj_as_string(mrb, self_)?)?;
     let limit = regexp::integer_arg(mrb, args.get(1).copied())?;
     let result = mrb.ary_new();
     each_field(mrb, args[0], &subject, limit, block.is_some(), |field| {
@@ -399,13 +406,13 @@ fn str_index(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
         return self_.funcall(mrb, c"__kobako_index", args);
     }
     mrb.check_arity(args.len(), 1..=2)?;
-    let subject = regexp::to_text(mrb, self_)?;
+    let subject = Subject::new(mrb, regexp::obj_as_string(mrb, self_)?)?;
     let pos = regexp::integer_arg(mrb, args.get(1).copied())?;
     let Some(start) = regexp::resolve_pos(&subject, pos) else {
         regexp::clear_globals(mrb);
         return Ok(qnil().as_value());
     };
-    let md = regexp::do_match(mrb, args[0], subject, start)?;
+    let md = regexp::do_match(mrb, args[0], &subject, start)?;
     if md.is_nil() {
         return Ok(qnil().as_value());
     }

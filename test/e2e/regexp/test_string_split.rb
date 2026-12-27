@@ -93,8 +93,8 @@ class TestRegexpStringSplit < Minitest::Test
 
   # @behavior RX-329
   def test_single_substitutions_over_many_matches_hold_one
-    sandbox = Kobako::Sandbox.new(wasm_path: REGEXP_WASM, memory_limit: 2 << 20)
+    sandbox = Kobako::Sandbox.new(wasm_path: REGEXP_WASM, memory_limit: 1 << 20)
     assert_equal 2_000, sandbox.eval("t = 'word ' * 2_000; count = 0; count += 1 while t.sub!(/w/, 'x'); count").value,
-                 "a loop of String#sub! over 10 KB of 2000 matches must finish within a 2 MiB memory_limit"
+                 "a loop of String#sub! over 10 KB of 2000 matches must finish within a 1 MiB memory_limit"
   end
 end

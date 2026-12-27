@@ -149,7 +149,7 @@ fn rx_compile(mrb: &Mrb, _self: Value, args: &[Value]) -> Result<Value, Error> {
     if let Some(state) = read_state(mrb, pattern) {
         return compile(mrb, state.source.clone(), state.options);
     }
-    let source = string_text(mrb, pattern)?;
+    let source = to_chars(mrb, RString::try_convert(pattern, mrb)?)?;
     let options = parse_options(mrb, options)?;
     compile(mrb, source, options)
 }
@@ -245,12 +245,12 @@ fn rx_match(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
         clear_globals(mrb);
         return Ok(qnil().as_value());
     }
-    let subject = string_or_symbol_text(mrb, arg)?;
+    let subject = Subject::new(mrb, string_or_symbol(mrb, arg)?)?;
     let Some(pos) = resolve_pos(&subject, pos) else {
         clear_globals(mrb);
         return Ok(qnil().as_value());
     };
-    let md = do_match(mrb, self_, subject, pos)?;
+    let md = do_match(mrb, self_, &subject, pos)?;
     yield_match(mrb, md, block)
 }
 
@@ -268,7 +268,7 @@ fn rx_match_p(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<bool, Error> {
     if arg.is_nil() {
         return Ok(false);
     }
-    let subject = string_or_symbol_text(mrb, arg)?;
+    let subject = Subject::new(mrb, string_or_symbol(mrb, arg)?)?;
     let Some(pos) = resolve_pos(&subject, pos) else {
         return Ok(false);
     };
@@ -286,8 +286,8 @@ fn rx_eqtilde(mrb: &Mrb, self_: Value, arg: Value) -> Result<Value, Error> {
         clear_globals(mrb);
         return Ok(qnil().as_value());
     }
-    let subject = string_or_symbol_text(mrb, arg)?;
-    let md = do_match(mrb, self_, subject, 0)?;
+    let subject = Subject::new(mrb, string_or_symbol(mrb, arg)?)?;
+    let md = do_match(mrb, self_, &subject, 0)?;
     if md.is_nil() {
         Ok(qnil().as_value())
     } else {
@@ -302,8 +302,8 @@ fn rx_eqq(mrb: &Mrb, self_: Value, arg: Value) -> Result<bool, Error> {
         clear_globals(mrb);
         return Ok(false);
     }
-    let subject = string_or_symbol_text(mrb, arg)?;
-    Ok(!do_match(mrb, self_, subject, 0)?.is_nil())
+    let subject = Subject::new(mrb, string_or_symbol(mrb, arg)?)?;
+    Ok(!do_match(mrb, self_, &subject, 0)?.is_nil())
 }
 
 fn rx_source(mrb: &Mrb, state: &RegexpState) -> Result<Value, Error> {
@@ -443,23 +443,20 @@ fn rx_escape(mrb: &Mrb, _self: Value, text: Value) -> Result<Value, Error> {
 pub(crate) fn do_match(
     mrb: &Mrb,
     regexp: Value,
-    subject: String,
+    subject: &Subject,
     pos: usize,
 ) -> Result<Value, Error> {
     let Some(state) = read_state(mrb, regexp) else {
         return Ok(qnil().as_value());
     };
-    match state.engine.captures(&subject, pos) {
+    match state.engine.captures(subject, pos) {
         Ok(Some(captures)) => {
             let count = state.engine.regex().captures_len();
             let groups: Vec<Option<(usize, usize)>> = (0..count)
                 .map(|i| captures.get(i).map(|m| (m.start(), m.end())))
                 .collect();
             let names = match_names(state);
-            // `captures` (and its borrow of `subject`) ends here, so the match
-            // can take ownership of `subject` instead of cloning it.
-            let subject = Subject::new(mrb, subject)?;
-            Ok(globals::finalize(mrb, regexp, &subject, groups, names))
+            Ok(globals::finalize(mrb, regexp, subject, groups, names))
         }
         Ok(None) => {
             globals::clear_globals(mrb);
@@ -524,21 +521,23 @@ fn not_a_pattern(mrb: &Mrb, arg: Value) -> Error {
     )
 }
 
-/// A String's own characters, or another value's `to_s`, as MRI renders a
-/// value it needs as text; a `to_s` that answers no String gives way to the
-/// value's default description, as `rb_obj_as_string` does.
+/// The characters of what `obj_as_string` answers.
 pub(crate) fn to_text(mrb: &Mrb, val: Value) -> Result<String, Error> {
-    let string = match RString::from_value(val) {
-        Some(string) => string,
-        None => {
-            let text = val.funcall(mrb, c"to_s", ())?;
-            match RString::from_value(text) {
-                Some(text) => text,
-                None => val.any_to_s(mrb)?,
-            }
-        }
-    };
-    to_chars(mrb, string)
+    to_chars(mrb, obj_as_string(mrb, val)?)
+}
+
+/// A String itself, or another value's `to_s`, as MRI renders a value it
+/// needs as text; a `to_s` that answers no String gives way to the value's
+/// default description, as `rb_obj_as_string` does.
+pub(crate) fn obj_as_string(mrb: &Mrb, val: Value) -> Result<RString, Error> {
+    if let Some(string) = RString::from_value(val) {
+        return Ok(string);
+    }
+    let text = val.funcall(mrb, c"to_s", ())?;
+    match RString::from_value(text) {
+        Some(text) => Ok(text),
+        None => val.any_to_s(mrb),
+    }
 }
 
 /// Everything here works over `&str`, so non-UTF-8 bytes are refused rather
@@ -552,17 +551,17 @@ fn not_text(mrb: &Mrb) -> Error {
     argument_error(mrb, "invalid byte sequence in UTF-8")
 }
 
-/// A `String`'s characters; anything else raises the `TypeError` mruby
-/// raises for a value it cannot convert to a String.
-fn string_text(mrb: &Mrb, val: Value) -> Result<String, Error> {
-    to_chars(mrb, RString::try_convert(val, mrb)?)
+/// The characters of what `string_or_symbol` answers.
+pub(crate) fn string_or_symbol_text(mrb: &Mrb, arg: Value) -> Result<String, Error> {
+    to_chars(mrb, string_or_symbol(mrb, arg)?)
 }
 
-/// A `String`'s characters or a `Symbol`'s name, as MRI reads a match
-/// subject or a text to escape; anything else raises `TypeError`.
-pub(crate) fn string_or_symbol_text(mrb: &Mrb, arg: Value) -> Result<String, Error> {
+/// A `String` itself or a `Symbol`'s name, as MRI reads a match subject or a
+/// text to escape; anything else raises the `TypeError` mruby raises for a
+/// value it cannot convert to a String.
+fn string_or_symbol(mrb: &Mrb, arg: Value) -> Result<RString, Error> {
     match Symbol::from_value(arg) {
-        Some(symbol) => to_chars(mrb, symbol.to_r_string(mrb)?),
-        None => string_text(mrb, arg),
+        Some(symbol) => symbol.to_r_string(mrb),
+        None => RString::try_convert(arg, mrb),
     }
 }

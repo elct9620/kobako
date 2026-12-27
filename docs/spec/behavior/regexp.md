@@ -1073,8 +1073,8 @@ Memoizing a compiled pattern is meant to be invisible, so its scenarios assert r
 | Step | Statement |
 | --- | --- |
 | Given | a Sandbox over the regexp-capable Guest Binary |
-| When | guest code matches a pattern with no backreference and no look-around against any subject |
-| Then | the match never reaches the engine's bound |
+| When | guest code matches characters, classes, groups, choices and repeats whose every pass takes text |
+| Then | the match never reaches the engine's bound, whatever the subject |
 
 ## `RX-218` A deadline interrupts a match still running
 

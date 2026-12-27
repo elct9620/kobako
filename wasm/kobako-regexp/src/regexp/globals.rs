@@ -7,31 +7,33 @@ use beni::value::qnil;
 use beni::{Error, Mrb, RString, Value};
 use core::ffi::CStr;
 use core::ops::Deref;
-use std::sync::Arc;
 
 use super::replace::MatchSpan;
-use super::{match_names, read_state};
+use super::{match_names, not_text, read_state};
 
 /// `$1`..`$9` global names, indexed by capture group minus one.
 const NUMBERED_GLOBALS: [&CStr; 9] = [
     c"$1", c"$2", c"$3", c"$4", c"$5", c"$6", c"$7", c"$8", c"$9",
 ];
 
-/// What a method matches against, held once however many matches it finds:
-/// each `MatchData` shares the characters, and `` $` `` and `$'` are cut from
-/// the String without copying its bytes.
-pub(crate) struct Subject {
-    chars: Arc<String>,
+/// What a method matches against, copied nowhere however long it is: a String
+/// over the bytes the caller's own holds, which every `MatchData`, `` $` ``
+/// and `$'` the method leaves is cut from, and those bytes as characters.
+pub(crate) struct Subject<'a> {
+    chars: &'a str,
     text: RString,
 }
 
-impl Subject {
-    pub(crate) fn new(mrb: &Mrb, chars: String) -> Result<Self, Error> {
-        Self::from_shared(mrb, Arc::new(chars))
-    }
-
-    fn from_shared(mrb: &Mrb, chars: Arc<String>) -> Result<Self, Error> {
-        let text = mrb.str_new(chars.as_bytes())?;
+impl<'a> Subject<'a> {
+    /// Changing `string` later leaves the subject as it was, since mruby
+    /// parts a String from the bytes it shares before writing.
+    pub(crate) fn new(mrb: &'a Mrb, string: RString) -> Result<Self, Error> {
+        let text = string.dup(mrb);
+        // SAFETY: a method builds a `Subject` outside any arena scope and
+        // drops it as it returns, so the arena keeps `text` alive throughout.
+        // No script holds `text`, so nothing writes it or moves its buffer.
+        let bytes = unsafe { text.as_slice(mrb) };
+        let chars = core::str::from_utf8(bytes).map_err(|_| not_text(mrb))?;
         Ok(Self { chars, text })
     }
 
@@ -52,11 +54,11 @@ impl Subject {
     }
 }
 
-impl Deref for Subject {
+impl Deref for Subject<'_> {
     type Target = str;
 
     fn deref(&self) -> &str {
-        &self.chars
+        self.chars
     }
 }
 
@@ -68,15 +70,7 @@ pub(super) fn finalize(
     names: Vec<(String, Vec<usize>)>,
 ) -> Value {
     set_derived(mrb, subject, &groups);
-    let md = matchdata::build(
-        mrb,
-        regexp,
-        MatchState {
-            subject: subject.chars.clone(),
-            groups,
-            names,
-        },
-    );
+    let md = matchdata::build(mrb, regexp, subject.text, MatchState { groups, names });
     let _ = mrb.gv_set(c"$~", md);
     md
 }
@@ -105,9 +99,9 @@ fn set_derived(mrb: &Mrb, subject: &Subject, groups: &[Option<(usize, usize)>]) 
 /// globals clear.
 pub(super) fn set_last_match(mrb: &Mrb, value: Value) -> Result<(), Error> {
     let _ = mrb.gv_set(c"$~", value);
-    match matchdata::read_state(mrb, value) {
-        Some(state) => {
-            let subject = Subject::from_shared(mrb, state.subject.clone())?;
+    match matchdata::read(mrb, value)? {
+        Some((state, subject)) => {
+            let subject = Subject::new(mrb, subject)?;
             set_derived(mrb, &subject, &state.groups);
         }
         None => clear_derived(mrb),
