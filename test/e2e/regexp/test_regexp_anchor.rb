@@ -1,0 +1,36 @@
+# frozen_string_literal: true
+
+require "test_helper"
+
+# Where a line starts and a text ends, which the engine reads otherwise around
+# a final newline. Each expected value is CRuby's answer to the same code.
+class TestRegexpAnchor < Minitest::Test
+  include RegexpGuestHelper
+
+  # @behavior RX-334
+  def test_no_line_starts_after_a_final_newline
+    {
+      '["a\n", "a\n\n", "a\nb\n", "\n", ""].map { |text| text.scan(/^/).size }' => [1, 2, 2, 1, 1],
+      '"a\nb\n".gsub(/^/, "> ")' => "> a\n> b\n",
+      '["a\n" =~ /^\z/, "" =~ /^\z/, "a\n" =~ /\n^/, "a\nb" =~ /\n^/]' => [nil, 0, nil, 1]
+    }.each do |code, expected|
+      assert_equal expected, eval_regexp(code), "#{code} must start no line after the final newline"
+    end
+  end
+
+  # A look-around reads past the match, so the end of the match alone cannot
+  # tell whether it asked for a line there.
+  # @behavior RX-334
+  def test_no_line_starts_after_a_final_newline_inside_a_look_around
+    assert_equal [nil, 0, 1, nil],
+                 eval_regexp('["a\n" =~ /a(?=\n^)/, "a\nb" =~ /a(?=\n^)/, "a\n" =~ /\n(?!^)/, "a\nb" =~ /\n(?!^)/]'),
+                 "a line start in a look-around through =~ must not match after the final newline"
+  end
+
+  # @behavior RX-335
+  def test_the_end_anchor_passes_over_one_final_newline
+    assert_equal [0, 0, nil, 2],
+                 eval_regexp('["a" =~ /a\Z/, "a\n" =~ /a\Z/, "a\n\n" =~ /a\Z/, "a\n\n" =~ /\Z/]'),
+                 '\Z through =~ must match before the last newline alone'
+  end
+end

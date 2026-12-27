@@ -43,7 +43,6 @@ pub(super) enum Piece<'a> {
     },
     /// `\p{name}`, `\p{^name}` or `\P{name}`.
     Property {
-        text: &'a str,
         name: &'a str,
         negated: bool,
         in_class: bool,
@@ -85,6 +84,26 @@ impl<'a> Piece<'a> {
             Self::Text(text)
         }
     }
+
+    /// Whether a piece inside a class names a set of characters.
+    fn is_set(&self) -> bool {
+        match self {
+            Self::Property { .. } | Self::PosixBracket { .. } => true,
+            Self::Escape { letter, .. } => "wdshWDSH".contains(*letter),
+            _ => false,
+        }
+    }
+
+    /// Whether the piece writes a character, or a range's `-`, inside a class.
+    pub(super) fn writes_in_class(&self) -> bool {
+        match self {
+            Self::ClassText(text) => !matches!(*text, "[" | "[^" | "]" | "&&"),
+            Self::Escape { in_class, .. }
+            | Self::Char { in_class, .. }
+            | Self::CodePoints { in_class, .. } => *in_class && !self.is_set(),
+            _ => false,
+        }
+    }
 }
 
 /// The character set option (`d`, `a` or `u`) that decides what `\w`, `\d`,
@@ -107,6 +126,22 @@ enum LookBehind {
 
 pub(super) const LOOK_BEHIND_REFUSAL: &str = "invalid pattern in look-behind";
 const UNDEFINED_OPTION: &str = "undefined group option";
+const CLASS_AT_RANGE_END: &str = "char-class value at end of range";
+
+/// What a character class was last read up to, which decides whether a `-`
+/// after it makes a range or stands for itself.
+#[derive(Clone, Copy, PartialEq)]
+enum ClassState {
+    /// Nothing yet, right after `[`, `[^` or `&&`.
+    Start,
+    Value,
+    /// A `-` that makes a range of the value before it.
+    Range,
+    /// A finished range, or a nested class.
+    Complete,
+    /// A shorthand, a property or a POSIX bracket.
+    Set,
+}
 
 /// What holds until the group a frame belongs to closes.
 #[derive(Clone, Copy)]
@@ -119,7 +154,8 @@ struct Frame {
 
 pub(super) struct Pieces<'a> {
     rest: &'a str,
-    class_depth: usize,
+    /// One for each open character class, the innermost last.
+    classes: Vec<ClassState>,
     frames: Vec<Frame>,
     /// How many groups the whole source captures, which decides whether
     /// `\10` is a backreference or an octal escape.
@@ -130,7 +166,7 @@ impl<'a> Pieces<'a> {
     pub(super) fn new(source: &'a str, extended: bool, capture_count: usize) -> Self {
         Self {
             rest: source,
-            class_depth: 0,
+            classes: Vec::new(),
             capture_count,
             frames: vec![Frame {
                 extended,
@@ -181,7 +217,7 @@ impl<'a> Pieces<'a> {
         let Some(letter) = after.chars().next() else {
             return Piece::Text(self.take(1));
         };
-        let in_class = self.class_depth > 0;
+        let in_class = !self.classes.is_empty();
         if letter == 'x' && after[1..].starts_with('{') {
             self.take(2);
             return Piece::Refused("invalid hex escape");
@@ -197,7 +233,6 @@ impl<'a> Pieces<'a> {
                 None => (false, body),
             };
             return Piece::Property {
-                text,
                 name,
                 negated: caret != (letter == 'P'),
                 in_class,
@@ -412,6 +447,63 @@ impl<'a> Pieces<'a> {
         Piece::Interval { lower, upper }
     }
 
+    /// Takes the opening of a class, with the `^` that negates it.
+    fn open_class(&mut self) -> &'a str {
+        self.classes.push(ClassState::Start);
+        self.take(if self.rest.starts_with("[^") { 2 } else { 1 })
+    }
+
+    fn class_state(&mut self) -> &mut ClassState {
+        self.classes
+            .last_mut()
+            .expect("a class piece is read inside a class")
+    }
+
+    /// Settles where the class stands once `piece` is read, refusing a set of
+    /// characters as a range's end.
+    fn class_item(&mut self, piece: Piece<'a>) -> Piece<'a> {
+        let state = self.class_state();
+        *state = match (*state, piece.is_set()) {
+            (ClassState::Range, true) => {
+                return Piece::Refused(CLASS_AT_RANGE_END);
+            }
+            (ClassState::Range, false) => ClassState::Complete,
+            (_, true) => ClassState::Set,
+            (_, false) => ClassState::Value,
+        };
+        piece
+    }
+
+    /// A character that would mean something to the engine inside a class,
+    /// read as itself.
+    fn class_literal(&mut self) -> Piece<'a> {
+        let letter = self.rest.chars().next().expect("a class has text to read");
+        self.take(letter.len_utf8());
+        let charset = self.frame().charset;
+        self.class_item(Piece::Escape {
+            letter,
+            in_class: true,
+            charset,
+        })
+    }
+
+    /// A `-`: a range after a value something follows, and itself elsewhere.
+    fn hyphen(&mut self) -> Piece<'a> {
+        let after = &self.rest[1..];
+        let ends = after.starts_with(']') || after.starts_with("&&");
+        match *self.class_state() {
+            ClassState::Value if !ends => {
+                *self.class_state() = ClassState::Range;
+                Piece::ClassText(self.take(1))
+            }
+            ClassState::Set if !ends => {
+                self.take(1);
+                Piece::Refused("unmatched range specifier in char-class")
+            }
+            _ => self.class_literal(),
+        }
+    }
+
     fn class_piece(&mut self, first: char) -> Piece<'a> {
         if let Some((body, len)) = read_posix_bracket(self.rest) {
             self.take(len);
@@ -422,22 +514,47 @@ impl<'a> Pieces<'a> {
             if !POSIX_BRACKETS.contains(&name) {
                 return Piece::Refused("invalid POSIX bracket type");
             }
-            return Piece::PosixBracket {
+            let charset = self.frame().charset;
+            return self.class_item(Piece::PosixBracket {
                 name,
                 negated,
-                charset: self.frame().charset,
-            };
+                charset,
+            });
         }
         match first {
-            '[' => self.class_depth += 1,
-            ']' => self.class_depth -= 1,
-            _ => {}
+            // MRI drops the range's start, which a script is better told.
+            '[' if *self.class_state() == ClassState::Range => {
+                self.open_class();
+                Piece::Refused(CLASS_AT_RANGE_END)
+            }
+            '[' => Piece::ClassText(self.open_class()),
+            // One that opens a class closes nothing while another may.
+            ']' if *self.class_state() == ClassState::Start && holds_close(&self.rest[1..]) => {
+                self.class_literal()
+            }
+            ']' => {
+                self.classes.pop();
+                let text = self.take(1);
+                match self.classes.last_mut() {
+                    Some(outer) => {
+                        *outer = ClassState::Complete;
+                        Piece::ClassText(text)
+                    }
+                    None => Piece::ClassClose,
+                }
+            }
+            '&' if self.rest.starts_with("&&") => {
+                *self.class_state() = ClassState::Start;
+                Piece::ClassText(self.take(2))
+            }
+            '-' => self.hyphen(),
+            // Two in a row are a set operator to the engine.
+            '~' | '&' => self.class_literal(),
+            _ => {
+                let text = self.take(first.len_utf8());
+                self.class_item(Piece::ClassText(text))
+            }
         }
-        if self.class_depth == 0 {
-            self.take(1);
-            return Piece::ClassClose;
-        }
-        Piece::ClassText(self.take(first.len_utf8()))
     }
 
     /// `(?x:` holds until its own group closes; `(?x)` holds until the
@@ -473,18 +590,21 @@ impl<'a> Iterator for Pieces<'a> {
 
     fn next(&mut self) -> Option<Piece<'a>> {
         let first = self.rest.chars().next()?;
+        let in_class = !self.classes.is_empty();
         if first == '\\' {
-            return Some(self.escape());
+            let piece = self.escape();
+            return Some(if in_class {
+                self.class_item(piece)
+            } else {
+                piece
+            });
         }
-        if self.class_depth > 0 {
+        if in_class {
             return Some(self.class_piece(first));
         }
         let extended = self.frame().extended;
         Some(match first {
-            '[' => {
-                self.class_depth = 1;
-                Piece::ClassOpen(self.take(1))
-            }
+            '[' => Piece::ClassOpen(self.open_class()),
             '(' => self.group(),
             ')' => {
                 self.close_frame();
@@ -537,6 +657,21 @@ const POSIX_BRACKETS: [&str; 14] = [
     "alnum", "alpha", "ascii", "blank", "cntrl", "digit", "graph", "lower", "print", "punct",
     "space", "upper", "word", "xdigit",
 ];
+
+/// Whether `text` holds a `]` no backslash escapes.
+fn holds_close(text: &str) -> bool {
+    let mut chars = text.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            ']' => return true,
+            '\\' => {
+                chars.next();
+            }
+            _ => {}
+        }
+    }
+    false
+}
 
 /// The body of a `[:…:]` that opens `text`, with the length it spans. A body
 /// of anything but letters, after an optional `^`, is no bracket.

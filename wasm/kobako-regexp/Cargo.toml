@@ -30,6 +30,10 @@ beni = "0.33.0"
 # only by default; `unicode` is opt-in.
 fancy-regex = { version = "0.21", default-features = false, features = ["std"] }
 
+# The engine's own parser, for working out what a case-insensitive character
+# class holds. Its character tables follow the engine's features.
+regex-syntax = { version = "0.8", default-features = false, features = ["std"] }
+
 # Bounded LRU for the per-invocation compiled-pattern cache. Its default
 # hashbrown backend keeps the hot-path lookup fast; the
 # cache exists for speed, so the small size cost over std HashMap is worth it.

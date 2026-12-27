@@ -42,7 +42,7 @@ impl Iterator for Matches<'_> {
         if self.pos > self.subject.len() {
             return None;
         }
-        let captures = match state.regex.captures_from_pos(self.subject, self.pos) {
+        let captures = match state.engine.captures(self.subject, self.pos) {
             Ok(captures) => captures?,
             Err(error) => {
                 return Some(Err(regexp_error(
@@ -53,7 +53,7 @@ impl Iterator for Matches<'_> {
             }
         };
         let whole = captures.get(0).map(|m| (m.start(), m.end()))?;
-        let groups = (1..state.regex.captures_len())
+        let groups = (1..state.engine.regex().captures_len())
             .map(|i| captures.get(i).map(|m| (m.start(), m.end())))
             .collect();
         self.pos = if whole.1 > whole.0 {

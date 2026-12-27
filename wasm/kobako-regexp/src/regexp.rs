@@ -1,5 +1,5 @@
 //! The guest `Regexp` class — a CDATA carrier over a compiled
-//! `fancy_regex::Regex` plus the source and MRI option bits.
+//! pattern plus the source and MRI option bits.
 //!
 //! `Regexp.compile` is the entry a `/.../ ` literal compiles to, so it and
 //! `Regexp.new` are singleton methods that build the carrier directly —
@@ -9,15 +9,19 @@
 //! `$&` / `` $` `` / `$'` globals, always, as MRI does.
 //!
 //! This file owns the class surface; the helpers fan out per responsibility:
-//! `globals` (match-global refresh), `render` (inspect / to_s / escape
-//! text), `replace` (owned match spans + replacement expansion).
+//! `engine` (the compiled pattern and its searches), `globals` (match-global
+//! refresh), `render` (inspect / to_s / escape text), `replace` (owned match
+//! spans + replacement expansion).
 
+mod engine;
 mod globals;
 mod render;
 mod replace;
 
 pub(crate) use globals::{Subject, set_span_globals, settle_span_globals};
 pub(crate) use replace::{MatchSpan, expand_replacement, matches};
+
+use engine::Engine;
 
 use crate::errors::{argument_error, regexp_error, type_error};
 use crate::translate;
@@ -39,7 +43,7 @@ use std::sync::Arc;
 #[derive(Clone)]
 #[beni::wrap(class = "Regexp", name = "Kobako::Regexp")]
 pub(crate) struct RegexpState {
-    regex: Arc<fancy_regex::Regex>,
+    engine: Arc<Engine>,
     source: String,
     options: i64,
 }
@@ -53,7 +57,7 @@ pub(crate) fn read_state(mrb: &Mrb, value: Value) -> Option<&RegexpState> {
 /// an invocation; held per interpreter, it is freed with the interpreter
 /// when the invocation ends.
 struct CompileCache {
-    entries: RefCell<LruCache<(String, i64), Arc<fancy_regex::Regex>>>,
+    entries: RefCell<LruCache<(String, i64), Arc<Engine>>>,
 }
 
 static COMPILE_CACHE_TYPE: DataType<CompileCache> = DataType::new(c"Kobako::RegexpCompileCache");
@@ -138,12 +142,6 @@ pub(crate) fn init(mrb: &Mrb) -> Result<(), beni::Error> {
     Ok(())
 }
 
-/// Fancy-mode backtracking ceiling. A pattern that exceeds it fails with
-/// `RegexpError` instead of burning the invocation's wall-clock budget;
-/// non-fancy patterns delegate to the linear engine and never backtrack.
-/// The Sandbox's timeout and memory limit still bound every pattern.
-const BACKTRACK_LIMIT: usize = 1_000_000;
-
 fn rx_compile(mrb: &Mrb, _self: Value, args: &[Value]) -> Result<Value, Error> {
     let (pattern, options) = crate::args::one_and_optional(mrb, args)?;
     // A pattern keeps its own source and options; MRI ignores any given
@@ -159,37 +157,31 @@ fn rx_compile(mrb: &Mrb, _self: Value, args: &[Value]) -> Result<Value, Error> {
 /// The one construction path, so every pattern goes through the
 /// per-invocation compile cache and an identical one reuses its engine.
 fn compile(mrb: &Mrb, source: String, options: i64) -> Result<Value, Error> {
-    if let Some(regex) = cache_get(mrb, &source, options) {
-        return Ok(wrap_regexp(mrb, regex, source, options));
+    if let Some(engine) = cache_get(mrb, &source, options) {
+        return Ok(wrap_regexp(mrb, engine, source, options));
     }
-    let pattern = translate::pattern(&source, options)
+    let translated = translate::pattern(&source, options)
         .map_err(|reason| regexp_error(mrb, &source, &reason))?;
-    match fancy_regex::RegexBuilder::new(&pattern)
-        .backtrack_limit(BACKTRACK_LIMIT)
-        // fancy-regex's tree rewrites reorder a lazy unit's preference, as in
-        // `a*b*?a*`, so the pattern compiles as written.
-        .optimize(false)
-        .build()
-    {
-        Ok(regex) => {
-            let regex = Arc::new(regex);
-            cache_put(mrb, source.clone(), options, &regex);
-            Ok(wrap_regexp(mrb, regex, source, options))
+    match Engine::compile(translated) {
+        Ok(engine) => {
+            let engine = Arc::new(engine);
+            cache_put(mrb, source.clone(), options, &engine);
+            Ok(wrap_regexp(mrb, engine, source, options))
         }
         Err(error) => Err(regexp_error(mrb, &source, &error.to_string())),
     }
 }
 
-fn wrap_regexp(mrb: &Mrb, regex: Arc<fancy_regex::Regex>, source: String, options: i64) -> Value {
+fn wrap_regexp(mrb: &Mrb, engine: Arc<Engine>, source: String, options: i64) -> Value {
     mrb.wrap(RegexpState {
-        regex,
+        engine,
         source,
         options,
     })
     .as_value()
 }
 
-fn cache_get(mrb: &Mrb, source: &str, options: i64) -> Option<Arc<fancy_regex::Regex>> {
+fn cache_get(mrb: &Mrb, source: &str, options: i64) -> Option<Arc<Engine>> {
     mrb.get_inner(&COMPILE_CACHE)
         .entries
         .borrow_mut()
@@ -197,11 +189,11 @@ fn cache_get(mrb: &Mrb, source: &str, options: i64) -> Option<Arc<fancy_regex::R
         .cloned()
 }
 
-fn cache_put(mrb: &Mrb, source: String, options: i64, regex: &Arc<fancy_regex::Regex>) {
+fn cache_put(mrb: &Mrb, source: String, options: i64, engine: &Arc<Engine>) {
     mrb.get_inner(&COMPILE_CACHE)
         .entries
         .borrow_mut()
-        .put((source, options), Arc::clone(regex));
+        .put((source, options), Arc::clone(engine));
 }
 
 /// An Integer is the option bits and a String names them by letter; any
@@ -281,10 +273,10 @@ fn rx_match_p(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<bool, Error> {
     let Some(state) = read_state(mrb, self_) else {
         return Ok(false);
     };
-    match state.regex.find_from_pos(&subject, pos) {
-        Ok(hit) => Ok(hit.is_some()),
-        Err(error) => Err(regexp_error(mrb, &state.source, &error.to_string())),
-    }
+    state
+        .engine
+        .is_match(&subject, pos)
+        .map_err(|error| regexp_error(mrb, &state.source, &error.to_string()))
 }
 
 fn rx_eqtilde(mrb: &Mrb, self_: Value, arg: Value) -> Result<Value, Error> {
@@ -353,7 +345,7 @@ fn rx_names(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
 /// `named_captures` does.
 fn named_groups(state: &RegexpState) -> Vec<(&str, Vec<usize>)> {
     let mut groups: Vec<(&str, Vec<usize>)> = Vec::new();
-    for (index, name) in state.regex.capture_names().enumerate() {
+    for (index, name) in state.engine.regex().capture_names().enumerate() {
         let Some(name) = name else { continue };
         match groups.iter_mut().find(|(existing, _)| *existing == name) {
             Some((_, indexes)) => indexes.push(index),
@@ -453,9 +445,9 @@ pub(crate) fn do_match(
     let Some(state) = read_state(mrb, regexp) else {
         return Ok(qnil().as_value());
     };
-    match state.regex.captures_from_pos(&subject, pos) {
+    match state.engine.captures(&subject, pos) {
         Ok(Some(captures)) => {
-            let count = state.regex.captures_len();
+            let count = state.engine.regex().captures_len();
             let groups: Vec<Option<(usize, usize)>> = (0..count)
                 .map(|i| captures.get(i).map(|m| (m.start(), m.end())))
                 .collect();

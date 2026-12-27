@@ -285,6 +285,7 @@ dependencies = [
  "beni",
  "fancy-regex",
  "lru",
+ "regex-syntax",
 ]
 
 [[package]]

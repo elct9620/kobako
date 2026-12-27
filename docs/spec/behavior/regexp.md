@@ -2005,7 +2005,7 @@ Memoizing a compiled pattern is meant to be invisible, so its scenarios assert r
 | --- | --- |
 | Given | a Sandbox over the regexp Guest Binary built with Unicode support |
 | When | guest code matches the text a character folds to against case-insensitive classes holding that character |
-| Then | a class writing the character matches the whole text, and a negated class or a spanning range does not |
+| Then | a class writing the character, alone or within a range, matches the whole text. A negated class does not |
 
 ## `RX-317` Read case-insensitively, an ASCII class stays within ASCII
 
@@ -2150,3 +2150,107 @@ Memoizing a compiled pattern is meant to be invisible, so its scenarios assert r
 | Given | a regexp-capable guest under the default `memory_limit`, and 100 KB of short words |
 | When | guest code substitutes and scans it with a block that keeps nothing. Then a block raises partway |
 | Then | each finishes, as the text is held once and each match goes with its turn. The exception reaches the script whole |
+
+## `RX-334` No line starts after a final newline
+
+| Attribute | Value |
+| --- | --- |
+| refines | `RX-168` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox over the regexp-capable Guest Binary |
+| When | guest code matches, scans, and substitutes a line start in texts that end in a newline |
+| Then | the line start matches before each line and in an empty text, and never at the end of the others |
+
+## `RX-335` The end anchor passes over one final newline
+
+| Attribute | Value |
+| --- | --- |
+| refines | `RX-168` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox over the regexp-capable Guest Binary |
+| When | guest code matches `\Z` against texts ending in no newline, one, and two |
+| Then | it matches at the end or before the last newline alone |
+
+## `RX-336` An escaped angle bracket is the bracket
+
+| Attribute | Value |
+| --- | --- |
+| refines | `RX-305` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox over the regexp-capable Guest Binary |
+| When | guest code matches `\<` and `\>` against text with and without the brackets |
+| Then | each matches its bracket and no word boundary |
+
+## `RX-337` A case-insensitive class folds what it finally holds
+
+| Attribute | Value |
+| --- | --- |
+| relates | `RX-316`, `RX-317` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox over the regexp Guest Binary built with Unicode support |
+| When | guest code matches letters against case-insensitive classes that intersect or nest others |
+| Then | a letter matches when either of its cases is in the resulting set |
+
+## `RX-338` A case-insensitive class names no text for a set, where CRuby does for some texts
+
+| Attribute | Value |
+| --- | --- |
+| relates | `RX-316` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox over the regexp Guest Binary built with Unicode support |
+| When | guest code matches the text a character folds to against a case-insensitive class holding it through `\W` |
+| Then | it does not match |
+
+## `RX-339` A hyphen, a tilde, or an ampersand in a class reads as the language reads it
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox over the regexp-capable Guest Binary |
+| When | guest code matches classes holding a hyphen at an edge, a doubled hyphen or tilde, or an ampersand |
+| Then | a hyphen between two characters spans them, and every other one is itself |
+
+## `RX-340` A set at the end of a range is refused
+
+| Attribute | Value |
+| --- | --- |
+| relates | `RX-219`, `RX-339` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox over the regexp-capable Guest Binary |
+| When | guest code compiles a class whose range ends in a shorthand or in a nested class |
+| Then | it raises `RegexpError`, though CRuby reads a nested one and drops the character before it |
+
+## `RX-341` A blank parts a quantifier from the mark after it, and a comment does not
+
+| Attribute | Value |
+| --- | --- |
+| relates | `RX-309` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox over the regexp-capable Guest Binary |
+| When | guest code matches extended patterns with a blank or a comment between a quantifier and `?` |
+| Then | past a blank the mark repeats the quantified unit, and past a comment it makes the quantifier lazy |
+
+## `RX-342` A repeated group keeps its last pass that took text, where CRuby keeps an empty one
+
+| Attribute | Value |
+| --- | --- |
+| relates | `RX-219` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox over the regexp-capable Guest Binary |
+| When | guest code matches a repeated group whose own content may be empty, as `(a*)*` |
+| Then | the match is what CRuby answers, and the capture is the last text the group took |
