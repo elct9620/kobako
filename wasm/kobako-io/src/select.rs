@@ -364,7 +364,7 @@ fn io_s_select(mrb: &Mrb, _self: Value, _args: &[Value]) -> Result<Value, Error>
             continue;
         };
         let set = RArray::try_convert(set, mrb)?;
-        for object in set.entries(mrb) {
+        for object in set.iter(mrb) {
             watched_ios.push(WatchedIo {
                 object,
                 io: to_io(mrb, object)?,
@@ -374,7 +374,7 @@ fn io_s_select(mrb: &Mrb, _self: Value, _args: &[Value]) -> Result<Value, Error>
     }
     if let Some(error) = error.filter(|set| !set.is_nil()) {
         let error = RArray::try_convert(error, mrb)?;
-        for object in error.entries(mrb) {
+        for object in error.iter(mrb) {
             to_io(mrb, object)?;
         }
     }

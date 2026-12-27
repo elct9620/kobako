@@ -443,7 +443,7 @@ fn puts_one(
         // Walk the C-level slots, never a Ruby `#each`: a hostile Array
         // subclass cannot override iteration to drive the recursion past the
         // real elements.
-        for elem in ary.entries(mrb) {
+        for elem in ary.iter(mrb) {
             puts_one(mrb, elem, within, emit)?;
         }
         within.pop();

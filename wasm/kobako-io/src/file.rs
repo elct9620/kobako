@@ -362,7 +362,7 @@ fn join_parts(mrb: &Mrb, parts: &[Value], within: &mut Vec<i64>) -> Result<Vec<u
                     return Err(argument_error(mrb, "recursive array"));
                 }
                 within.push(id);
-                let nested: Vec<Value> = nested.entries(mrb).collect();
+                let nested: Vec<Value> = nested.iter(mrb).collect();
                 let part = join_parts(mrb, &nested, within)?;
                 within.pop();
                 part

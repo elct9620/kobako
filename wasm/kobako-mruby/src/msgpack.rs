@@ -57,7 +57,7 @@ impl PayloadCodec for MsgpackCodec {
             return Err(CodecError::Malformed);
         }
         Ok(Arguments {
-            args: args.entries(mrb).collect(),
+            args: args.iter(mrb).collect(),
             // An empty keyword map stays absent so an entrypoint taking only
             // positionals never sees a trailing Hash it did not ask for.
             kwargs: (!kwargs.is_empty()).then_some(kwargs),

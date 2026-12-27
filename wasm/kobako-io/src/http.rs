@@ -788,7 +788,7 @@ fn start_sending(
 fn send_pending(mrb: &Mrb, args: &[Value], _: Option<Proc>) -> Result<Value, Error> {
     let http = args.first().copied().unwrap_or(qnil().as_value());
     let call = RArray::try_convert(ivar_get(mrb, http, PENDING_CALL)?, mrb)?
-        .entries(mrb)
+        .iter(mrb)
         .collect::<Vec<_>>();
     match Proc::from_value(ivar_get(mrb, http, PENDING_BLOCK)?) {
         Some(block) => http.funcall_with_block(mrb, c"__send__", call.as_slice(), block),
@@ -1160,7 +1160,7 @@ fn headers_of(mrb: &Mrb, header: Value) -> Result<Vec<(String, Vec<u8>)>, Error>
     let mut headers = Vec::new();
     hash.foreach(mrb, |name: Value, values: RArray| {
         let name = to_text(mrb, name)?;
-        for value in values.entries(mrb) {
+        for value in values.iter(mrb) {
             headers.push((name.clone(), obj_as_bytes(mrb, value)?));
         }
         Ok(ForEach::Continue)
@@ -2075,7 +2075,7 @@ fn append_field_value(mrb: &Mrb, values: RArray, value: Value) -> Result<(), Err
     let enumerable = mrb.module_get(c"Enumerable")?.as_value();
     if value.funcall::<_, _, bool>(mrb, c"is_a?", [enumerable])? {
         let each: RArray = value.funcall(mrb, c"to_a", ())?;
-        for value in each.entries(mrb) {
+        for value in each.iter(mrb) {
             append_field_value(mrb, values, value)?;
         }
         return Ok(());
@@ -2121,7 +2121,7 @@ fn header_each(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
         );
     };
     let header = RHash::try_convert(ivar_get(mrb, self_, c"@header")?, mrb)?;
-    for name in header.keys(mrb)?.entries(mrb) {
+    for name in header.keys(mrb)?.iter(mrb) {
         let joined = join_values(mrb, header, name)?;
         if !joined.is_nil() {
             block.call::<_, Value>(mrb, [name, joined])?;

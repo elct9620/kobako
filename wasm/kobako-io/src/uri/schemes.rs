@@ -62,19 +62,16 @@ pub(super) fn init(mrb: &Mrb, uri: RModule) -> Result<(), Error> {
 /// after the class.
 fn components_hash(mrb: &Mrb, class: Value, given: Value) -> Result<RHash, Error> {
     let component = RArray::try_convert(send(mrb, class, c"component", ())?, mrb)?;
-    let names = component.entries(mrb).collect::<Vec<_>>();
+    let names = component.iter(mrb).collect::<Vec<_>>();
     let hash = mrb.hash_new();
     match (RArray::from_value(given), RHash::from_value(given)) {
         (Some(array), _) if array.len() + 1 == names.len() => {
-            for (name, value) in names[1..]
-                .iter()
-                .zip(array.entries(mrb).collect::<Vec<_>>())
-            {
+            for (name, value) in names[1..].iter().zip(array.iter(mrb).collect::<Vec<_>>()) {
                 hash.aset(mrb, *name, cloned(mrb, value)?)?;
             }
         }
         (_, Some(given)) => {
-            for key in given.keys(mrb)?.entries(mrb).collect::<Vec<_>>() {
+            for key in given.keys(mrb)?.iter(mrb).collect::<Vec<_>>() {
                 let value: Value = given.aref(mrb, key)?;
                 hash.aset(mrb, key, cloned(mrb, value)?)?;
             }

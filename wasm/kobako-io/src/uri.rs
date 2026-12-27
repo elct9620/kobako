@@ -317,7 +317,7 @@ fn uri_for(mrb: &Mrb, _self: Value, args: &[Value]) -> Result<Value, Error> {
     let (scheme, arguments) = (args[0], &args[1..]);
     let mut default = generic_class(mrb)?.as_value();
     if let Some(options) = options {
-        for key in options.keys(mrb)?.entries(mrb).collect::<Vec<_>>() {
+        for key in options.keys(mrb)?.iter(mrb).collect::<Vec<_>>() {
             match Symbol::from_value(key)
                 .map(|name| name.name(mrb))
                 .transpose()?
@@ -507,7 +507,7 @@ fn uri_encode_www_form(mrb: &Mrb, _self: Value, args: &[Value]) -> Result<Value,
 pub(crate) fn encode_www_form(mrb: &Mrb, params: Value) -> Result<String, Error> {
     let pairs: RArray = params.funcall(mrb, c"to_a", ())?;
     let mut parts = Vec::new();
-    for pair in pairs.entries(mrb) {
+    for pair in pairs.iter(mrb) {
         let pair = RArray::try_convert(pair, mrb)?;
         let name = to_www_form_component(mrb, pair.entry(mrb, 0)?)?;
         let value: Value = pair.entry(mrb, 1)?;
@@ -515,7 +515,7 @@ pub(crate) fn encode_www_form(mrb: &Mrb, params: Value) -> Result<String, Error>
             parts.push(name);
         } else if let Some(values) = to_ary(mrb, value)? {
             let mut each = Vec::new();
-            for value in values.entries(mrb) {
+            for value in values.iter(mrb) {
                 each.push(if value.is_nil() {
                     String::new()
                 } else {
@@ -557,7 +557,7 @@ fn uri_decode_www_form(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value,
     let mut separator = b"&".to_vec();
     let mut isindex = false;
     if let Some(options) = options {
-        for key in options.keys(mrb)?.entries(mrb).collect::<Vec<_>>() {
+        for key in options.keys(mrb)?.iter(mrb).collect::<Vec<_>>() {
             let value: Value = options.aref(mrb, key)?;
             match Symbol::from_value(key)
                 .map(|name| name.name(mrb))

@@ -195,7 +195,7 @@ impl Kobako {
         }
         if value.is_instance_of(mrb, mrb.class_array()) {
             let array = RArray::from_value(value).ok_or(Refusal::Unrepresentable)?;
-            let items = array.entries(mrb);
+            let items = array.iter(mrb);
             encoder.write_array_len(items.len())?;
             for item in items {
                 self.write_at(encoder, item, depth + 1)?;

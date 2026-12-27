@@ -199,7 +199,7 @@ fn dir_s_glob(mrb: &Mrb, _self: Value, _args: &[Value]) -> Result<Value, Error> 
         None => 0,
     };
     let patterns = match RArray::from_value(patterns) {
-        Some(each) => each.entries(mrb).collect(),
+        Some(each) => each.iter(mrb).collect(),
         None => vec![patterns],
     };
     dir_globs(mrb, "Dir.glob", &patterns, args.keywords, flags, args.block)
@@ -208,7 +208,7 @@ fn dir_s_glob(mrb: &Mrb, _self: Value, _args: &[Value]) -> Result<Value, Error> 
 /// `Dir[*patterns, base: nil, sort: true]`: the paths each pattern names.
 fn dir_s_aref(mrb: &Mrb, _self: Value, _args: &[Value]) -> Result<Value, Error> {
     let args = scan_args::<(), (), RArray, (), RHash, ()>(mrb)?;
-    let patterns: Vec<Value> = args.splat.entries(mrb).collect();
+    let patterns: Vec<Value> = args.splat.iter(mrb).collect();
     dir_globs(mrb, "Dir[]", &patterns, args.keywords, 0, None)
 }
 

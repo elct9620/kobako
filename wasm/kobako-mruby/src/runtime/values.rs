@@ -43,7 +43,7 @@ impl Kobako {
         let Some(ary) = beni::RArray::from_value(val) else {
             return Vec::new();
         };
-        let entries = ary.entries(self.mrb());
+        let entries = ary.iter(self.mrb());
         let mut out = Vec::with_capacity(entries.len());
         for elem in entries {
             // Rendered, not read as bytes: a backtrace line lands in the
