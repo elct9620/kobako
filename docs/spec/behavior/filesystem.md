@@ -46,6 +46,7 @@ both live in the upper and never show, so no name is reserved
 - `crates/kobako-runtime/src/filesystem/overlay/stack/dir.rs`
 - `test/e2e/test_host_descriptors.rb`
 - `test/e2e/test_bind_made_out_of_descriptors.rb`
+- `test/e2e/test_overlay_ruby_layer.rb`
 
 ## `FS-001` A Tmpfs serves the files it was seeded with
 
@@ -2732,3 +2733,40 @@ both live in the upper and never show, so no name is reserved
 | Given | an Overlay whose lower Layer folds case, and files removed, written, and moved through it |
 | When | another Overlay on the same Layers names them in another case |
 | Then | the removed and the moved are gone, the written reads back, and a removed name can be made again |
+
+## `FS-252` A directory removed through an Overlay is made again empty
+
+| Attribute | Value |
+| --- | --- |
+| refines | `FS-251` |
+
+| Step | Statement |
+| --- | --- |
+| Given | an Overlay whose lower Layer folds case, and a directory emptied and removed through it |
+| When | the directory is made again in another case |
+| Then | it is empty, through any Overlay on the same Layers |
+
+## `FS-253` An Overlay lists a name held in two cases as it opens it
+
+| Attribute | Value |
+| --- | --- |
+| relates | `FS-251` |
+
+| Step | Statement |
+| --- | --- |
+| Given | an Overlay with a lower Layer that folds case, above one holding a name of it in another case |
+| When | the directory is listed |
+| Then | it shows only the name the Overlay opens. Once that is removed it shows neither |
+
+## `FS-254` A file open from a lower Layer keeps one entry for every run
+
+| Attribute | Value |
+| --- | --- |
+| refines | `FS-101` |
+| relates | `MT-070` |
+
+| Step | Statement |
+| --- | --- |
+| Given | an Overlay of a Layer written in Ruby, and a run copying its file up to append |
+| When | another run asks about the file while the copy goes on |
+| Then | the append lands, and every run through the Overlay reads it back |

@@ -8,8 +8,16 @@ use super::super::super::{Errno, FileOperations, FileType, OpenHow};
 use super::super::file::ovl_file;
 use super::super::inode::{OverlayDirInode, OverlayFileInode};
 use super::super::path::OverlayPath;
-use super::{OverlayFs, UPPER, ViewDir, layer_dir, ovl_cleanup, ovl_lower_positive, presence_of};
+use super::{
+    Level, OverlayFs, UPPER, ViewDir, layer_dir, ovl_cleanup, ovl_lower_positive, presence_of,
+};
 use crate::vfs::{Dentry, RenameFlag};
+
+/// Whether a lower Layer holds the directory `level`, as `ovl_dentry_lower`
+/// answers.
+fn holds_lower(level: &Level) -> bool {
+    level.iter().skip(UPPER + 1).any(Option::is_some)
+}
 
 impl OverlayFs {
     /// Hide `name` in `dir` with a whiteout made in the workdir first, then
@@ -138,15 +146,26 @@ impl OverlayFs {
         }
     }
 
-    /// A directory made where a whiteout hid one is marked opaque, so the
-    /// lower Layers' entries never show in it.
+    /// A directory made where a lower Layer holds the parent is marked opaque,
+    /// as `ovl_create_upper` marks one beneath a merged parent, so what that
+    /// Layer keeps there, under this spelling or another a whiteout hides,
+    /// never shows in it. It is marked in the workdir first, so none is seen
+    /// without its mark.
     pub(in super::super) fn mkdir(&self, dir: &ViewDir, name: &str) -> Result<(), Errno> {
         let upper_dir = self.upper_dir(dir)?;
         if upper_dir.is_whiteout(name) {
-            self.clear_empty(&upper_dir, name)
-        } else {
-            upper_dir.do_mkdir(name)
+            return self.clear_empty(&upper_dir, name);
         }
+        if !holds_lower(&dir.level()) {
+            return upper_dir.do_mkdir(name);
+        }
+        let (work, temp) = self.tempname()?;
+        work.do_mkdir(&temp)
+            .and_then(|()| {
+                work.open_dir(&temp)?.set_opaque()?;
+                work.do_rename(&temp, &upper_dir, name, Some(RenameFlag::NoReplace))
+            })
+            .inspect_err(|_| self.cleanup_temp(work, &temp))
     }
 
     pub(in super::super) fn rmdir(&self, dir: &ViewDir, dentry: &Dentry) -> Result<(), Errno> {
@@ -168,8 +187,7 @@ impl OverlayFs {
     fn can_move(&self, source: &Dentry, kind: FileType) -> Result<bool, Errno> {
         if kind == FileType::Dir {
             let level = self.dir(source)?.level();
-            let lower = level.iter().skip(UPPER + 1).flatten().next().is_some();
-            return Ok(level[UPPER].is_some() && !lower);
+            return Ok(level[UPPER].is_some() && !holds_lower(&level));
         }
         Ok(kind == FileType::RegFile || self.upper_holds(source))
     }
@@ -220,11 +238,7 @@ impl OverlayFs {
         // Nothing below shows a directory the upper alone holds, so a mark left
         // on one by a move that then fails changes nothing, as `ovl_rename`
         // leaves it.
-        let into_merged = new_level
-            .iter()
-            .enumerate()
-            .any(|(index, dir)| index != UPPER && dir.is_some());
-        if is_dir && into_merged {
+        if is_dir && holds_lower(&new_level) {
             old_upperdir.open_dir(old_name)?.set_opaque()?;
         }
         let onto_whiteout = new_upperdir.is_whiteout(new_name);
