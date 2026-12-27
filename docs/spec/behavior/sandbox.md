@@ -3513,4 +3513,4 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 | --- | --- |
 | Given | a run whose memory cap is full of Strings it let go of |
 | When | it calls a Service, or reads or writes a file, a socket, or a response |
-| Then | the call lands. The guest collects and asks for the room again, as mruby does for its own |
+| Then | the call lands. The guest collects and asks for the room again, as mruby does for its own. A Reply has room for a quarter of what the run has grown by, up to 256 KiB |
