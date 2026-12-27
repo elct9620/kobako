@@ -713,3 +713,15 @@ scanning, substituting   reads a String as literal characters
 | Given | a Sandbox over the regexp-capable Guest Binary |
 | When | guest code splits on a pattern that keeps what it matched, as `/a\K/` |
 | Then | each separator ends a field, adjacent ones included |
+
+## `RX-359` Assigning through a pattern counts a negative group from the last
+
+| Attribute | Value |
+| --- | --- |
+| refines | `RX-153` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox over the regexp-capable Guest Binary |
+| When | guest code assigns to, then cuts, the group a negative number counts back to |
+| Then | that group is overwritten, then removed. A number reaching the whole match or past it raises `IndexError` |

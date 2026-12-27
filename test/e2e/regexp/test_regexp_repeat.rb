@@ -36,6 +36,18 @@ class TestRegexpRepeat < Minitest::Test
     end
   end
 
+  # @behavior RX-358
+  def test_a_quantifier_repeats_what_takes_no_text
+    {
+      "/(?:)+a/" => %w[a], "/(?i:){2}a/" => %w[a], "/(?:(?:)*)+a/" => %w[a], '/\G+a/' => %w[a], '/\K*a/' => %w[a],
+      "/(?:(?!b)){2}a/" => %w[a], '/(?:\G)*?a/' => %w[a],
+      "/(?=(a)){0}a/" => ["a", nil], "/(?=(a)){1}a/" => %w[a a]
+    }.each do |code, expected|
+      assert_equal expected, eval_regexp("#{code}.match('a').to_a"),
+                   "#{code} through a match must repeat what takes no text, as CRuby does"
+    end
+  end
+
   # CRuby answers nil to the longer one.
   # @behavior RX-352
   def test_an_open_interval_counts_its_passes

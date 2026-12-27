@@ -20,6 +20,13 @@ class TestRegexpCaseFold < Minitest::Test
                  "a quantifier after ss through a match must repeat only the last s"
   end
 
+  # CRuby writes the interval out as text first, so it matches "ß".
+  # @behavior RX-360
+  def test_an_exact_interval_folds_no_several_characters
+    assert_equal [nil, "sS"], eval_regexp('["ß"[/s{2}/i], "sS"[/s{2}/i]]'),
+                 "s{2} read case-insensitively through a match must take two characters, never one that folds to both"
+  end
+
   # @behavior RX-316
   def test_a_case_insensitive_class_adds_the_fold_of_a_character_it_writes
     assert_equal ["ss", "s", nil, "ss"],

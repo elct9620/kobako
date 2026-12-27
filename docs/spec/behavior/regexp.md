@@ -2352,3 +2352,75 @@ Memoizing a compiled pattern is meant to be invisible, so its scenarios assert r
 | Given | a Sandbox over the regexp-capable Guest Binary |
 | When | guest code matches `[a&&]` followed by a bracket |
 | Then | the class ends at the first bracket and holds nothing |
+
+## `RX-355` Equal patterns name one Hash entry
+
+| Attribute | Value |
+| --- | --- |
+| relates | `RX-198` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox over the regexp-capable Guest Binary |
+| When | guest code keys a Hash by a pattern, then reads an equal one and one differing in options |
+| Then | the first answers the value and the second answers nothing |
+
+## `RX-356` An option bit the language does not name is dropped
+
+| Attribute | Value |
+| --- | --- |
+| relates | `RX-014`, `RX-198` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox over the regexp-capable Guest Binary |
+| When | guest code builds a pattern with such a bit, alone and beside the case flag |
+| Then | the pattern reports and compares by the bits the language names |
+
+## `RX-357` A group, condition, or reference the language cannot read is refused
+
+| Attribute | Value |
+| --- | --- |
+| relates | `RX-219`, `RX-272`, `RX-282` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox over the regexp-capable Guest Binary |
+| When | guest code compiles a condition on a pattern or of three choices, an unclosed name, or a group opening with `*` |
+| Then | each raises `RegexpError` |
+
+## `RX-358` A quantifier repeats what takes no text
+
+| Attribute | Value |
+| --- | --- |
+| relates | `RX-310`, `RX-351` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox over the regexp-capable Guest Binary |
+| When | guest code repeats an empty group, `\G`, and `\K`, and a look-around holding a group by `{0}` |
+| Then | each matches as though written once, and the last captures nothing |
+
+## `RX-360` An exact interval over case-insensitive text folds no several characters
+
+| Attribute | Value |
+| --- | --- |
+| relates | `RX-314`, `RX-315` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox over the regexp Guest Binary built with Unicode support |
+| When | guest code matches `s{2}` case-insensitively against `ß` |
+| Then | it does not match, where CRuby reads the interval as `ss` and matches |
+
+## `RX-361` A hyphen after a nested class is a hyphen
+
+| Attribute | Value |
+| --- | --- |
+| relates | `RX-339`, `RX-340` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox over the regexp-capable Guest Binary |
+| When | guest code matches `[A[x]-Z]` against `-` and against `B` |
+| Then | the hyphen alone matches, where CRuby ranges from the character before the nested class |

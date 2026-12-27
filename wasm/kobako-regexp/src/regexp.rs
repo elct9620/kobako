@@ -126,6 +126,8 @@ pub(crate) fn init(mrb: &Mrb) -> Result<(), beni::Error> {
     cls.define_method(mrb, c"inspect", beni::method!(rx_inspect, 0))?;
     cls.define_method(mrb, c"to_s", beni::method!(rx_to_s, 0))?;
     cls.define_method(mrb, c"==", beni::method!(rx_eq, 1))?;
+    cls.define_method(mrb, c"eql?", beni::method!(rx_eq, 1))?;
+    cls.define_method(mrb, c"hash", beni::method!(rx_hash, 0))?;
     // A copy carries a clone of the compiled pattern rather than
     // recompiling it; a carrier's payload cannot be replaced after the
     // fact, so the copy is made where it is allocated.
@@ -203,7 +205,7 @@ fn parse_options(mrb: &Mrb, flags: Option<Value>) -> Result<i64, Error> {
         return Ok(0);
     };
     if let Some(mask) = Integer::from_value(value) {
-        mask.to_i64(mrb)
+        Ok(mask.to_i64(mrb)? & translate::OPTION_MASK)
     } else if RString::from_value(value).is_some() {
         let flags = to_text(mrb, value)?;
         translate::parse_flag_string(&flags)
@@ -411,6 +413,15 @@ fn rx_eq(mrb: &Mrb, self_: Value, arg: Value) -> bool {
         return false;
     };
     this.source == other.source && this.options == other.options
+}
+
+/// Equal for two patterns `==` calls equal, so either finds the other's entry
+/// in a Hash.
+fn rx_hash(mrb: &Mrb, state: &RegexpState) -> Result<Value, Error> {
+    let identity = mrb.ary_new();
+    identity.push(mrb, mrb.str_new(state.source.as_bytes())?.as_value())?;
+    identity.push(mrb, state.options.into_value(mrb))?;
+    identity.as_value().funcall(mrb, c"hash", ())
 }
 
 /// Read straight from `$~`: MRI keeps the two in lock-step and every match

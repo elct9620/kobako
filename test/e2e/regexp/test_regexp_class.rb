@@ -30,6 +30,13 @@ class TestRegexpClass < Minitest::Test
                  "[a&&] through a match must close at its first bracket and hold nothing"
   end
 
+  # CRuby reads the range A-Z, leaving out the hyphen.
+  # @behavior RX-361
+  def test_a_hyphen_after_a_nested_class_is_a_hyphen
+    assert_equal %w[- A Z x], eval_regexp('"-ABZx".scan(/[A[x]-Z]/)'),
+                 "[A[x]-Z] through String#scan must hold the hyphen and no range"
+  end
+
   # @behavior RX-340
   def test_a_set_at_the_end_of_a_range_is_refused
     ['[a-\d]', "[a-[b]]"].each do |source|

@@ -178,6 +178,28 @@ fn group_at(mrb: &Mrb, state: &MatchState, arg: Value) -> Result<Option<(usize, 
         .ok_or_else(|| index_error(mrb, &format!("index {index} out of matches")))
 }
 
+/// The byte range `str[regexp, group] = x` replaces. A negative index counts
+/// back over the groups and never reaches the whole match, as in MRI's
+/// `rb_str_subpat_set`.
+pub(crate) fn span_to_replace(
+    mrb: &Mrb,
+    state: &MatchState,
+    group: Value,
+) -> Result<(usize, usize), Error> {
+    let index = i64::try_convert(numeric_index(mrb, state, group)?.unwrap_or(group), mrb)?;
+    let count = i64::try_from(state.groups.len()).unwrap_or(i64::MAX);
+    let from_start = if index < 0 && index + count > 0 {
+        index + count
+    } else {
+        index
+    };
+    let span = usize::try_from(from_start)
+        .ok()
+        .and_then(|at| state.groups.get(at))
+        .ok_or_else(|| index_error(mrb, &format!("index {index} out of regexp")))?;
+    span.ok_or_else(|| index_error(mrb, &format!("regexp group {from_start} not matched")))
+}
+
 fn md_begin(mrb: &Mrb, state: &MatchState, arg: Value) -> Result<Value, Error> {
     Ok(match group_at(mrb, state, arg)? {
         Some((begin, _)) => begin.into_value(mrb),

@@ -21,6 +21,20 @@ class TestRegexpIdentity < Minitest::Test
                  "options are both equal"
   end
 
+  # @behavior RX-355
+  def test_equal_patterns_name_one_hash_entry
+    assert_equal [1, nil, true],
+                 eval_regexp('h = { /a/ => 1 }; [h[Regexp.new("a")], h[/a/i], /a/.eql?(Regexp.new("a"))]'),
+                 "a Hash keyed by a Regexp must answer an equal pattern and not one of other options"
+  end
+
+  # @behavior RX-356
+  def test_an_option_bit_the_language_does_not_name_is_dropped
+    assert_equal [0, 1, true],
+                 eval_regexp('[Regexp.new("a", 8).options, Regexp.new("a", 257).options, Regexp.new("a", 8) == /a/]'),
+                 "Regexp.new given a bit no option has must report and compare without it"
+  end
+
   # @behavior RX-199
   def test_quote_escapes_as_escape_does
     assert_equal true, eval_regexp('Regexp.quote("a.b*c?") == Regexp.escape("a.b*c?")'),

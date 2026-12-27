@@ -125,6 +125,7 @@ enum LookBehind {
 }
 
 pub(super) const LOOK_BEHIND_REFUSAL: &str = "invalid pattern in look-behind";
+pub(super) const INVALID_CONDITION: &str = "invalid conditional pattern";
 const UNDEFINED_OPTION: &str = "undefined group option";
 const CLASS_AT_RANGE_END: &str = "char-class value at end of range";
 
@@ -268,6 +269,13 @@ impl<'a> Pieces<'a> {
             if let Some(piece) = self.octal(in_class) {
                 return piece;
             }
+        } else if !in_class
+            && matches!(letter, 'k' | 'g')
+            && after[1..].starts_with(['<', '\''])
+            && read_delimited(&after[1..]).is_none()
+        {
+            self.take(2);
+            return Piece::Refused("invalid group name");
         } else if !letter.is_ascii()
             || letter.is_ascii_alphabetic() && !escape_has_meaning(letter, in_class, after)
         {
@@ -423,6 +431,10 @@ impl<'a> Pieces<'a> {
         let Some(option) = self.rest[1..].strip_prefix('?') else {
             self.take(1);
             self.open_frame();
+            // A backtracking verb to the engine.
+            if self.rest.starts_with('*') {
+                return Piece::Refused("target of repeat operator is not specified");
+            }
             return Piece::PlainGroup {
                 in_negative_look_behind: self.frame().look_behind == LookBehind::Negative,
             };
@@ -451,6 +463,11 @@ impl<'a> Pieces<'a> {
             self.open_frame();
             let text = self.take(4 + len);
             return Piece::NamedCondition { text, name };
+        }
+        // The engine takes a pattern as a condition.
+        if option.starts_with('(') {
+            self.take(1);
+            return Piece::Refused(INVALID_CONDITION);
         }
         if !option.starts_with("<=")
             && !option.starts_with("<!")

@@ -8,6 +8,7 @@
 //! back to the preserved core methods whenever the argument is not a `Regexp`.
 
 use crate::errors::{index_error, type_error};
+use crate::matchdata;
 use crate::regexp::{self, Subject};
 use beni::prelude::*;
 use beni::value::qnil;
@@ -443,17 +444,17 @@ fn str_aset(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
         _ => (args[1], args[2]),
     };
     let md: Value = args[0].funcall(mrb, c"match", [self_])?;
-    if md.is_nil() {
-        return Err(index_error(mrb, "regexp not matched"));
-    }
-    let begin: Value = md.funcall(mrb, c"begin", [group])?;
-    let end: Value = md.funcall(mrb, c"end", [group])?;
-    let (Some(b), Some(e)) = (i32_of(mrb, begin), i32_of(mrb, end)) else {
+    let Some((md, _)) = matchdata::read(mrb, md)? else {
         return Err(index_error(mrb, "regexp not matched"));
     };
-    let len = (e - b).into_value(mrb);
-    self_.funcall::<_, _, Value>(mrb, c"__kobako_aset", [begin, len, replacement])?;
-    Ok(self_)
+    let (begin, end) = matchdata::span_to_replace(mrb, &md, group)?;
+    let len = (end - begin).into_value(mrb);
+    self_.funcall::<_, _, Value>(
+        mrb,
+        c"__kobako_aset",
+        [begin.into_value(mrb), len, replacement],
+    )?;
+    Ok(replacement)
 }
 
 /// Every form lives here, since the core String has no `slice!`. The
