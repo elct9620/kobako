@@ -50,6 +50,7 @@ use wasmtime::{Config as WtConfig, Engine as WtEngine};
 use kobako_runtime::error::SetupError;
 use kobako_runtime::fork::ProcessLocal;
 
+use crate::abi::ensure_no_post_return;
 use crate::componentize::componentize;
 
 static SHARED_ENGINE: OnceLock<WtEngine> = OnceLock::new();
@@ -213,6 +214,7 @@ pub(crate) fn load_compiled(path: &Path) -> Result<Component, SetupError> {
     // than when its artifact was stored compiles anew.
     let binary = wat::parse_bytes(&bytes).map_err(|e| not_compiled(&e))?;
     let binary = componentize(binary.into_owned())?;
+    ensure_no_post_return(&binary)?;
     let artifact = artifact_path(engine, &binary);
     let compiled = match artifact.as_deref().and_then(|p| load_artifact(engine, p)) {
         Some(compiled) => compiled,

@@ -89,6 +89,8 @@ A pair off its alignment or outside guest memory is refused, and so is a length 
 
 The reader copies the answer before the call returns and keeps no reference to it. An answer lives only as long as the instance that holds it. Every Invocation entry gets a fresh instance, so no `cabi_post_*` export frees one.
 
+A Guest Binary carrying a `cabi_post_*` export for the downcall does not construct, because that function would run before the host copies the answer. The host sees only what the outermost component lifts. A guest composed of several components owes the same of those inside.
+
 ---
 
 ## Invocation inputs

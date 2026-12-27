@@ -12,6 +12,7 @@
 
 use std::time::{Duration, Instant};
 
+use wasmparser::{CanonicalFunction, CanonicalOption, Parser, Payload};
 use wasmtime::component::types::ComponentItem;
 use wasmtime::component::{Component, InstancePre};
 use wasmtime::{AsContextMut, Store as WtStore};
@@ -60,6 +61,45 @@ pub(crate) fn verify(
                  {ABI_VERSION}"
             ))
         })
+}
+
+/// Refuse the Guest Binary in `binary`, a component exporting the ABI's guest
+/// interface, when it lifts a function with a post-return: wasmtime runs that
+/// before the host can copy the answer it frees. Only the component's own
+/// lifts are seen: one inside a component it is composed of may answer that
+/// component alone, which copies the answer out first.
+pub(crate) fn ensure_no_post_return(binary: &[u8]) -> Result<(), SetupError> {
+    let guest = interface_name(GUEST_INTERFACE);
+    let mut depth = 0;
+    let mut states_abi = false;
+    let mut has_post_return = false;
+    // A malformed component is compiling's to refuse.
+    for payload in Parser::new(0).parse_all(binary).map_while(Result::ok) {
+        match payload {
+            Payload::Version { .. } => depth += 1,
+            Payload::End(_) => depth -= 1,
+            Payload::ComponentExportSection(exports) if depth == 1 => {
+                states_abi |= exports
+                    .into_iter()
+                    .flatten()
+                    .any(|export| interface_name(export.name.name) == guest);
+            }
+            Payload::ComponentCanonicalSection(functions) if depth == 1 => {
+                has_post_return |= functions.into_iter().flatten().any(|function| {
+                    matches!(&function, CanonicalFunction::Lift { options, .. }
+                        if options.iter().any(|option| matches!(option, CanonicalOption::PostReturn(_))))
+                });
+            }
+            _ => {}
+        }
+    }
+    if states_abi && has_post_return {
+        return Err(SetupError::Dead(format!(
+            "the Guest Binary frees what its {GUEST_INTERFACE} exports answer, through a \
+             post-return (cabi_post_*) function, before the host reads it; rebuild it without one"
+        )));
+    }
+    Ok(())
 }
 
 /// Whether `component` exports the ABI's guest interface, at any version.
