@@ -334,6 +334,9 @@ fn io_write(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
                     let label = crate::stream::label_of(mrb, self_);
                     return Err(errno::from_transfer(mrb, &err, &label, "writing"));
                 };
+                // After an append wasi-libc holds "the end", read only when
+                // next asked, by when another writer may have moved it.
+                let _where_it_landed = crate::stream::position(fd);
                 if n == 0 {
                     break;
                 }

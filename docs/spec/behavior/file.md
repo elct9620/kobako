@@ -1196,3 +1196,16 @@ disable_file flag -> no File constant
 | Given | an argument to `write`, `pwrite`, `read`, or `pread`, or a block to `each_line` |
 | When | converting or yielding to it closes the stream and opens another file |
 | Then | the call raises `IOError`, as CRuby's does. The file opened since is neither read nor written |
+
+## `FL-123` An append leaves the position where it landed
+
+| Attribute | Value |
+| --- | --- |
+| refines | `FL-036` |
+| relates | `FL-113` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a file opened `a+` that wrote, before another writer appended or a truncate cut the file |
+| When | the script reads on, and asks its position |
+| Then | both go on from the end of its own write, as Linux's `write` moves the position there |
