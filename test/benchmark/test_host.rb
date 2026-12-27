@@ -9,17 +9,19 @@ class KobakoBenchHostTest < Minitest::Test
   HOST = Kobako::Bench::Host
 
   # The size is the whole process's, so a collection freeing other memory
-  # inside the window would hide what the write added; none runs there.
+  # inside the window would hide what the write added; none runs there. The
+  # write goes to a mapping of its own, as the heap would hand a String memory
+  # an earlier test wrote and freed, which the process already holds.
   def test_memory_the_process_writes_is_its_own
     GC.start
     GC.disable
     before = HOST.footprint
     refute_nil before, "macOS and Linux, where the benchmark runs, must report the memory a process holds of its own"
-    held = "x" * (64 * 1024 * 1024)
+    held = IO::Buffer.new(64 * 1024 * 1024, IO::Buffer::MAPPED).clear(1)
 
     assert_operator HOST.footprint - before, :>=, 32 * 1024 * 1024,
                     "writing 64 MiB must raise the memory the process holds of its own by most of it"
-    held.clear
+    held.free
   ensure
     GC.enable
   end
