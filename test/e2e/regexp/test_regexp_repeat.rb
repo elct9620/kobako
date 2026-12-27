@@ -24,4 +24,24 @@ class TestRegexpRepeat < Minitest::Test
     assert_equal [%w[aa aa], %w[aab aa]], eval_regexp('[/(a*)*/, /(a*)*b/].map { |r| r.match("aab").to_a }'),
                  "a repeated group through a match must capture the last text it took"
   end
+
+  # @behavior RX-351
+  def test_a_repeat_ends_at_a_pass_that_takes_nothing
+    {
+      '"ab"[/(?:a?|b)+/]' => "a", '"1,2;"[/(?:\d*|,)*/]' => "1", '"ab"[/(?:a??)+/]' => "",
+      '"ab"[/(a?|b)+/]' => "a", '"ab"[/(?:b|a?)+/]' => "ab", '"aab"[/(?:(?:a|\b)|b)+b/]' => "aab"
+    }.each do |code, expected|
+      assert_equal expected, eval_regexp(code),
+                   "#{code} must end its repeat at the first pass that takes nothing, as CRuby does"
+    end
+  end
+
+  # CRuby answers nil to the longer one.
+  # @behavior RX-352
+  def test_an_open_interval_counts_its_passes
+    ['(?:\b|ab){2,}c', '(?:\b|ab|cdefghijklm|cdefghijklmn){2,}c'].each do |source|
+      assert_equal "abc", eval_regexp("\"abc\"[/#{source}/]"),
+                   "/#{source}/ must take its two passes whatever the length of the group"
+    end
+  end
 end

@@ -24,6 +24,12 @@ class TestRegexpClass < Minitest::Test
     end
   end
 
+  # @behavior RX-353
+  def test_a_bracket_right_after_an_intersection_closes_the_class
+    assert_equal [nil, nil], eval_regexp('["a]"[/[a&&]]/], "a"[/[a&&]/]]'),
+                 "[a&&] through a match must close at its first bracket and hold nothing"
+  end
+
   # @behavior RX-340
   def test_a_set_at_the_end_of_a_range_is_refused
     ['[a-\d]', "[a-[b]]"].each do |source|

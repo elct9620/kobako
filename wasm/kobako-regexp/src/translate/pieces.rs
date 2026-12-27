@@ -31,7 +31,7 @@ pub(super) enum Piece<'a> {
         in_class: bool,
         charset: Charset,
     },
-    /// A character an octal or control escape names.
+    /// A character a numbered or control escape names.
     Char {
         value: u32,
         in_class: bool,
@@ -132,8 +132,10 @@ const CLASS_AT_RANGE_END: &str = "char-class value at end of range";
 /// after it makes a range or stands for itself.
 #[derive(Clone, Copy, PartialEq)]
 enum ClassState {
-    /// Nothing yet, right after `[`, `[^` or `&&`.
+    /// Nothing yet, right after `[` or `[^`.
     Start,
+    /// Nothing yet, right after `&&`, where a `]` closes the class.
+    Operand,
     Value,
     /// A `-` that makes a range of the value before it.
     Range,
@@ -218,9 +220,17 @@ impl<'a> Pieces<'a> {
             return Piece::Text(self.take(1));
         };
         let in_class = !self.classes.is_empty();
-        if letter == 'x' && after[1..].starts_with('{') {
-            self.take(2);
-            return Piece::Refused("invalid hex escape");
+        if letter == 'x' {
+            return self.byte_escape(in_class);
+        }
+        if letter == 'u' && !after[1..].starts_with('{') {
+            let digits = hex_len(&after[1..], 4);
+            let text = self.take(2 + digits);
+            return if digits == 4 {
+                Self::code_point(&text[2..], in_class)
+            } else {
+                Piece::Refused("invalid Unicode escape")
+            };
         }
         if matches!(letter, 'p' | 'P')
             && after[1..].starts_with('{')
@@ -239,16 +249,17 @@ impl<'a> Pieces<'a> {
             };
         }
         // The brace belongs to the escape, and opens no interval.
-        if letter == 'u'
-            && after[1..].starts_with('{')
-            && let Some(close) = after.find('}')
-        {
+        if letter == 'u' {
+            let Some(close) = after.find('}') else {
+                self.take(2);
+                return Piece::Refused("invalid Unicode list");
+            };
             let text = self.take(close + 2);
             let body = text[3..text.len() - 1].trim();
             if body.contains(char::is_whitespace) {
                 return Piece::CodePoints { body, in_class };
             }
-            return Piece::literal(text, in_class);
+            return Self::code_point(body, in_class);
         }
         if matches!(letter, 'c' | 'C' | 'M') {
             return self.control(letter, in_class);
@@ -295,6 +306,48 @@ impl<'a> Pieces<'a> {
             letter,
             in_class,
             charset: self.frame().charset,
+        }
+    }
+
+    /// The character `hex` numbers.
+    fn code_point(hex: &str, in_class: bool) -> Piece<'a> {
+        if hex.is_empty() || !hex.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+            return Piece::Refused("invalid Unicode list");
+        }
+        match u32::from_str_radix(hex, 16).ok().and_then(char::from_u32) {
+            Some(c) => Piece::Char {
+                value: u32::from(c),
+                in_class,
+            },
+            None => Piece::Refused("invalid Unicode range"),
+        }
+    }
+
+    /// `\xHH` or an octal escape, with the backslash unread. One past ASCII is
+    /// a byte of a UTF-8 character, whose other bytes are escapes too.
+    fn byte_escape(&mut self, in_class: bool) -> Piece<'a> {
+        let Some((first, len)) = read_byte_escape(self.rest) else {
+            self.take(2);
+            return Piece::Refused("invalid hex escape");
+        };
+        self.take(len);
+        let mut bytes = vec![first];
+        loop {
+            match std::str::from_utf8(&bytes) {
+                Ok(text) => {
+                    let value = text.chars().next().map_or(0, u32::from);
+                    return Piece::Char { value, in_class };
+                }
+                Err(error) if error.error_len().is_some() => {
+                    return Piece::Refused("invalid multibyte escape");
+                }
+                Err(_) => {}
+            }
+            let Some((byte, len)) = read_byte_escape(self.rest) else {
+                return Piece::Refused("too short escaped multibyte character");
+            };
+            self.take(len);
+            bytes.push(byte);
         }
     }
 
@@ -359,13 +412,11 @@ impl<'a> Pieces<'a> {
             let digit = self.take(1);
             return Some(Piece::literal(digit, in_class));
         }
-        let value = u32::from_str_radix(&after[..octal_len], 8).unwrap_or(u32::MAX);
-        self.take(1 + octal_len);
-        Some(match value {
-            0..=0x7f => Piece::Char { value, in_class },
-            0x80..=0xff => Piece::Refused("invalid multibyte escape"),
-            _ => Piece::Refused("invalid escape code"),
-        })
+        if read_byte_escape(self.rest).is_none() {
+            self.take(1 + octal_len);
+            return Some(Piece::Refused("invalid escape code"));
+        }
+        Some(self.byte_escape(in_class))
     }
 
     fn group(&mut self) -> Piece<'a> {
@@ -544,7 +595,7 @@ impl<'a> Pieces<'a> {
                 }
             }
             '&' if self.rest.starts_with("&&") => {
-                *self.class_state() = ClassState::Start;
+                *self.class_state() = ClassState::Operand;
                 Piece::ClassText(self.take(2))
             }
             '-' => self.hyphen(),
@@ -633,9 +684,35 @@ fn escape_has_meaning(letter: char, in_class: bool, after: &str) -> bool {
     match letter {
         'k' | 'g' => !in_class && read_delimited(&after[1..]).is_some(),
         'p' | 'P' => after[1..].starts_with('{'),
-        _ if in_class => "abdefhnrstuvwxDHSW".contains(letter),
-        _ => "abdefhnrstuvwxzABDGHKRSWXZ".contains(letter),
+        _ if in_class => "abdefhnrstvwDHSW".contains(letter),
+        _ => "abdefhnrstvwzABDGHKRSWXZ".contains(letter),
     }
+}
+
+/// How many of the first `most` characters of `text` are hex digits.
+fn hex_len(text: &str, most: usize) -> usize {
+    text.bytes()
+        .take(most)
+        .take_while(u8::is_ascii_hexdigit)
+        .count()
+}
+
+/// The byte a `\xHH` or `\ooo` that opens `text` names, with the length it
+/// spans, unless it names none.
+fn read_byte_escape(text: &str) -> Option<(u8, usize)> {
+    let after = text.strip_prefix('\\')?;
+    if let Some(hex) = after.strip_prefix('x') {
+        let len = hex_len(hex, 2);
+        let byte = u8::from_str_radix(&hex[..len], 16).ok()?;
+        return Some((byte, 2 + len));
+    }
+    let len = after
+        .bytes()
+        .take(3)
+        .take_while(|byte| (b'0'..=b'7').contains(byte))
+        .count();
+    let byte = u8::from_str_radix(&after[..len], 8).ok()?;
+    Some((byte, 1 + len))
 }
 
 /// The byte a single-letter escape after `\c` stands for.

@@ -22,6 +22,19 @@ class TestRegexpEscape < Minitest::Test
                  "\\10 after ten groups through a match must refer to the tenth group"
   end
 
+  # @behavior RX-350
+  def test_byte_escapes_join_into_the_character_they_spell
+    assert_equal %w[あ あ ああ AAAA K],
+                 eval_regexp('[/\xE3\x81\x82/, /[\343\201\202]/, /\xE3\x81\x82+/, /\x41{2}+/, /[\x4B]/]' \
+                             ".zip(%w[あ あ ああ AAAA K]).map { |r, s| r.match(s)[0] }"),
+                 "hex and octal escapes through a match must read as the character their bytes spell"
+    assert_nil eval_regexp('"K" =~ /[\x4\B]/'), "\\x4 beside \\B in a class must not read as \\x4B"
+    ['\xE3', '\x80', '\xE3a', '\xg', '\u12', '\u{110000}'].each do |source|
+      assert_equal "RegexpError", guard_error("Regexp.new('#{source}')", "RegexpError"),
+                   "#{source} in a pattern must raise RegexpError, as it spells no character"
+    end
+  end
+
   # @behavior RX-304
   def test_a_control_escape_names_a_control_character
     assert_equal ["\u0001", "\u0001", "\u001C", "a\u0001b"],

@@ -2303,3 +2303,52 @@ Memoizing a compiled pattern is meant to be invisible, so its scenarios assert r
 | Given | a Sandbox over the regexp-capable Guest Binary |
 | When | guest code calls `gsub!` or `sub!` with a pattern |
 | Then | the String changes and is answered, or `nil` where nothing matched. The match global holds what the method replaced |
+
+## `RX-350` Byte escapes join into the character they spell
+
+| Attribute | Value |
+| --- | --- |
+| relates | `RX-301`, `RX-303` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox over the regexp-capable Guest Binary |
+| When | guest code matches hex or octal escapes that spell a UTF-8 character, in and out of a class |
+| Then | they read as that character, and a quantifier repeats it whole. Bytes that spell none raise `RegexpError` |
+
+## `RX-351` A repeat ends at a pass that takes nothing
+
+| Attribute | Value |
+| --- | --- |
+| refines | `RX-219` |
+| relates | `RX-342` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox over the regexp-capable Guest Binary |
+| When | guest code repeats a group whose earlier choice may take nothing, as `(?:a?\|b)+` |
+| Then | the repeat ends there and never tries the later choice, as CRuby's does |
+
+## `RX-352` An open interval counts its passes where CRuby may not
+
+| Attribute | Value |
+| --- | --- |
+| relates | `RX-351` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox over the regexp-capable Guest Binary |
+| When | guest code matches a group whose first choice takes nothing, repeated `{2,}` |
+| Then | the count is met before the repeat ends. CRuby drops the count at an empty pass once the group is long |
+
+## `RX-353` A bracket right after an intersection closes the class
+
+| Attribute | Value |
+| --- | --- |
+| relates | `RX-272` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox over the regexp-capable Guest Binary |
+| When | guest code matches `[a&&]` followed by a bracket |
+| Then | the class ends at the first bracket and holds nothing |
