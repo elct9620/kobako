@@ -9,6 +9,7 @@
 //! What the engine cannot answer as MRI would is refused here rather than
 //! answered differently.
 
+mod calls;
 mod classes;
 mod fold;
 mod pieces;
@@ -125,6 +126,9 @@ fn write_pattern(source: &str, options: i64, exact_line_start: bool) -> Result<S
     };
     let has_calls = Pieces::new(source, extended, captures)
         .any(|piece| matches!(piece, Piece::NamedReference { kind: 'g', .. }));
+    if has_calls && calls::calls_itself(Pieces::new(source, extended, captures), &names) {
+        return Err("a group that calls itself is not supported here".to_string());
+    }
     let mut rewriter = Rewriter::new(&names, has_calls, exact_line_start, out);
     let mut pieces =
         Pieces::new(source, extended, captures).ignoring_case(options & IGNORECASE != 0);
@@ -205,7 +209,8 @@ enum Repeat {
 /// Writes the engine's pattern, keeping what a later piece reaches back for.
 struct Rewriter<'n, 's> {
     names: &'n [(&'s str, Vec<usize>)],
-    /// Whether the source calls a subexpression, so it may recurse.
+    /// Whether the source calls a subexpression, so a group may be read at more
+    /// than one level.
     has_calls: bool,
     /// Whether `^` is kept from matching after a final newline.
     exact_line_start: bool,
@@ -618,8 +623,8 @@ impl<'n, 's> Rewriter<'n, 's> {
     /// `\k<name+level>` names the group at a recursion level relative to the
     /// reference. With no subexpression call there is one level, so level zero
     /// is the group itself and any other level matches nothing. The engine
-    /// has no levels, so a pattern that recurses, or a name several groups
-    /// share, is refused.
+    /// has no levels, so a pattern with a call, or a name several groups share,
+    /// is refused.
     fn push_leveled_reference(&mut self, name: &str, level: i64) -> Result<(), String> {
         if self.has_calls || find_shared_numbers(self.names, name).is_some() {
             return Err("a backreference with a level is not supported here".to_string());

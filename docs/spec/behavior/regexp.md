@@ -2254,3 +2254,16 @@ Memoizing a compiled pattern is meant to be invisible, so its scenarios assert r
 | Given | a Sandbox over the regexp-capable Guest Binary |
 | When | guest code matches a repeated group whose own content may be empty, as `(a*)*` |
 | Then | the match is what CRuby answers, and the capture is the last text the group took |
+
+## `RX-343` A group that calls itself is refused, not answered differently
+
+| Attribute | Value |
+| --- | --- |
+| refines | `RX-219` |
+| relates | `RX-302`, `RX-311` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox over the regexp-capable Guest Binary |
+| When | guest code compiles a pattern whose group calls itself, directly or through another, or that calls the whole pattern |
+| Then | a `RegexpError` is raised, and a call that never comes back to its own group still matches |
