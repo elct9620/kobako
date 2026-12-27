@@ -3530,7 +3530,7 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 | When | a `Thread#kill`, a `throw`, or an exception reaches the Thread as the block runs. The block answers before it notices |
 | Then | the Service's yield raises it in place of the answer, as it does for a block it stopped. The run ends there too, so when it landed changes nothing |
 
-## `S-344` A run that already holds an interrupt calls no Service
+## `S-344` A run with an interrupt pending calls no Service
 
 | Attribute | Value |
 | --- | --- |

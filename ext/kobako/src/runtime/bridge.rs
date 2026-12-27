@@ -203,7 +203,7 @@ impl GuestYielder {
         // What the block's run holds raises in the yielding service, as Ruby
         // passes a `throw` or an interrupt through the frames between it and
         // its target, a block that answered before it noticed included: the
-        // service's own Ruby would lose where a held `throw` or kill goes.
+        // service's own Ruby would lose where a pending `throw` or kill goes.
         if let Some(pending_error) = self.block_run.end() {
             return Err(pending_error.into_error());
         }
@@ -311,9 +311,9 @@ impl DispatchHandler for RubyDispatchHandler {
         // the invocation, which holds the GVL, before any Ruby
         // VALUE is touched; `None` once that caller is gone.
         crate::gvl::reenter(|| {
-            // A run that already holds what ends it calls no Service: what it
-            // holds came before the call, as an interrupt Ruby takes before a
-            // method starts.
+            // A run with what ends it pending calls no Service: that came
+            // before the call, as an interrupt Ruby takes before a method
+            // starts.
             if crate::run::pending() {
                 return Err(None);
             }
@@ -354,13 +354,13 @@ impl DispatchHandler for RubyDispatchHandler {
             // The Proc folds every StandardError a Service raises into a
             // fault, so what escapes it was never the Service's: an interrupt
             // landing before the Proc's own rescue, or the host's own
-            // exception. Either is held for the host.
+            // exception. Either is left pending for the host.
             match answer {
                 Ok(answer) => answer_of(&ruby, answer).ok_or(None),
                 Err(error) => {
                     self.yielder_stack.note(&ruby, &error);
-                    // Kept first, as reading its message may be interrupted too.
-                    crate::run::keep(error.clone());
+                    // Set first, as reading its message may be interrupted too.
+                    crate::run::set_pending(error.clone());
                     Err(super::exception_of(&ruby, &error))
                 }
             }
@@ -386,10 +386,10 @@ mod tests {
     /// The guest runs a block, its caller waiting for the answer.
     static AS_A_BLOCK_RUNS: Pause = Pause::new();
 
-    /// A guest whose block answers only once its run holds an interrupt.
-    struct AnswersOnceHeld;
+    /// A guest whose block answers only once its run has an interrupt pending.
+    struct AnswersOncePending;
 
-    impl Yielder for AnswersOnceHeld {
+    impl Yielder for AnswersOncePending {
         fn frame(&self) -> u32 {
             0
         }
@@ -398,7 +398,7 @@ mod tests {
             AS_A_BLOCK_RUNS.reach();
             let ends = Instant::now() + testing::MAX_WAIT;
             while !crate::run::pending() {
-                assert!(Instant::now() < ends, "the run never held the interrupt");
+                assert!(Instant::now() < ends, "the interrupt never became pending");
                 std::thread::yield_now();
             }
             Ok(YieldAnswer {
@@ -417,7 +417,7 @@ mod tests {
                     let guest_yielder = GuestYielder::new(0, yielder_stack.clone());
                     let args = Ruby::get().expect("a callback holds the GVL").str_new("");
                     yielder_stack
-                        .lend(&mut AnswersOnceHeld, || guest_yielder.call(args))
+                        .lend(&mut AnswersOncePending, || guest_yielder.call(args))
                         .err()
                         .map(|error| error.to_string())
                 })
@@ -452,7 +452,7 @@ mod tests {
 
     // @behavior S-344
     #[ruby_test]
-    fn a_run_that_holds_an_interrupt_calls_no_service() {
+    fn a_run_with_an_interrupt_pending_calls_no_service() {
         let ruby = Ruby::get().unwrap();
         register(testing::kobako(&ruby)).unwrap();
         let service: Value = ruby
@@ -460,11 +460,11 @@ mod tests {
             .unwrap();
         let handler =
             RubyDispatchHandler::new(Opaque::from(service), Arc::<YielderStack>::default());
-        let (_, held, _) = crate::caller::run(&ruby, false, &Arc::default(), || {
+        let (_, pending_error, _) = crate::caller::run(&ruby, false, &Arc::default(), || {
             Ok(move || {
                 crate::gvl::reenter(|| {
                     let ruby = Ruby::get().expect("a callback holds the GVL");
-                    crate::run::keep(MagnusError::new(ruby.exception_interrupt(), "stop"));
+                    crate::run::set_pending(MagnusError::new(ruby.exception_interrupt(), "stop"));
                 });
                 let call = Call {
                     target: Target::Path("Host::Service"),
@@ -472,15 +472,15 @@ mod tests {
                     block_given: false,
                     payload: &[],
                 };
-                handler.dispatch(call, &mut AnswersOnceHeld).is_ok()
+                handler.dispatch(call, &mut AnswersOncePending).is_ok()
             })
         })
         .expect("a run whose guest only calls ends");
         let served: bool = ruby.eval("$served").unwrap();
         assert!(
-            held.is_some() && !served,
-            "a Service called as Sandbox#eval already holds an Interrupt must never run, and the \
-             Interrupt must stay held for the host"
+            pending_error.is_some() && !served,
+            "a Service called as Sandbox#eval has an Interrupt pending must never run, and the \
+             Interrupt must stay pending for the host"
         );
     }
 }

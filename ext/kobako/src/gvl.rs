@@ -103,13 +103,13 @@ pub(crate) fn restart_call<T>(
         if restart {
             sched::exit_to_user_mode_loop();
         }
-        if let Some(error) = current::take_held() {
+        if let Some(error) = current::take_pending() {
             return Err(error);
         }
         if !restart {
             return Ok(answer);
         }
-        keep_held_jump(|| ruby.thread_check_ints())?;
+        keep_pending_jump(|| ruby.thread_check_ints())?;
     }
 }
 
@@ -129,7 +129,7 @@ unsafe extern "C" fn wake_sleeper(sleeper: *mut c_void) {
 /// Ask a host app's policy what `call` hands it, recorded as `reenter_as_span`
 /// records a span named `name`. A policy that raises refuses, so the guest's
 /// call fails and its script goes on; the span keeps what it raised, and
-/// anything but a `StandardError` is held for the host.
+/// anything but a `StandardError` is left pending for the host.
 pub(crate) fn ask_policy(
     name: &'static str,
     entry: &Payload,
@@ -139,7 +139,7 @@ pub(crate) fn ask_policy(
         let ruby = Ruby::get().expect("Ruby handle unavailable in a policy");
         call(&ruby)
             .map(|answer| answer.to_bool())
-            .map_err(|error| hold_raised(&ruby, &error))
+            .map_err(|error| set_pending_raised(&ruby, &error))
     };
     let answer = reenter_as_span(name, entry, ask, |answer| {
         let decision = (
@@ -154,11 +154,11 @@ pub(crate) fn ask_policy(
     matches!(answer, Some(Ok(true)))
 }
 
-/// What a callback raised, as its span records it, holding anything but a
-/// `StandardError` for the host; a throw records nothing.
-pub(crate) fn hold_raised(ruby: &Ruby, error: &MagnusError) -> Option<Exception> {
-    // Held first, as reading its message may be interrupted too.
-    let _ = run::hold(ruby, error.clone());
+/// What a callback raised, as its span records it, leaving anything but a
+/// `StandardError` pending for the host; a throw records nothing.
+pub(crate) fn set_pending_raised(ruby: &Ruby, error: &MagnusError) -> Option<Exception> {
+    // Set first, as reading its message may be interrupted too.
+    let _ = run::set_pending_unless_standard(ruby, error.clone());
     exception_of(ruby, error)
 }
 
@@ -212,11 +212,11 @@ where
     if handoff::is_on_guest() {
         return sched::pause(|| handoff::run_on_caller(|| reenter(f))).flatten();
     }
-    Some(keep_held_jump(f))
+    Some(keep_pending_jump(f))
 }
 
-/// Run `f`, which calls Ruby, so a `throw` the run holds keeps its target.
-pub(super) fn keep_held_jump<F, R>(f: F) -> R
+/// Run `f`, which calls Ruby, so the run's pending `throw` keeps its target.
+pub(super) fn keep_pending_jump<F, R>(f: F) -> R
 where
     F: FnOnce() -> R,
 {

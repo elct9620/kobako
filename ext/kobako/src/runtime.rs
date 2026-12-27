@@ -85,7 +85,8 @@ fn root_exit_of(
 
 /// `error` as the run's trace names an exception, by its class and
 /// message; `None` for what is no exception, as a `throw`. Either reads empty
-/// where Ruby cannot answer it, and an interrupt landing meanwhile is held.
+/// where Ruby cannot answer it, and an interrupt landing meanwhile is left
+/// pending.
 pub(crate) fn exception_of(ruby: &Ruby, error: &MagnusError) -> Option<Exception> {
     match error.error_type() {
         ErrorType::Jump(_) => None,
@@ -100,7 +101,7 @@ pub(crate) fn exception_of(ruby: &Ruby, error: &MagnusError) -> Option<Exception
                 .and_then(|message| to_utf8(ruby, message));
             Some(Exception::new(
                 class,
-                run::ok_or_hold(ruby, message).unwrap_or_default(),
+                run::ok_or_set_pending(ruby, message).unwrap_or_default(),
             ))
         }
     }
@@ -124,7 +125,9 @@ fn class_name_of(ruby: &Ruby, class: impl IntoValue) -> String {
     let name = class
         .into_value_with(ruby)
         .funcall::<_, _, Option<String>>("name", ());
-    run::ok_or_hold(ruby, name).flatten().unwrap_or_default()
+    run::ok_or_set_pending(ruby, name)
+        .flatten()
+        .unwrap_or_default()
 }
 
 /// `kind` arrives as a Symbol so the registry never names the wire's

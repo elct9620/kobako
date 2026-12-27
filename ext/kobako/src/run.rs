@@ -1,22 +1,22 @@
-//! The runs in progress: which `Fiber` each is on, what it keeps, and what it
-//! holds for the host app.
+//! The runs in progress: which `Fiber` each is on, what it keeps, and what is
+//! pending on it for the host app.
 //!
-//! A run holds what a host app's callback raises that is not a
+//! A run leaves pending what a host app's callback raises that is not a
 //! `StandardError`: `Interrupt`, `exit`, `throw`, `Timeout`, and any interrupt
 //! delivered to the `Thread` while the run gives up the GVL. These belong to the
-//! host, so one is held instead of answering the guest with it, the invocation
-//! ends at its next host call, and the run raises it again once control is
-//! back in Ruby.
+//! host, so none answers the guest: the invocation ends at its next host call,
+//! and the run raises it again once control is back in Ruby.
 //!
 //! The runs are kept for the `Fiber` that started them, since a run's callbacks
 //! come back on that `Fiber` whatever native thread it is on, and another
 //! `Fiber`'s run on the same `Thread` is a run of its own. Each run, a nested one
-//! included, holds in a slot of its own, so a run nested in a callback never
-//! takes what the run around it holds. A nested invocation's end raises what
-//! it held in the outer callback, so the outer run holds it next; a guest
-//! block a service yields to hands it back to that service the same way. What
-//! a run held belongs to it alone: one ending by a panic drops it, and a
-//! `Fiber` outside any run holds nothing, since no run would raise it again.
+//! included, has a pending slot of its own, so a run nested in a callback never
+//! takes what is pending on the run around it. A nested invocation's end raises
+//! what was pending in the outer callback, so it is pending on the outer run
+//! next; a guest block a service yields to hands it back to that service the
+//! same way. What is pending on a run belongs to it alone: one ending by a panic
+//! drops it, and a `Fiber` outside any run has nothing pending, since no run
+//! would raise it again.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -404,7 +404,7 @@ impl Run {
                 ));
             }
             self.activation.parker.wait(look)?;
-            gvl::keep_held_jump(|| ruby.thread_check_ints())?;
+            gvl::keep_pending_jump(|| ruby.thread_check_ints())?;
         }
         Ok(())
     }
@@ -881,39 +881,45 @@ impl PendingError {
 // `pending` flag beside it.
 unsafe impl Send for PendingError {}
 
-/// Hold `error` unless it is a `StandardError`, which comes back for the
-/// callback to answer the guest with.
-pub(super) fn hold(ruby: &Ruby, error: MagnusError) -> Result<(), MagnusError> {
+/// Leave `error` pending unless it is a `StandardError`, which comes back for
+/// the callback to answer the guest with.
+pub(super) fn set_pending_unless_standard(
+    ruby: &Ruby,
+    error: MagnusError,
+) -> Result<(), MagnusError> {
     if error.is_kind_of(ruby.exception_standard_error()) {
         return Err(error);
     }
-    keep(error);
+    set_pending(error);
     Ok(())
 }
 
 /// What `result` answers, as `Result::ok`, for a question whose failure the
 /// callback reads as no answer: an interrupt that landed as Ruby was asked is
-/// no such failure, and is held.
-pub(super) fn ok_or_hold<T>(ruby: &Ruby, result: Result<T, MagnusError>) -> Option<T> {
+/// no such failure, and is left pending.
+pub(super) fn ok_or_set_pending<T>(ruby: &Ruby, result: Result<T, MagnusError>) -> Option<T> {
     result
         .map_err(|error| {
-            let _ = hold(ruby, error);
+            let _ = set_pending_unless_standard(ruby, error);
         })
         .ok()
 }
 
-/// Run what is pending on this `Thread`, holding what it raises, whatever its
-/// class: no callback asked for it, so no guest is answered with it.
-pub(super) fn hold_interrupts() {
+/// Take the interrupts this `Thread` has, as `rb_thread_check_ints` does,
+/// leaving what one raises pending, whatever its class: no callback asked for
+/// it, so no guest is answered with it.
+pub(super) fn check_interrupts() {
     let ruby = Ruby::get().expect("a Thread that was not given up holds the GVL");
     if let Err(error) = ruby.thread_check_ints() {
-        keep(error);
+        set_pending(error);
     }
 }
 
-/// Keep `error` for the host in the innermost run; the first one kept wins.
-/// Outside any run nothing would raise it again, so it goes.
-pub(super) fn keep(error: MagnusError) {
+/// Leave `error` pending in the innermost run, as wasmtime's
+/// `set_pending_exception` does in a Store, for the host to raise once the run
+/// ends; the first one set wins. Outside any run nothing would raise it again,
+/// so it goes.
+pub(super) fn set_pending(error: MagnusError) {
     let Some(activation) = innermost_activation() else {
         return;
     };
@@ -921,7 +927,7 @@ pub(super) fn keep(error: MagnusError) {
     activation.pending.store(true, Ordering::SeqCst);
 }
 
-/// Whether the run holds an error for the host, asked on the run's caller or
+/// Whether the run has an error pending for the host, asked on the run's caller or
 /// on its guest's thread.
 pub(super) fn pending() -> bool {
     match handoff::pending_flag() {
@@ -931,7 +937,7 @@ pub(super) fn pending() -> bool {
     }
 }
 
-/// Interrupt `task` when the run already holds what ends it, so no wait of
+/// Interrupt `task` when what ends the run is already pending, so no wait of
 /// the run outlasts the error and its guest stops, as Linux checks a pending
 /// signal as a task goes to sleep or returns to user mode.
 pub(super) fn interrupt_if_pending(task: &Task) {

@@ -79,7 +79,7 @@ impl Entry for RubyEntry {
 /// the name, a `Kobako::Egress::Connection`, or a
 /// `Kobako::Egress::Request`. A falsy answer or a raised StandardError
 /// refuses, so the guest's call fails and its script goes on; anything else
-/// it raises is held for the host.
+/// it raises is left pending for the host.
 struct RubyPolicy {
     receiver: Opaque<Value>,
     method: &'static str,
@@ -146,7 +146,7 @@ impl HeaderRewrite for RubyHeaders {
             to_request(&ruby, request)
                 .and_then(|request| rewrite.funcall::<_, _, RHash>("call", (request,)))
                 .and_then(|edits| to_edits(&ruby, edits))
-                .map_err(|error| gvl::hold_raised(&ruby, &error))
+                .map_err(|error| gvl::set_pending_raised(&ruby, &error))
         };
         // The exit names what was written, never a value.
         gvl::reenter_as_span("egress:headers", &[], ask, |answer| match answer {
@@ -194,7 +194,7 @@ fn to_edits(ruby: &Ruby, edits: RHash) -> Result<Vec<(String, HeaderEdit)>, Magn
 /// leaves. It answers a Hash of header names to the secret String each is
 /// set to, or `nil` to set none. A raised StandardError or another answer
 /// refuses the request, so the guest's call fails and its script goes on;
-/// anything else it raises is held for the host and refuses it too.
+/// anything else it raises is left pending for the host and refuses it too.
 struct RubyCredential {
     credential: Opaque<Value>,
 }
@@ -214,7 +214,7 @@ impl Credential for RubyCredential {
                         .map(|headers| to_secrets(&ruby, headers))
                         .transpose()
                 })
-                .map_err(|error| gvl::hold_raised(&ruby, &error))
+                .map_err(|error| gvl::set_pending_raised(&ruby, &error))
         };
         gvl::reenter_as_span("egress:credential", &[], ask, credential_exit)
             .unwrap_or(Err(None))
@@ -225,8 +225,8 @@ impl Credential for RubyCredential {
 /// What a `Kobako::Egress::Credential::Replace`'s block answers for `request`, asked
 /// only once the runtime's own `replace` has found the placeholder once, so a
 /// request carrying none never re-enters Ruby. A raised StandardError or
-/// another answer refuses the request; anything else it raises is held for
-/// the host and refuses it too.
+/// another answer refuses the request; anything else it raises is left pending
+/// for the host and refuses it too.
 fn ask_source(
     source: Opaque<Value>,
     request: &Request<'_>,
@@ -237,7 +237,7 @@ fn ask_source(
         to_request(&ruby, request)
             .and_then(|request| source.funcall::<_, _, Option<RString>>("call", (request,)))
             .map(|value| value.map(|value| Secret::new(crate::to_bytes(value))))
-            .map_err(|error| gvl::hold_raised(&ruby, &error))
+            .map_err(|error| gvl::set_pending_raised(&ruby, &error))
     };
     gvl::reenter_as_span("egress:credential", &[], ask, credential_exit)
         .unwrap_or(Err(None))
