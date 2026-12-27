@@ -66,6 +66,7 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 - `crates/kobako-wasmtime/src/testsuite.rs`
 - `crates/kobako-wasmtime/src/componentize.rs`
 - `crates/kobako-wasmtime/src/cache.rs`
+- `crates/kobako-wasmtime/src/cache/windows.rs`
 - `crates/kobako-wasmtime/src/abi.rs`
 - `crates/kobako-wasmtime/src/wasi.rs`
 - `crates/kobako-wasmtime/src/preview2/clocks.rs`
@@ -4806,3 +4807,15 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 | Given | a Guest Binary whose start function traps |
 | When | a Sandbox is constructed over it |
 | Then | the construction failure carries the trap's reason beside its frames |
+
+## `RT-475` A cache directory granting by a rule kobako cannot read is not trusted
+
+| Attribute | Value |
+| --- | --- |
+| refines | `RT-037` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Windows cache directory whose access list lets others write under a condition |
+| When | a runtime is built |
+| Then | the directory is neither read from nor written back into, and one that only denies others stays trusted |
