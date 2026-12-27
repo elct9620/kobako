@@ -418,12 +418,11 @@ fn io_pread(mrb: &Mrb, self_: Value, _args: &[Value]) -> Result<Value, Error> {
     let args = scan_args::<(Value, i64), (Option<Value>,), (), (), (), ()>(mrb)?;
     let (length, offset) = args.required;
     let (outbuf,) = args.optional;
-    let outbuf = match outbuf.filter(|value| !value.is_nil()) {
-        Some(value) => {
-            Some(RString::from_value(value).ok_or_else(|| errno::type_error(mrb, value))?)
-        }
-        None => None,
-    };
+    let outbuf = outbuf.filter(|value| !value.is_nil());
+    if let Some(value) = outbuf {
+        RString::from_value(value).ok_or_else(|| errno::type_error(mrb, value))?;
+        value.check_frozen(mrb)?;
+    }
     let fd = readable_fd(mrb, self_)?;
     let length = strbuf_length_of(mrb, length)?;
     let mut bytes = Vec::with_capacity(length.min(MAX_FILE_READ));
@@ -444,12 +443,12 @@ fn io_pread(mrb: &Mrb, self_: Value, _args: &[Value]) -> Result<Value, Error> {
     if bytes.is_empty() && length > 0 {
         return Err(crate::errno::eof_error(mrb));
     }
+    let read = str_from_read(mrb, &bytes)?.as_value();
     let Some(outbuf) = outbuf else {
-        return Ok(str_from_read(mrb, &bytes)?.as_value());
+        return Ok(read);
     };
-    outbuf.resize(mrb, 0)?;
-    outbuf.cat(mrb, &bytes)?;
-    Ok(outbuf.as_value())
+    outbuf.funcall::<_, _, Value>(mrb, c"replace", [read])?;
+    Ok(outbuf)
 }
 
 /// `pwrite(string, offset)` writes at `offset` without moving the position,
