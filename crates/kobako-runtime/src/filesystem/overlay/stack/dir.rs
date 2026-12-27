@@ -20,12 +20,14 @@ impl OverlayFs {
     fn cleanup_and_whiteout(&self, dir: &OverlayPath, name: &str) -> Result<(), Errno> {
         let (work, temp) = self.tempname()?;
         work.do_whiteout(&temp)?;
-        let is_dir = presence_of(dir, name)?.is_directory();
-        let flag = is_dir.then_some(RenameFlag::Exchange);
-        if let Err(err) = work.do_rename(&temp, dir, name, flag) {
-            self.cleanup_temp(work, &temp);
-            return Err(err);
-        }
+        let is_dir = presence_of(dir, name)
+            .and_then(|presence| {
+                let is_dir = presence.is_directory();
+                let flag = is_dir.then_some(RenameFlag::Exchange);
+                work.do_rename(&temp, dir, name, flag)?;
+                Ok(is_dir)
+            })
+            .inspect_err(|_| self.cleanup_temp(work, &temp))?;
         if is_dir {
             self.cleanup_temp(work, &temp);
         }
@@ -233,9 +235,44 @@ impl OverlayFs {
             _ => None,
         };
         old_upperdir.do_rename(old_name, &new_upperdir, new_name, flags)?;
+        #[cfg(test)]
+        super::super::testing::landed();
+        // The move landed, and a whiteout over nothing changes no answer, so one
+        // that cannot go stays, as `ovl_rename` takes no answer from the
+        // `ovl_cleanup` that ends it.
         if flags == Some(RenameFlag::Exchange) && !shown_below {
-            old_upperdir.do_unlink(old_name)?;
+            let _ = old_upperdir.do_unlink(old_name);
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::filesystem::{Filesystem, Tmpfs};
+
+    // The directory is held where the whiteout stands built and what it would
+    // hide is still to be asked, as another call holds it at a run's deadline.
+    // @behavior FS-250
+    #[test]
+    fn a_removal_cut_short_leaves_no_whiteout_in_the_workdir() {
+        let instance = || Filesystem::new(Tmpfs::new()).expect("the instance must stand");
+        let fs =
+            OverlayFs::new(vec![instance()], Some(instance())).expect("the Overlay must stack");
+        let (work, _) = fs.tempname().expect("the workdir must name a change");
+        work.do_mkdir("dir").expect("the directory must be made");
+        let dir = work.open_dir("dir").expect("the directory must open");
+        let held = dir.dentry().inode_lock().expect("the lock must be taken");
+        let hidden = fs.cleanup_and_whiteout(&dir, "name");
+        drop(held);
+        let left = work.entries().expect("the workdir must list");
+        let left: Vec<_> = left.into_iter().map(|entry| entry.name).collect();
+        assert_eq!(
+            (hidden.is_err(), left),
+            (true, vec!["dir".to_string()]),
+            "a removal through an Overlay whose directory cannot be asked must fail and leave \
+             nothing it built in the upper"
+        );
     }
 }

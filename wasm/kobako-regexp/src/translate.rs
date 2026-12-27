@@ -9,15 +9,19 @@
 //! What the engine cannot answer as MRI would is refused here rather than
 //! answered differently.
 
+mod calls;
 mod classes;
 mod fold;
 mod pieces;
 mod repeat;
+mod set;
 
 use std::fmt::Write as _;
+use std::ops::Range;
 
 use pieces::{Charset, Piece, Pieces};
 use repeat::Quantity;
+use set::FoldedSet;
 
 /// MRI `Regexp` option bits. The Rust gem exposes these rather than
 /// the engine's internal mask, so `Regexp#options` reads back as MRI does.
@@ -46,11 +50,59 @@ pub(crate) fn parse_flag_string(flags: &str) -> Option<i64> {
     })
 }
 
+/// A source as the engine's pattern.
+pub(crate) struct Translated {
+    pub(crate) pattern: String,
+    /// The pattern whose `^` never matches after a final newline, as MRI's
+    /// never does and `pattern`'s does. Only a match reaching the end of a
+    /// text that ends in a newline can tell the two apart. `None` when no
+    /// match can.
+    pub(crate) exact: Option<String>,
+}
+
+/// The engine's pattern, or MRI's reason for refusing the source.
+///
+/// An exact `^` takes a look-ahead, which gives up the engine's linear
+/// matching. It is written at once only where the source has given that up
+/// already, and where its own look-arounds could let a `^` decide a match
+/// that ends elsewhere.
+pub(crate) fn pattern(source: &str, options: i64) -> Result<Translated, String> {
+    let has_line_start = Pieces::new(source, options & EXTENDED != 0, 0)
+        .any(|piece| matches!(piece, Piece::Text("^")));
+    if has_line_start && looks_beyond_its_match(source, options & EXTENDED != 0) {
+        return Ok(Translated {
+            pattern: write_pattern(source, options, true)?,
+            exact: None,
+        });
+    }
+    Ok(Translated {
+        pattern: write_pattern(source, options, false)?,
+        exact: has_line_start
+            .then(|| write_pattern(source, options, true))
+            .transpose()?,
+    })
+}
+
+/// Whether text outside a match, or where the search started, may decide it:
+/// by a look-around, an atomic or possessive part, a condition, `\G` or `\K`.
+fn looks_beyond_its_match(source: &str, extended: bool) -> bool {
+    let mut after_repeat = false;
+    Pieces::new(source, extended, 0).any(|piece| {
+        let possessive = after_repeat && matches!(piece, Piece::Quantifier("+"));
+        after_repeat = matches!(piece, Piece::Quantifier(_) | Piece::Interval { .. });
+        possessive
+            || match piece {
+                Piece::Open(text) => text != "(?:",
+                Piece::NumberedCondition(_) | Piece::NamedCondition { .. } => true,
+                Piece::Escape { letter, .. } => matches!(letter, 'G' | 'K'),
+                _ => false,
+            }
+    })
+}
+
 /// The engine's multiline flag is always set so `^` / `$` match per line as
 /// in Ruby; Ruby's `/m` maps to the engine's `s` (DOTALL) flag.
-///
-/// The answer is the engine's pattern, or MRI's reason for refusing the source.
-pub(crate) fn pattern(source: &str, options: i64) -> Result<String, String> {
+fn write_pattern(source: &str, options: i64, exact_line_start: bool) -> Result<String, String> {
     let mut out = String::with_capacity(source.len() + 8);
     out.push_str("(?m");
     if options & IGNORECASE != 0 {
@@ -74,7 +126,10 @@ pub(crate) fn pattern(source: &str, options: i64) -> Result<String, String> {
     };
     let has_calls = Pieces::new(source, extended, captures)
         .any(|piece| matches!(piece, Piece::NamedReference { kind: 'g', .. }));
-    let mut rewriter = Rewriter::new(&names, has_calls, out);
+    if has_calls && calls::calls_itself(Pieces::new(source, extended, captures), &names) {
+        return Err("a group that calls itself is not supported here".to_string());
+    }
+    let mut rewriter = Rewriter::new(&names, has_calls, exact_line_start, out);
     let mut pieces =
         Pieces::new(source, extended, captures).ignoring_case(options & IGNORECASE != 0);
     while let Some(piece) = pieces.next() {
@@ -120,6 +175,8 @@ enum Role {
     /// An alternation or an isolated option leaves nothing to repeat.
     Boundary,
     Unit,
+    /// An anchor written with a look-around, repeated as one is.
+    LookAround,
     Opening {
         look_around: bool,
     },
@@ -152,8 +209,11 @@ enum Repeat {
 /// Writes the engine's pattern, keeping what a later piece reaches back for.
 struct Rewriter<'n, 's> {
     names: &'n [(&'s str, Vec<usize>)],
-    /// Whether the source calls a subexpression, so it may recurse.
+    /// Whether the source calls a subexpression, so a group may be read at more
+    /// than one level.
     has_calls: bool,
+    /// Whether `^` is kept from matching after a final newline.
+    exact_line_start: bool,
     out: String,
     /// The source itself comes first, so this is never empty.
     groups: Vec<OpenGroup>,
@@ -179,21 +239,28 @@ struct Rewriter<'n, 's> {
 }
 
 /// A case-insensitive class being read.
+#[derive(Default)]
 struct FoldedClass {
     /// Where it starts in `out`.
     start: usize,
-    /// The characters written inside it.
-    chars: Vec<char>,
-    /// Where each class inside it the engine must not fold was written in
-    /// `out`.
-    unfolded_classes: Vec<(usize, usize)>,
+    /// The characters and ranges written inside it, nested classes' included.
+    written: String,
+    /// Where in it, from its start, each part was written that MRI folds
+    /// within ASCII alone.
+    ascii_folded: Vec<Range<usize>>,
 }
 
 impl<'n, 's> Rewriter<'n, 's> {
-    fn new(names: &'n [(&'s str, Vec<usize>)], has_calls: bool, out: String) -> Self {
+    fn new(
+        names: &'n [(&'s str, Vec<usize>)],
+        has_calls: bool,
+        exact_line_start: bool,
+        out: String,
+    ) -> Self {
         Self {
             names,
             has_calls,
+            exact_line_start,
             out,
             groups: vec![OpenGroup {
                 start: 0,
@@ -236,26 +303,21 @@ impl<'n, 's> Rewriter<'n, 's> {
             _ => self.close_literal_run(false)?,
         }
         self.folding = folding;
-        match piece {
-            Piece::ClassOpen(_) if folding => {
-                self.folded_class = Some(FoldedClass {
-                    start: self.out.len(),
-                    chars: Vec::new(),
-                    unfolded_classes: Vec::new(),
-                })
-            }
-            Piece::ClassText(text) => {
-                if let Some(class) = self.folded_class.as_mut() {
-                    class.chars.extend(text.chars());
-                }
-            }
-            _ => {}
+        let start = self.out.len();
+        if folding && matches!(piece, Piece::ClassOpen(_)) {
+            self.folded_class = Some(FoldedClass {
+                start,
+                ..FoldedClass::default()
+            });
         }
         let closes_class = matches!(piece, Piece::ClassClose);
-        let start = self.out.len();
+        let writes_in_class = piece.writes_in_class();
         let role = self.push_piece(piece)?;
+        if let Some(class) = self.folded_class.as_mut().filter(|_| writes_in_class) {
+            class.written.push_str(&self.out[start..]);
+        }
         if closes_class {
-            self.close_folded_class();
+            self.close_folded_class()?;
         }
         let grouped_repeat = match role {
             Role::Closing => self.take_grouped_repeat(),
@@ -271,6 +333,10 @@ impl<'n, 's> Rewriter<'n, 's> {
             Role::Inert | Role::Repeat => {}
             Role::Boundary => self.unit_start = None,
             Role::Unit => self.unit_start = Some(start),
+            Role::LookAround => {
+                self.unit_start = Some(start);
+                self.unit_is_look_around = true;
+            }
             Role::Opening { look_around } => {
                 self.groups.push(OpenGroup {
                     start,
@@ -326,6 +392,13 @@ impl<'n, 's> Rewriter<'n, 's> {
                 if text.starts_with('#') && !text.ends_with('\n') {
                     self.out.push('\n');
                 }
+                // A `?` or `+` modifies only the quantifier it touches. MRI
+                // drops the comments before it reads, so a blank alone parts them.
+                if self.repeat != Repeat::None
+                    && text.starts_with(|c: char| c.is_ascii_whitespace())
+                {
+                    self.repeat = Repeat::Settled;
+                }
                 Role::Inert
             }
             Piece::ClassText(text) => {
@@ -357,14 +430,15 @@ impl<'n, 's> Rewriter<'n, 's> {
                 Role::of_text(in_class)
             }
             Piece::Property {
-                text,
                 name,
                 negated,
                 in_class,
             } => {
-                match classes::property(name, negated) {
-                    Some(class) => self.out.push_str(&class),
-                    None => self.out.push_str(text),
+                if let Some(class) = classes::property(name, negated) {
+                    self.out.push_str(&class);
+                } else {
+                    let letter = if negated { 'P' } else { 'p' };
+                    let _ = write!(self.out, r"\{letter}{{{name}}}");
                 }
                 Role::of_text(in_class)
             }
@@ -374,14 +448,10 @@ impl<'n, 's> Rewriter<'n, 's> {
                 charset,
             } => {
                 let start = self.out.len();
-                self.out.push_str(&classes::posix_bracket(
-                    name,
-                    negated,
-                    charset,
-                    self.folding,
-                )?);
-                if classes::is_unfolded_posix_bracket(name, negated, charset, self.folding) {
-                    self.keep_unfolded(start, true);
+                self.out
+                    .push_str(&classes::posix_bracket(name, negated, charset)?);
+                if classes::is_ascii_posix_bracket(name, charset) {
+                    self.fold_within_ascii(start, true);
                 }
                 Role::Inert
             }
@@ -413,6 +483,10 @@ impl<'n, 's> Rewriter<'n, 's> {
             Piece::Text("|") => {
                 self.out.push('|');
                 Role::Boundary
+            }
+            Piece::Text("^") if self.exact_line_start => {
+                self.out.push_str(r"^(?:(?!\z)|\A)");
+                Role::LookAround
             }
             Piece::Close => Role::Closing,
             Piece::Options {
@@ -491,9 +565,19 @@ impl<'n, 's> Rewriter<'n, 's> {
                 let start = self.out.len();
                 self.out.push_str(&classes::word_boundary(letter, charset)?);
                 if charset == Charset::Ascii {
-                    self.keep_unfolded(start, false);
+                    self.fold_within_ascii(start, false);
                 }
                 Role::Unit
+            }
+            // The engine's own reaches back over every final newline, where
+            // MRI's passes over one.
+            Piece::Escape {
+                letter: 'Z',
+                in_class: false,
+                ..
+            } => {
+                self.out.push_str(r"(?=\n?\z)");
+                Role::LookAround
             }
             Piece::Escape {
                 letter,
@@ -539,8 +623,8 @@ impl<'n, 's> Rewriter<'n, 's> {
     /// `\k<name+level>` names the group at a recursion level relative to the
     /// reference. With no subexpression call there is one level, so level zero
     /// is the group itself and any other level matches nothing. The engine
-    /// has no levels, so a pattern that recurses, or a name several groups
-    /// share, is refused.
+    /// has no levels, so a pattern with a call, or a name several groups share,
+    /// is refused.
     fn push_leveled_reference(&mut self, name: &str, level: i64) -> Result<(), String> {
         if self.has_calls || find_shared_numbers(self.names, name).is_some() {
             return Err("a backreference with a level is not supported here".to_string());
@@ -563,26 +647,28 @@ impl<'n, 's> Rewriter<'n, 's> {
         charset: Charset,
     ) -> Result<(), String> {
         let start = self.out.len();
-        match classes::shorthand(letter, in_class, charset)? {
-            Some(replacement) => self.out.push_str(&replacement),
-            None => {
+        match (classes::shorthand(letter, in_class, charset)?, letter) {
+            (Some(replacement), _) => self.out.push_str(&replacement),
+            // A word's edge to the engine, and themselves to MRI.
+            (None, '<' | '>') => self.out.push(letter),
+            (None, 'e') if in_class => self.push_code_point(0x1b),
+            (None, 'b') if in_class => self.push_code_point(0x08),
+            (None, _) => {
                 self.out.push('\\');
                 self.out.push(letter);
             }
         }
-        if classes::is_ascii_shorthand(letter, charset) {
-            self.keep_unfolded(start, in_class);
+        if classes::is_ascii_word(letter, charset) {
+            self.fold_within_ascii(start, in_class);
         }
         Ok(())
     }
 
-    /// Keeps the engine from folding a class whose text already holds what
-    /// MRI matches case-insensitively: an ASCII class, which MRI never folds
-    /// beyond ASCII where the engine adds `ſ` to `s` and `K` (Kelvin) to `k`,
-    /// or a case bracket written out folded. Outside a class the text just
-    /// written is shielded from case-insensitivity; inside one it is set aside
-    /// for the class to write apart when it closes.
-    fn keep_unfolded(&mut self, start: usize, in_class: bool) {
+    /// Keeps an ASCII class just written from reaching beyond ASCII, where the
+    /// engine adds `ſ` to `s` and `K` (Kelvin) to `k`. Outside a class it is
+    /// shielded from case-insensitivity, as each holds both cases already;
+    /// inside one the class works out what it holds as it closes.
+    fn fold_within_ascii(&mut self, start: usize, in_class: bool) {
         if !self.folding {
             return;
         }
@@ -590,7 +676,9 @@ impl<'n, 's> Rewriter<'n, 's> {
             self.out.insert_str(start, "(?-i:");
             self.out.push(')');
         } else if let Some(class) = self.folded_class.as_mut() {
-            class.unfolded_classes.push((start, self.out.len()));
+            class
+                .ascii_folded
+                .push(start - class.start..self.out.len() - class.start);
         }
     }
 
@@ -687,55 +775,23 @@ impl<'n, 's> Rewriter<'n, 's> {
         Ok(())
     }
 
-    /// A class that writes a character folding to several, a range's ends
-    /// included, adds that fold as an alternative. A negated class adds none,
-    /// and neither does a character a range only spans.
-    ///
-    /// A class inside it the engine must not fold is written apart from the
-    /// folded rest, and a
-    /// negated class then becomes any one character the positive one refuses.
-    fn close_folded_class(&mut self) {
+    /// Writes a class as what it holds once folded, with the fold of each
+    /// character it writes that folds to several as an alternative. A negated
+    /// class adds none, and neither does a set it names, such as `\W`, whose
+    /// folds MRI adds for some texts and not for others.
+    fn close_folded_class(&mut self) -> Result<(), String> {
         let Some(class) = self.folded_class.take() else {
-            return;
+            return Ok(());
         };
-        let negated = class.chars.first() == Some(&'^');
-        let folds = if negated {
-            Vec::new()
-        } else {
-            fold::class_folds(&class.chars)
-        };
-        if folds.is_empty() && class.unfolded_classes.is_empty() {
-            return;
-        }
         let text = self.out.split_off(class.start);
-        let mut alternatives = Vec::new();
-        if class.unfolded_classes.is_empty() {
-            alternatives.push(text);
-        } else {
-            let mut rest = String::new();
-            let mut ascii = String::from("[");
-            let mut at = class.start;
-            for &(from, to) in &class.unfolded_classes {
-                rest.push_str(&text[at - class.start..from - class.start]);
-                ascii.push_str(&text[from - class.start..to - class.start]);
-                at = to;
-            }
-            rest.push_str(&text[at - class.start..]);
-            ascii.push(']');
-            let body = &rest[1..rest.len() - 1];
-            let body = body.strip_prefix('^').unwrap_or(body);
-            if !body.is_empty() {
-                alternatives.push(format!("[{body}]"));
-            }
-            alternatives.push(format!("(?-i:{ascii})"));
+        let set = FoldedSet::read(&text, &class.written, &class.ascii_folded)?;
+        self.out.push_str(&set.write());
+        let folds = fold::class_folds(|c| set.writes(c));
+        if !folds.is_empty() {
+            self.out.insert_str(class.start, "(?:");
+            let _ = write!(self.out, "|{})", folds.join("|"));
         }
-        alternatives.extend(folds);
-        let positive = format!("(?:{})", alternatives.join("|"));
-        if negated && !class.unfolded_classes.is_empty() {
-            let _ = write!(self.out, "(?:(?!{positive})(?s:.))");
-        } else {
-            self.out.push_str(&positive);
-        }
+        Ok(())
     }
 
     fn write_quantified_unit(&mut self, start: usize) {
@@ -961,7 +1017,7 @@ mod tests {
     fn leaves_non_shorthand_escapes_untouched() {
         assert_eq!(translate(r"\Aword\z", 0), r"(?m)\Aword\z");
         assert_eq!(translate(r"a\.b", 0), r"(?m)a\.b");
-        assert_eq!(translate(r"[\b]", 0), r"(?m)[\b]");
+        assert_eq!(translate(r"[\n]", 0), r"(?m)[\n]");
     }
 
     // @behavior RX-273
@@ -1016,6 +1072,8 @@ mod tests {
     }
 
     fn translate(source: &str, options: i64) -> String {
-        pattern(source, options).expect("the pattern is not refused")
+        pattern(source, options)
+            .expect("the pattern is not refused")
+            .pattern
     }
 }

@@ -22,6 +22,7 @@ use kobako_runtime::filesystem::{
     DentryOperations, DirEntry, FileOperations, FileSystemType, FileType, Filesystem, Finish,
     Iattr, InodeOperations, Kiocb, Kstat, Lookup, OpenHow, RenameFlag,
 };
+use kobako_runtime::sched::{Task, TaskId};
 use kobako_runtime::trace::{EXCEPTION, Key, Value as TraceValue};
 use kobako_runtime::vfs::{
     Dentry, DirContext, Identity, Inode, NAME_MAX, Whence, fileid_to_ino, generic_file_llseek,
@@ -51,14 +52,14 @@ pub(crate) struct RubyFilesystem {
 
 impl RubyFilesystem {
     /// The object as a Filesystem, when it answers `open` and `stat`; what
-    /// its `exclusive?` raises comes back to the mount.
+    /// it raises as it is asked comes back to the mount.
     pub(crate) fn from_value(value: Value) -> Result<Option<Self>, magnus::Error> {
-        let answers = |name| value.respond_to(name, false).unwrap_or(false);
-        if !(answers("open") && answers("stat")) {
+        let answers = |name| value.respond_to(name, false);
+        if !(answers("open")? && answers("stat")?) {
             return Ok(None);
         }
         let exclusive =
-            answers("exclusive?") && value.funcall::<_, _, Value>("exclusive?", ())?.to_bool();
+            answers("exclusive?")? && value.funcall::<_, _, Value>("exclusive?", ())?.to_bool();
         Ok(Some(Self {
             object: Opaque::from(value),
             dev: get_anon_bdev(),
@@ -149,10 +150,10 @@ fn ask_or<T>(
     let ask = || {
         let ruby = Ruby::get().expect("Ruby handle unavailable in a Filesystem call");
         let object: Value = ruby.get_inner(object);
-        if !object.respond_to(name, false).unwrap_or(false) {
+        if !run::ok_or_set_pending(&ruby, object.respond_to(name, false)).unwrap_or(false) {
             return fallback;
         }
-        answer(&ruby, object).map_err(|err| match run::hold(&ruby, err) {
+        answer(&ruby, object).map_err(|err| match run::set_pending_unless_standard(&ruby, err) {
             Err(err) => to_error(&ruby, &err),
             // The invocation ends before the guest reads this.
             Ok(()) => Errno::Other(String::new()),
@@ -192,7 +193,7 @@ fn change_if_answered(object: Opaque<Value>, name: &str) -> Result<(), Errno> {
 /// run's trace names one, for the host app alone.
 fn to_error(ruby: &Ruby, err: &MagnusError) -> Errno {
     err.value()
-        .and_then(|exception| errno_of(exception.class()))
+        .and_then(|exception| run::ok_or_set_pending(ruby, errno_of(exception.class())).flatten())
         .unwrap_or_else(|| {
             Errno::Other(
                 exception_of(ruby, err)
@@ -290,10 +291,12 @@ impl RubyFilesystem {
         let inode = dentry.inode().ok_or(Errno::NotFound)?;
         let private = inode
             .private()
-            .get_or_init(|| Arc::new(OpenRubyFile::default()))
+            .get_or_init(|| Arc::new(OpenRubyFiles::default()))
             .clone();
-        if let Ok(open) = private.downcast::<OpenRubyFile>() {
-            *open.0.lock().unwrap_or_else(PoisonError::into_inner) = Arc::downgrade(&file.file);
+        if let Ok(files) = private.downcast::<OpenRubyFiles>() {
+            let mut files = files.0.lock().unwrap_or_else(PoisonError::into_inner);
+            files.retain(|(_, file)| file.strong_count() > 0);
+            files.push((Task::current().id(), Arc::downgrade(&file.file)));
         }
         Ok(Box::new(file))
     }
@@ -558,22 +561,34 @@ struct RubyFile {
     closed: bool,
 }
 
-/// The file open on a dentry. A dentry holds at most one, as `revalidate`
-/// has the next walk take a dentry of its own once one is open.
+/// The files open on a dentry, each beside the task whose run opened it. A
+/// walk takes a dentry of its own once one is open, as `revalidate` has it,
+/// so only an Overlay's Layer, whose dentries its runs share, holds several.
 #[derive(Default)]
-struct OpenRubyFile(Mutex<Weak<PinnedValue>>);
+struct OpenRubyFiles(Mutex<Vec<(TaskId, Weak<PinnedValue>)>>);
 
-/// The file open on `dentry`, while one is.
+/// The files open on `dentry`, once it had one.
+fn open_files(dentry: &Dentry) -> Option<Arc<OpenRubyFiles>> {
+    let private = dentry.inode()?.private().get()?.clone();
+    private.downcast::<OpenRubyFiles>().ok()
+}
+
+/// The file this run has open on `dentry`. Another run's stays that run's: it
+/// closes when that run says, and Ruby frees it once that run ends.
 fn find_open_file(dentry: &Dentry) -> Option<Arc<PinnedValue>> {
-    let inode = dentry.inode()?;
-    let open = inode
-        .private()
-        .get()?
-        .clone()
-        .downcast::<OpenRubyFile>()
-        .ok()?;
-    let file = open.0.lock().unwrap_or_else(PoisonError::into_inner);
-    file.upgrade()
+    let files = open_files(dentry)?;
+    let files = files.0.lock().unwrap_or_else(PoisonError::into_inner);
+    let task = Task::current().id();
+    let mut opened = files.iter().rev().filter(|(opener, _)| *opener == task);
+    opened.find_map(|(_, file)| file.upgrade())
+}
+
+/// Whether any run has a file open on `dentry`.
+fn has_open_file(dentry: &Dentry) -> bool {
+    open_files(dentry).is_some_and(|files| {
+        let files = files.0.lock().unwrap_or_else(PoisonError::into_inner);
+        files.iter().any(|(_, file)| file.strong_count() > 0)
+    })
 }
 
 /// The backend changes outside the runtime, so a dentry someone holds is
@@ -584,7 +599,7 @@ fn find_open_file(dentry: &Dentry) -> Option<Arc<PinnedValue>> {
 /// itself, so a walk finding a dentry one is open on takes one of its own.
 impl DentryOperations for RubyFilesystem {
     fn revalidate(&self, _dir: &dyn InodeOperations, dentry: &Dentry) -> Result<bool, Errno> {
-        if find_open_file(dentry).is_some() {
+        if has_open_file(dentry) {
             return Ok(false);
         }
         if self.exclusive {
@@ -603,10 +618,12 @@ impl DentryOperations for RubyFilesystem {
     }
 
     /// Answering whether a name holds costs a `stat`, as finding it does, so
-    /// nothing is gained by keeping it, as FUSE's `entry_timeout=0` keeps none;
-    /// an exclusive one keeps every name, as nothing asks again.
-    fn delete(&self, _dentry: &Dentry) -> bool {
-        !self.exclusive
+    /// nothing is gained by keeping it, as FUSE's `entry_timeout=0` keeps none.
+    /// An exclusive one keeps each name it found, as nothing asks again, and
+    /// none it found nothing at: the object may have made what stands there
+    /// and then failed to say so.
+    fn delete(&self, dentry: &Dentry) -> bool {
+        !self.exclusive || dentry.inode().is_none()
     }
 }
 

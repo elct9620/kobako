@@ -86,6 +86,24 @@ class TestRegexpRefusedSyntax < Minitest::Test
     ["(?~abc)", "(?~|abc|x)", "(?~|)", "(?~)"].each { |source| assert_refused source }
   end
 
+  # @behavior RX-343
+  def test_a_group_that_calls_itself_is_refused
+    ['(?<p>\\\\((?:[^()]|\\\\g<p>)*\\\\))', '(?<a>x\\\\g<b>?)(?<b>y\\\\g<a>?)', '(?<a>x(?<b>y\\\\g<a>?))',
+     '(a\\\\g<1>?)', '(a\\\\g<-1>?)', '\\\\g<+1>(a\\\\g<1>?)', 'a\\\\g<0>?', "(?<a>x\\\\g'a'?)"].each do |source|
+      assert_refused source
+    end
+  end
+
+  # @behavior RX-343
+  def test_a_call_that_never_comes_back_to_its_own_group_still_matches
+    {
+      '/(?<d>\d+)-\g<d>/.match("1-22")' => %w[1-22 22], '/(?<a>x)(?<b>y\g<a>)\g<b>/.match("xyxyx")' => %w[xyxyx x yx],
+      '/(a)(?:\g<1>)\g<-1>/.match("aaa")' => %w[aaa a], '/\g<n>(?<n>a)/.match("aa")' => %w[aa a]
+    }.each do |code, expected|
+      assert_equal expected, eval_regexp("#{code}.to_a"), "#{code} must match through its calls, as CRuby's does"
+    end
+  end
+
   private
 
   def assert_refused(source)

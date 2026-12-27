@@ -43,4 +43,52 @@ class TestRegexpStringSplit < Minitest::Test
     assert_equal [%w[a b], %w[a b]], eval_regexp('["a,b,,".split(/,/), "a,b,,".split(/,/, 0)]'),
                  "String#split on a pattern with no limit or a limit of zero must drop the trailing empty fields"
   end
+
+  # @behavior RX-333
+  def test_an_empty_string_has_no_field
+    assert_equal [[], [], [], []],
+                 eval_regexp('["".split(/,/), "".split(/,/, 0), "".split(/,/, -1), "".split(/,/, 2)]'),
+                 "an empty String split on a pattern must answer an empty Array whatever the limit"
+  end
+
+  # Each split's fields as its block took them, beside whether it answered the
+  # String itself.
+  SPLITS_WITH_A_BLOCK = <<~RUBY
+    text = "a,b,,c,,"
+    [[/,/], [/,/, -1], [/(,)/, 2], [","], []].map do |args|
+      fields = []
+      answer = text.split(*args) { |field| fields << field }
+      [answer.equal?(text), fields == text.split(*args), fields.size]
+    end + ["a,b".split(/,/) { |field| break field }]
+  RUBY
+
+  # @behavior RX-330
+  def test_a_block_takes_each_field
+    assert_equal [[true, true, 4], [true, true, 6], [true, true, 3], [true, true, 4], [true, true, 1], "a"],
+                 eval_regexp(SPLITS_WITH_A_BLOCK),
+                 "String#split with a block must hand it the fields the array would hold and answer the String"
+  end
+
+  # What stands past the first match exceeds the backtracking limit.
+  FIRST_MATCH_ONLY = <<~RUBY
+    text = "a" + "x" * 40
+    pattern = /a|(?:x+x+)+y(?=z)/
+    [text.sub(pattern, "b") == "b" + "x" * 40, text.split(pattern, 2) == ["", "x" * 40],
+     text.scan(pattern) { |match| break match },
+     begin; text.gsub(pattern, "b"); rescue RegexpError; "refused"; end]
+  RUBY
+
+  # @behavior RX-329
+  def test_a_method_searches_no_further_than_it_needs
+    assert_equal [true, true, "a", "refused"], eval_regexp(FIRST_MATCH_ONLY),
+                 "String#sub, #split with a limit, and #scan left at its first match must not search past it, " \
+                 "where the pattern exceeds its backtracking limit as #gsub finds out"
+  end
+
+  # @behavior RX-329
+  def test_single_substitutions_over_many_matches_hold_one
+    sandbox = Kobako::Sandbox.new(wasm_path: REGEXP_WASM, memory_limit: 2 << 20)
+    assert_equal 2_000, sandbox.eval("t = 'word ' * 2_000; count = 0; count += 1 while t.sub!(/w/, 'x'); count").value,
+                 "a loop of String#sub! over 10 KB of 2000 matches must finish within a 2 MiB memory_limit"
+  end
 end

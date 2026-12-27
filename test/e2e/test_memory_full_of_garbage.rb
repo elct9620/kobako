@@ -33,6 +33,20 @@ class TestE2EMemoryFullOfGarbage < Minitest::Test
     end
   end
 
+  # A service yielding +sizes+ bytes at a time, each more than the last.
+  class Rows
+    SIZES = (0...60).map { |step| 10_000 + (step * 4_000) }.freeze
+
+    def each = SIZES.each { |size| yield "r" * size }
+  end
+
+  # @behavior S-342
+  def test_a_value_a_service_yields_lands
+    sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM, memory_limit: BUDGET).bind("Rows", Rows.new)
+
+    assert_empty refusals_of("Rows.each { |row| row }") { sandbox }, refused("Rows.each { |row| row }")
+  end
+
   FILE_CALLS = [
     "file.read", "file.read(300_000)", "file.gets(nil)", "file.pread(300_000, 0)",
     "100.times { out.write('x' * 65_536); out.rewind }"
@@ -88,6 +102,15 @@ class TestE2EMemoryFullOfGarbage < Minitest::Test
     end
 
     assert_empty refusals, refused("Net::HTTP.get of 300 KB")
+  end
+
+  # @behavior S-342
+  def test_a_read_of_a_responses_headers_lands
+    refusals = with_repeating_http_server("", "x-long: #{"h" * 120_000}\r\n") do |port|
+      refusals_of("Net::HTTP.get('127.0.0.1', '/', #{port})") { http_sandbox(port, memory_limit: BUDGET) }
+    end
+
+    assert_empty refusals, refused("Net::HTTP.get answered 120 KB of headers")
   end
 
   private

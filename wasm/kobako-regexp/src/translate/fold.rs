@@ -182,11 +182,6 @@ const SIMPLE: [(char, char); 59] = [
 /// spells too many ways to write out.
 const MAX_SPELLINGS_LEN: usize = 4096;
 
-/// Each character that folds to several, with what it folds to.
-pub(super) fn multi_folds() -> impl Iterator<Item = (char, &'static str)> {
-    MULTI.iter().copied()
-}
-
 fn multi_fold(c: char) -> Option<&'static str> {
     MULTI
         .iter()
@@ -299,16 +294,14 @@ fn write_spellings(run: &[char], at: usize, out: &mut String) -> Result<(), &'st
 }
 
 /// The alternatives a case-insensitive class adds: the fold of each
-/// character it names that folds to more than one.
-pub(super) fn class_folds(named: &[char]) -> Vec<String> {
+/// character it `writes` that folds to more than one.
+pub(super) fn class_folds(writes: impl Fn(char) -> bool) -> Vec<String> {
     let mut folds: Vec<String> = Vec::new();
-    for &c in named {
-        if let Some(folded) = multi_fold(c) {
-            let mut text = String::new();
-            push_fold(&mut text, folded);
-            if !folds.contains(&text) {
-                folds.push(text);
-            }
+    for (_, folded) in MULTI.iter().filter(|(c, _)| writes(*c)) {
+        let mut text = String::new();
+        push_fold(&mut text, folded);
+        if !folds.contains(&text) {
+            folds.push(text);
         }
     }
     folds
@@ -344,7 +337,7 @@ mod tests {
     #[test]
     fn adds_the_folds_a_class_names() {
         assert_eq!(
-            class_folds(&['x', '\u{DF}', '\u{1E9E}']),
+            class_folds(|c| matches!(c, 'x' | '\u{DF}' | '\u{1E9E}')),
             vec!["ss".to_string()]
         );
     }

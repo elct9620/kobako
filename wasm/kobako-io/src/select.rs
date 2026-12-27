@@ -10,7 +10,7 @@ use beni::{Error, Integer, IntoValue, Mrb, RArray, RClass, Symbol, TryConvert, V
 use core::ffi::{c_int, c_short};
 use std::time::Duration;
 
-use crate::io::{Direction, time_interval_of};
+use crate::io::{Direction, Stream, time_interval_of};
 use crate::socket::Readiness;
 use crate::{descriptors, errno, socket};
 
@@ -176,7 +176,7 @@ fn io_wait(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
     } else {
         events_and_timeout_of(mrb, args)?
     };
-    if events & IO_READABLE != 0 && socket::holds_buffered(mrb, self_) {
+    if events & IO_READABLE != 0 && read_pending(mrb, self_) {
         return Ok(if fast {
             IO_READABLE.into_value(mrb)
         } else {
@@ -240,13 +240,19 @@ fn wait_for(mrb: &Mrb, self_: Value, args: &[Value], event: i64) -> Result<Value
     mrb.check_arity(args.len(), 0..=1)?;
     let timeout = args.first().copied();
     let targets = targets_of(mrb, self_, event)?;
-    if event == IO_READABLE && socket::holds_buffered(mrb, self_) {
+    if event == IO_READABLE && read_pending(mrb, self_) {
         return Ok(true.into_value(mrb));
     }
     Ok(match wait_for_ready(mrb, targets, timeout)? {
         0 => qnil().as_value(),
         _ => self_,
     })
+}
+
+/// Whether `io`, a stream or a socket, holds bytes its next read answers
+/// without waiting, as CRuby's `rb_io_read_pending` asks before `select(2)`.
+fn read_pending(mrb: &Mrb, io: Value) -> bool {
+    Stream::holds_buffered(mrb, io) || socket::holds_buffered(mrb, io)
 }
 
 /// What a wait on `io` watches for each of `events`, `IO::READABLE` and
@@ -380,7 +386,7 @@ fn io_s_select(mrb: &Mrb, _self: Value, _args: &[Value]) -> Result<Value, Error>
     }
     let buffered = watched_ios
         .iter()
-        .any(|w| w.events == POLLRDNORM && socket::holds_buffered(mrb, w.io));
+        .any(|w| w.events == POLLRDNORM && read_pending(mrb, w.io));
     let timeout = if buffered { 0 } else { millis };
     // Every call into the script, a `fileno` it defined among them, runs
     // before any socket is read for its descriptor, so a socket one closed
@@ -411,7 +417,7 @@ fn io_s_select(mrb: &Mrb, _self: Value, _args: &[Value]) -> Result<Value, Error>
     let (readable, writable) = (mrb.ary_new(), mrb.ary_new());
     let mut any = false;
     for (w, is_ready) in watched_ios.iter().zip(ready) {
-        let pending = w.events == POLLRDNORM && socket::holds_buffered(mrb, w.io);
+        let pending = w.events == POLLRDNORM && read_pending(mrb, w.io);
         if pending || is_ready {
             any = true;
             match w.events {

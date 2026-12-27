@@ -47,7 +47,10 @@ module Kobako
     # One rule an +:http+ endpoint judges a request by: whether it allows or
     # denies, its +method+ uppercase or +nil+ for any, and a +path+ pattern,
     # where <tt>*</tt> stands for one segment and <tt>**</tt> for any number.
-    # Each is given as a Symbol or a String; another class raises TypeError.
+    # Each is given as a Symbol or a String, and +:any+ is every method;
+    # another class raises TypeError. A path starting with neither <tt>/</tt>
+    # nor <tt>*</tt>, or a method that is no HTTP token, raises ArgumentError,
+    # as no request could match it.
     class HttpRule
       attr_reader :method, :path
 
@@ -55,7 +58,6 @@ module Kobako
       def allow? = @allow
 
       def initialize(allow:, method:, path:)
-        method = nil if method == :any
         @allow, @method, @path = Egress.normalize_rule(allow ? true : false, method, path)
         @method&.freeze
         @path.freeze

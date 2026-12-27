@@ -39,6 +39,16 @@ class TestRegexpStringSubstitution < Minitest::Test
                  "String#gsub keeps an unrecognised \\x escape as its two literal characters"
   end
 
+  # @behavior RX-332
+  def test_a_replacement_writes_the_match_and_the_text_around_it
+    replacement = "'<\\\\`|\\\\&|\\\\\\'>'"
+
+    assert_equal ["he<he|l|lo>lo", "he<he|l|lo><hel|l|o>o", "he<he|l|lo>lo"],
+                 eval_regexp("['hello'.sub(/l/, #{replacement}), 'hello'.gsub(/l/, #{replacement}), " \
+                             "'hello'.sub('l', #{replacement})]"),
+                 "a replacement must write the text before the match, the match, and the text after it"
+  end
+
   # @behavior RX-148
   def test_gsub_undefined_named_backreference_raises_index_error
     assert_equal "IndexError", guard_error('"a1".gsub(/\d/, \'\k<x>\')', "IndexError"),

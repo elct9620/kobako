@@ -314,7 +314,7 @@ fn io_readlines(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error>
 /// as CRuby fills its buffer.
 fn io_eof_p(mrb: &Mrb, self_: Value) -> Result<bool, Error> {
     let fd = readable_fd_of(mrb, self_)?;
-    if Stream::state(mrb, self_).is_some_and(|state| !state.rbuf.is_empty()) {
+    if Stream::holds_buffered(mrb, self_) {
         return Ok(false);
     }
     let at_end = read_file(fd, |file| {

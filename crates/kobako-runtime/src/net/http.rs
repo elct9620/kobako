@@ -3745,7 +3745,7 @@ mod tests {
 
     // @behavior NW-277
     #[test]
-    fn a_written_value_ending_in_a_line_break_goes_without_it() {
+    fn a_written_value_goes_without_the_blanks_around_it() {
         let under = |value: &str| {
             sent_under(
                 vec![rewriting(
@@ -3767,19 +3767,24 @@ mod tests {
             [
                 under("k3y\r\n"),
                 under("k3y\n\n"),
-                under("\r\n"),
+                under("\t k 3y \r\n"),
+                under("k3y\n \t"),
+                under(" \r\n"),
                 under("k\r\ney"),
-                under("k\ney"),
+                under("\nk3y"),
             ],
             [
                 set(b"k3y"),
+                set(b"k3y"),
+                set(b"k 3y"),
                 set(b"k3y"),
                 Ok((vec![("x-team".to_string(), b"guest".to_vec())], Vec::new())),
                 Err(HttpError::Denied),
                 Err(HttpError::Denied),
             ],
-            "a rewrite's or credential's value must go without the line breaks it ends in, set \
-             nothing when only line breaks, and refuse the request when it holds one inside"
+            "a rewrite's or credential's value must go without the spaces and tabs around it and \
+             the line breaks it ends in, set nothing when only those, and refuse the request when \
+             it holds a line break before other bytes"
         );
     }
 

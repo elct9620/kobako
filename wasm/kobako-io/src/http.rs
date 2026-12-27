@@ -1389,6 +1389,7 @@ fn send(mrb: &Mrb, parts: &RequestParts<'_>) -> Result<Answer, Error> {
         .map_err(|code| to_error(mrb, parts, &code))?;
     let status = response.status();
     let carried = parts.response_body && carries_body(status);
+    reserve(MAX_RESPONSE_HEAD);
     let headers = response.headers().entries();
     let has_header = |name: &str| {
         headers
@@ -1414,6 +1415,9 @@ fn send(mrb: &Mrb, parts: &RequestParts<'_>) -> Result<Answer, Error> {
         },
     })
 }
+
+/// The room made for a response's headers, as long as the host lets a head be.
+const MAX_RESPONSE_HEAD: usize = 128 * 1024;
 
 /// Whether a response of `status` carries a body, as CRuby's `HAS_BODY`
 /// answers none for 1xx, 204, 205, 304, and 305.

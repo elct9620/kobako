@@ -94,7 +94,11 @@ pub trait MrbGuest {
     where
         Self: Sized,
     {
-        flows::yield_to_block::<Self>(frame, args)
+        let reply = flows::yield_to_block::<Self>(frame, args);
+        // The host writes next, the following yield's arguments or the Reply
+        // its Service answers, and what this block let go of may hold the room.
+        reply_room::reserve();
+        reply
     }
 
     /// The `compile` operation — compiles the Preamble's source snippets

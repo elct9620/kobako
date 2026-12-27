@@ -29,7 +29,7 @@ use magnus::{Error as MagnusError, RModule, Ruby, Value};
 use super::current;
 use super::errors;
 use super::fork;
-use super::gvl::keep_held_jump;
+use super::gvl::keep_pending_jump;
 use super::handoff::{self, Message};
 use super::park::RunParker;
 use super::run;
@@ -72,9 +72,9 @@ where
     let (value, gvl) = serve(ruby, release, waiting_runs, &caller, f)?;
     // The caller took the GVL back without checking for interrupts, so one
     // that arrived as the run ended is still pending. Settling the run calls
-    // Ruby, where it would raise and be lost or panic; it is held as the run
-    // holds any other, and raised again once the run settles.
-    run::hold_interrupts();
+    // Ruby, where it would raise and be lost or panic; it is left
+    // pending as any other, and raised again once the run settles.
+    run::check_interrupts();
     fork::tell_pitchfork_past_trust(ruby);
     let held = caller.run.end();
     drop(returning);
@@ -152,7 +152,7 @@ fn take_guest_thread(
             .and_then(|look| waiter.queued_run.wait(look))
             .and_then(|handover| match handover {
                 Some(guest) => Ok(Some(guest)),
-                None => keep_held_jump(|| ruby.thread_check_ints()).map(|()| None),
+                None => keep_pending_jump(|| ruby.thread_check_ints()).map(|()| None),
             });
         match wakeup {
             Ok(Some(guest)) => break Ok(guest),
@@ -322,7 +322,7 @@ fn serve_mailboxes(mailboxes: &handoff::Mailboxes) -> Option<handoff::Panic> {
                 // What Ruby delivered while the guest ran is the run's, held
                 // before the callback starts, so it never lands in the
                 // callback as if the callback raised it.
-                keep_held_jump(run::hold_interrupts);
+                keep_pending_jump(run::check_interrupts);
                 mailboxes.answer(job);
             }
             Message::Wait(true) => gives_up = true,
@@ -357,7 +357,7 @@ fn take_in_turn(mailboxes: &handoff::Mailboxes, task: &Task) -> Message {
 /// `rb_thread_schedule` does, which gives nothing up when no `Thread` waits. What
 /// that raises is the run's, held, and ends the guest as an interrupt does.
 fn yield_turn(task: &Task) {
-    let outcome = keep_held_jump(|| {
+    let outcome = keep_pending_jump(|| {
         magnus::rb_sys::protect(|| {
             // SAFETY: the caller holds the GVL, which `rb_thread_schedule`
             // gives up and takes back; it raises only into this `protect`.
@@ -366,7 +366,7 @@ fn yield_turn(task: &Task) {
         })
     });
     if let Err(error) = outcome {
-        run::keep(error);
+        run::set_pending(error);
     }
     run::interrupt_if_pending(task);
 }
@@ -415,9 +415,9 @@ fn take_released(mailboxes: &handoff::Mailboxes, task: &Task) -> Message {
     loop {
         match mailboxes.take_parked() {
             Ok(Some(message)) => return message,
-            Ok(None) => keep_held_jump(run::hold_interrupts),
+            Ok(None) => keep_pending_jump(run::check_interrupts),
             Err(error) => {
-                run::keep(error);
+                run::set_pending(error);
                 run::interrupt_if_pending(task);
             }
         }

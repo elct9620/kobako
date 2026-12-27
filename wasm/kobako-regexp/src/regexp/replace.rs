@@ -12,43 +12,62 @@ pub(crate) struct MatchSpan {
     pub groups: Vec<Option<(usize, usize)>>,
 }
 
-/// Owned spans, so the String methods can build results after the engine
-/// borrow is released. A zero-width match advances by one character.
-pub(crate) fn match_spans(
-    mrb: &Mrb,
-    regexp: Value,
-    subject: &str,
-) -> Result<Vec<MatchSpan>, Error> {
-    let Some(state) = read_state(mrb, regexp) else {
-        return Ok(Vec::new());
-    };
-    let count = state.regex.captures_len();
-    let mut spans = Vec::new();
-    let mut pos = 0;
-    while pos <= subject.len() {
-        match state.regex.captures_from_pos(subject, pos) {
-            Ok(Some(captures)) => {
-                let Some(whole) = captures.get(0).map(|m| (m.start(), m.end())) else {
-                    break;
-                };
-                let groups = (1..count)
-                    .map(|i| captures.get(i).map(|m| (m.start(), m.end())))
-                    .collect();
-                spans.push(MatchSpan { whole, groups });
-                pos = if whole.1 > whole.0 {
-                    whole.1
-                } else {
-                    whole.1 + subject[whole.1..].chars().next().map_or(1, char::len_utf8)
-                };
-            }
-            Ok(None) => break,
-            Err(error) => return Err(regexp_error(mrb, &state.source, &error.to_string())),
-        }
-    }
-    Ok(spans)
+/// The matches of a pattern in `subject`, each found only once it is asked
+/// for, so a method that needs one searches for one and holds no other. Each
+/// is owned, so the String methods can build results after the engine borrow
+/// is released. A zero-width match advances by one character.
+pub(crate) struct Matches<'a> {
+    mrb: &'a Mrb,
+    state: Option<RegexpState>,
+    subject: &'a str,
+    pos: usize,
 }
 
-/// As MRI expands a replacement: an out-of-range group number inserts
+/// The matches of `regexp` in `subject`, none for what is no pattern. The
+/// pattern is kept whatever a block between two of them does to it.
+pub(crate) fn matches<'a>(mrb: &'a Mrb, regexp: Value, subject: &'a str) -> Matches<'a> {
+    Matches {
+        mrb,
+        state: read_state(mrb, regexp).cloned(),
+        subject,
+        pos: 0,
+    }
+}
+
+impl Iterator for Matches<'_> {
+    type Item = Result<MatchSpan, Error>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        let state = self.state.as_ref()?;
+        if self.pos > self.subject.len() {
+            return None;
+        }
+        let captures = match state.engine.captures(self.subject, self.pos) {
+            Ok(captures) => captures?,
+            Err(error) => {
+                return Some(Err(regexp_error(
+                    self.mrb,
+                    &state.source,
+                    &error.to_string(),
+                )));
+            }
+        };
+        let whole = captures.get(0).map(|m| (m.start(), m.end()))?;
+        let groups = (1..state.engine.regex().captures_len())
+            .map(|i| captures.get(i).map(|m| (m.start(), m.end())))
+            .collect();
+        self.pos = if whole.1 > whole.0 {
+            whole.1
+        } else {
+            let next = self.subject[whole.1..].chars().next();
+            whole.1 + next.map_or(1, char::len_utf8)
+        };
+        Some(Ok(MatchSpan { whole, groups }))
+    }
+}
+
+/// As MRI expands a replacement: `\0` and `\&` insert the match, `` \` `` and
+/// `\'` what stands before and after it, an out-of-range group number inserts
 /// nothing, an undefined `\k<name>` raises `IndexError`, and an unknown
 /// `\x` or a trailing backslash stays literal.
 pub(crate) fn expand_replacement(
@@ -84,6 +103,9 @@ pub(crate) fn expand_replacement(
                     digit.to_digit(10).unwrap_or(0) as usize,
                 );
             }
+            Some('&') => push_group(&mut out, subject, span, 0),
+            Some('`') => out.push_str(&subject[..span.whole.0]),
+            Some('\'') => out.push_str(&subject[span.whole.1..]),
             Some(other) => {
                 out.push('\\');
                 out.push(other);

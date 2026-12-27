@@ -40,6 +40,22 @@ class TestE2EGuestValueRefusal < Minitest::Test
     end
   end
 
+  # The arguments and the frame around them take two of the 128 levels.
+  # @behavior CD-062
+  def test_an_argument_nests_as_deep_as_its_frame_leaves_room
+    { 126 => :carried, 127 => :refused }.each do |levels, expected|
+      ["(a)", "(k: a)"].each do |arguments|
+        sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM)
+        sandbox.bind("Echo::Ignores", ->(*, **) {})
+        build = "a = []; #{levels - 1}.times { a = [a] }"
+
+        assert_equal expected, sandbox.eval(rescued_at_call_site(build, "Echo::Ignores.call#{arguments}")).value,
+                     "an argument nested #{levels} deep passed as #{arguments} through #eval must be judged " \
+                     "at the guest call site by what its frame leaves it"
+      end
+    end
+  end
+
   # The block answers into the Service's own frame, so the yield is where
   # the Service learns the answer could not cross.
   # @behavior CD-044

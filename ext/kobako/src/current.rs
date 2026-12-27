@@ -57,11 +57,11 @@ pub(crate) fn task() -> Option<Task> {
         .or_else(|| with_thread_task(thread, |thread_task| thread_task.task.clone()))
 }
 
-/// Keep what Ruby raised into a wait of the calling `Thread`, for the entry
-/// that made the call to raise; the first one kept wins. Ruby raises into a
-/// wait of its own alone, which Windows has none of.
+/// Leave what Ruby raised into a wait of the calling `Thread` pending, for the
+/// entry that made the call to raise; the first one set wins. Ruby raises into
+/// a wait of its own alone, which Windows has none of.
 #[cfg(unix)]
-pub(crate) fn keep(error: MagnusError) {
+pub(crate) fn set_pending(error: MagnusError) {
     let Some(thread) = thread() else {
         return;
     };
@@ -71,7 +71,7 @@ pub(crate) fn keep(error: MagnusError) {
 }
 
 /// What Ruby raised into a wait of the calling `Thread`, taken to raise.
-pub(crate) fn take_held() -> Option<MagnusError> {
+pub(crate) fn take_pending() -> Option<MagnusError> {
     with_thread_task(thread()?, |thread_task| thread_task.pending_error.take())
         .flatten()
         .map(run::PendingError::into_error)

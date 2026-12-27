@@ -23,8 +23,24 @@ class TestRegexpCaseFold < Minitest::Test
   # @behavior RX-316
   def test_a_case_insensitive_class_adds_the_fold_of_a_character_it_writes
     assert_equal ["ss", "s", nil, "ss"],
-                 eval_regexp('[/[xß]/i, /[^ß]/i, /[à-ÿ]/i, /[ß-ÿ]/i].map { |r| m = r.match("ss"); m && m[0] }'),
-                 "a case-insensitive class through a match must add the fold of a character it writes, not one it spans"
+                 eval_regexp('[/[xß]/i, /[^ß]/i, /[à-ÿ]/i, /[Þ-ÿ]/i].map { |r| m = r.match("ss"); m && m[0] }'),
+                 "a case-insensitive class through a match must add the fold of each character it writes"
+  end
+
+  # @behavior RX-337
+  def test_a_case_insensitive_class_folds_what_it_finally_holds
+    assert_equal [0, nil, 0, 0, nil, 0],
+                 eval_regexp('["A" =~ /[\w&&[^a]]/i, "a" =~ /[a-z&&[^a]]/i, "a" =~ /[a-z&&[^A]]/i, ' \
+                             '"B" =~ /[[a-c]&&b]/i, "^" =~ /[^^]/i, "ss" =~ /[[^a]&&ß]/i]'),
+                 "a letter through a case-insensitive class must match by the set the class ends up holding"
+  end
+
+  # CRuby adds the folds of what \W holds once the text or the pattern leaves
+  # ASCII, so "ﬆ" there matches "st" in some texts alone.
+  # @behavior RX-338
+  def test_a_case_insensitive_class_names_no_text_for_a_set
+    assert_nil eval_regexp('"st" =~ /[;\W]/i'),
+               'st through /[;\W]/i must not match, as the class writes no character folding to it'
   end
 
   # ſ folds to s and the Kelvin sign to k, but CRuby folds no ASCII class

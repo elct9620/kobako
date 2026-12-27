@@ -46,9 +46,15 @@ impl Snippets {
         .clone()
     }
 
-    /// A duplicate name is refused, so backtrace attribution stays
-    /// unambiguous.
     pub(crate) fn register_source(&mut self, name: &str, body: &str) -> Result<(), Error> {
+        let snippet = self.source(name, body)?;
+        self.add(snippet);
+        Ok(())
+    }
+
+    /// The source snippet `add` can take. A duplicate name is refused, so
+    /// backtrace attribution stays unambiguous.
+    pub(crate) fn source(&self, name: &str, body: &str) -> Result<Snippet, Error> {
         if !is_constant_name(name) {
             return Err(Error::argument(
                 ArgumentKind::Name,
@@ -66,16 +72,19 @@ impl Snippets {
                 format!("snippet {name:?} already preloaded"),
             ));
         }
-        self.table.entries.push(Snippet::Source {
+        Ok(Snippet::Source {
             name: name.to_string(),
             body: body.to_string(),
-        });
-        Ok(())
+        })
+    }
+
+    pub(crate) fn add(&mut self, snippet: Snippet) {
+        self.table.entries.push(snippet);
     }
 
     /// Recorded verbatim; the guest validates it at first replay.
     pub(crate) fn register_binary(&mut self, body: Vec<u8>) {
-        self.table.entries.push(Snippet::Bytecode { body });
+        self.add(Snippet::Bytecode { body });
     }
 
     pub(crate) fn table(&self) -> &envelope::Snippets {

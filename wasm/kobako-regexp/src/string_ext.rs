@@ -10,7 +10,7 @@ use crate::errors::{index_error, type_error};
 use crate::regexp::{self, Subject};
 use beni::prelude::*;
 use beni::value::qnil;
-use beni::{Error, Integer, IntoValue, Mrb, Proc, RHash, RString, TryConvert, Value};
+use beni::{Error, Integer, IntoValue, Mrb, Proc, RArray, RHash, RString, TryConvert, Value};
 use core::ffi::CStr;
 
 pub(crate) fn init(mrb: &Mrb) -> Result<(), beni::Error> {
@@ -83,18 +83,20 @@ fn str_scan(mrb: &Mrb, self_: Value, pattern: Value) -> Result<Value, Error> {
     let result = mrb.ary_new();
     let re = regexp::literal_regexp(mrb, pattern)?;
     let subject = Subject::new(mrb, regexp::to_text(mrb, self_)?)?;
-    let spans = regexp::match_spans(mrb, re, &subject)?;
-    for span in &spans {
+    let mut last = None;
+    for span in regexp::matches(mrb, re, &subject) {
+        let span = span?;
         in_arena_scope(mrb, || {
-            let item = scan_item(mrb, &subject, span)?;
+            let item = scan_item(mrb, &subject, &span)?;
             let Some(b) = block else {
                 return result.push(mrb, item);
             };
-            regexp::set_span_globals(mrb, re, &subject, span);
+            regexp::set_span_globals(mrb, re, &subject, &span);
             b.call::<_, Value>(mrb, [item]).map(drop)
         })?;
+        last = Some(span);
     }
-    regexp::settle_span_globals(mrb, re, &subject, spans.last());
+    regexp::settle_span_globals(mrb, re, &subject, last.as_ref());
     if block.is_some() {
         Ok(self_)
     } else {
@@ -134,22 +136,22 @@ fn str_gsub(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
     require_replacement(mrb, replacement)?;
     let re = regexp::literal_regexp(mrb, pattern)?;
     let subject = Subject::new(mrb, regexp::to_text(mrb, self_)?)?;
-    let spans = regexp::match_spans(mrb, re, &subject)?;
     let mut out = String::with_capacity(subject.len());
-    let mut last = 0;
-    for span in &spans {
-        let (start, end) = span.whole;
-        out.push_str(&subject[last..start]);
+    let mut last: Option<regexp::MatchSpan> = None;
+    let end_of = |span: &Option<regexp::MatchSpan>| span.as_ref().map_or(0, |span| span.whole.1);
+    for span in regexp::matches(mrb, re, &subject) {
+        let span = span?;
+        out.push_str(&subject[end_of(&last)..span.whole.0]);
         out.push_str(&in_arena_scope(mrb, || {
             if block.is_some() {
-                regexp::set_span_globals(mrb, re, &subject, span);
+                regexp::set_span_globals(mrb, re, &subject, &span);
             }
-            replace_span(mrb, re, &subject, span, block, replacement)
+            replace_span(mrb, re, &subject, &span, block, replacement)
         })?);
-        last = end;
+        last = Some(span);
     }
-    regexp::settle_span_globals(mrb, re, &subject, spans.last());
-    out.push_str(&subject[last..]);
+    regexp::settle_span_globals(mrb, re, &subject, last.as_ref());
+    out.push_str(&subject[end_of(&last)..]);
     Ok(mrb.str_new(out.as_bytes())?.as_value())
 }
 
@@ -164,11 +166,11 @@ fn str_sub(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
     require_replacement(mrb, replacement)?;
     let re = regexp::literal_regexp(mrb, pattern)?;
     let subject = Subject::new(mrb, regexp::to_text(mrb, self_)?)?;
-    let spans = regexp::match_spans(mrb, re, &subject)?;
+    let span = regexp::matches(mrb, re, &subject).next().transpose()?;
     // Set once, ahead of any block: unlike gsub, sub leaves `$~` as its block
     // left it, as in MRI.
-    regexp::settle_span_globals(mrb, re, &subject, spans.first());
-    let Some(span) = spans.first() else {
+    regexp::settle_span_globals(mrb, re, &subject, span.as_ref());
+    let Some(span) = &span else {
         return Ok(mrb.str_new(subject.as_bytes())?.as_value());
     };
     let (start, end) = span.whole;
@@ -231,55 +233,93 @@ fn enum_for(mrb: &Mrb, self_: Value, method: &CStr, pattern: Value) -> Result<Va
 /// no empty field. A positive `limit` caps the field count (the remainder
 /// stays unsplit as the last field); an omitted or `0` limit drops trailing
 /// empty fields; a negative limit keeps them. A non-`Regexp` argument delegates
-/// to the core method, which handles its own limit.
+/// to the core method, which handles its own limit. A block takes each field
+/// as it is found, and the String is the answer.
 fn str_split(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
+    let block = crate::args::block(mrb)?;
     if !args.first().is_some_and(|a| regexp::is_regexp(mrb, *a)) {
-        return self_.funcall(mrb, c"__kobako_split", args);
+        let fields: Value = self_.funcall(mrb, c"__kobako_split", args)?;
+        let Some(b) = block else {
+            return Ok(fields);
+        };
+        for field in RArray::try_convert(fields, mrb)?.iter(mrb) {
+            in_arena_scope(mrb, || b.call::<_, Value>(mrb, [field]).map(drop))?;
+        }
+        return Ok(self_);
     }
     mrb.check_arity(args.len(), 0..=2)?;
     let subject = regexp::to_text(mrb, self_)?;
     let limit = regexp::integer_arg(mrb, args.get(1).copied())?;
-    let spans = regexp::match_spans(mrb, args[0], &subject)?;
+    let result = mrb.ary_new();
+    each_field(mrb, args[0], &subject, limit, |field| {
+        in_arena_scope(mrb, || {
+            let field = mrb.str_new(field.as_bytes())?.as_value();
+            match block {
+                Some(b) => b.call::<_, Value>(mrb, [field]).map(drop),
+                None => result.push(mrb, field),
+            }
+        })
+    })?;
+    Ok(match block {
+        Some(_) => self_,
+        None => result.as_value(),
+    })
+}
 
-    let mut fields: Vec<(usize, usize)> = Vec::new();
+/// Hand `take` each field `str_split` answers for `limit`. The search goes no
+/// further than the last split the limit allows.
+fn each_field(
+    mrb: &Mrb,
+    regexp: Value,
+    subject: &str,
+    limit: i64,
+    mut take: impl FnMut(&str) -> Result<(), Error>,
+) -> Result<(), Error> {
+    // The empty fields a limit of zero may drop, held until a later one shows
+    // they are not the last.
+    let mut held_back = 0;
+    let mut push = |(start, end): (usize, usize)| {
+        if limit == 0 && start == end {
+            held_back += 1;
+            return Ok(());
+        }
+        for _ in 0..core::mem::take(&mut held_back) {
+            take("")?;
+        }
+        take(&subject[start..end])
+    };
+    let mut matches = regexp::matches(mrb, regexp, subject);
     let mut last = 0;
-    let mut splits = 0;
-    for span in &spans {
+    let mut splits = 1;
+    while limit <= 0 || splits < limit {
+        let Some(span) = matches.next().transpose()? else {
+            break;
+        };
         // A zero-width match at the field start would yield an empty leading
         // field; MRI skips it.
         if span.whole.0 == span.whole.1 && span.whole.0 == last {
             continue;
         }
-        if limit > 0 && usize::try_from(limit - 1).is_ok_and(|most| splits >= most) {
-            break;
+        push((last, span.whole.0))?;
+        for group in span.groups.iter().flatten() {
+            push(*group)?;
         }
-        fields.push((last, span.whole.0));
-        fields.extend(span.groups.iter().flatten().copied());
         last = span.whole.1;
         splits += 1;
     }
-    fields.push((last, subject.len()));
-    if limit == 0 {
-        while matches!(fields.last(), Some(&(s, e)) if s == e) {
-            fields.pop();
-        }
+    // An empty String has no field, whatever the limit.
+    if subject.is_empty() {
+        return Ok(());
     }
-
-    let result = mrb.ary_new();
-    for (start, end) in fields {
-        result.push(
-            mrb,
-            mrb.str_new(&subject.as_bytes()[start..end])?.as_value(),
-        )?;
-    }
-    Ok(result.as_value())
+    push((last, subject.len()))
 }
 
 /// `String#index(re, pos)`: the byte index of the first match at or after
 /// `pos` (a negative `pos` counts from the end, and a position inside a
 /// multibyte character snaps down to its boundary, as in `Regexp#match`),
-/// or `nil`. A non-`Regexp` argument delegates to the core method, which
-/// handles its own `pos`.
+/// or `nil`. The whole String is matched from there, so an anchor or a
+/// look-behind reads what stands before `pos`. A non-`Regexp` argument
+/// delegates to the core method, which handles its own `pos`.
 fn str_index(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
     if !args.first().is_some_and(|a| regexp::is_regexp(mrb, *a)) {
         return self_.funcall(mrb, c"__kobako_index", args);
@@ -290,13 +330,11 @@ fn str_index(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
     let Some(start) = regexp::resolve_pos(&subject, pos) else {
         return Ok(qnil().as_value());
     };
-    let tail = mrb.str_new(&subject.as_bytes()[start..])?.as_value();
-    let offset = i32_of(mrb, args[0].funcall(mrb, c"=~", [tail])?)
-        .and_then(|offset| usize::try_from(offset).ok());
-    Ok(match offset {
-        Some(offset) => (start + offset).into_value(mrb),
-        None => qnil().as_value(),
-    })
+    let md = regexp::do_match(mrb, args[0], subject, start)?;
+    if md.is_nil() {
+        return Ok(qnil().as_value());
+    }
+    md.funcall(mrb, c"begin", [0i32.into_value(mrb)])
 }
 
 pub(crate) fn str_aref(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {

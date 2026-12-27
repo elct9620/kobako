@@ -72,6 +72,15 @@ class TestRegexpMatchGlobals < Minitest::Test
                  "Regexp.last_match returns the MatchData of the most recent match"
   end
 
+  # @behavior RX-037
+  def test_last_match_answers_a_group_of_the_most_recent_match
+    assert_equal ["12", "2", "2", nil, nil],
+                 eval_regexp('"ab12" =~ /\d(?<last>\d)/; ' \
+                             "groups = [0, 1, :last, 5].map { |group| Regexp.last_match(group) }; " \
+                             '"ab" =~ /\d/; groups << Regexp.last_match(1)'),
+                 "Regexp.last_match with a group must answer that capture, and nil where nothing matched"
+  end
+
   # @behavior RX-038
   def test_last_match_is_nil_before_any_match
     assert_nil eval_regexp("Regexp.last_match"),

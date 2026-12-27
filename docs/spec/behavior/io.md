@@ -775,3 +775,15 @@ A script may close a standard stream, as CRuby lets it. Its descriptor stays ope
 | Given | guest code whose `$stdout` answers a `fileno` of its own, past the largest `int` |
 | When | it selects `$stdout` to write |
 | Then | the select raises `RangeError`, as CRuby's `NUM2INT` refuses the number, and waits on no descriptor the number would wrap to |
+
+## `IO-081` A wait on the standard input sees what a read already took
+
+| Attribute | Value |
+| --- | --- |
+| refines | `IO-075` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a sandbox opened with a piped standard input holding two lines, its writer still open |
+| When | guest code reads one line, then waits on the standard input |
+| Then | the wait answers at once, as CRuby's asks its read buffer first, and the next read takes the second line |

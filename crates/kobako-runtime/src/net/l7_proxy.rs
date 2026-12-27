@@ -373,14 +373,22 @@ impl Edits {
     }
 }
 
-/// A value a rewrite or credential wrote, as sent: line breaks at its end
-/// taken off, as a value read from a file often ends in one, and `None` for
-/// one left empty. One holding a line break before other bytes would split
-/// the header, and is refused with any other value no field holds.
+/// A value a rewrite or credential wrote, as sent: the spaces and tabs around
+/// it taken off, which RFC 9110 § 5.5 leaves out of a field's value, so what
+/// a server echoes is what was sent; the line breaks at its end too, as a
+/// value read from a file often ends in one; and `None` for one left empty.
+/// One holding a line break before other bytes would split the header, and is
+/// refused with any other value no field holds. It is trimmed in place, so a
+/// secret leaves no copy behind.
 fn to_written_value(mut value: Vec<u8>) -> Result<Option<Vec<u8>>, HttpError> {
-    while matches!(value.last(), Some(b'\r' | b'\n')) {
+    while matches!(value.last(), Some(b'\r' | b'\n' | b' ' | b'\t')) {
         value.pop();
     }
+    let blanks = value
+        .iter()
+        .take_while(|byte| b" \t".contains(byte))
+        .count();
+    value.drain(..blanks);
     if value.is_empty() {
         return Ok(None);
     }

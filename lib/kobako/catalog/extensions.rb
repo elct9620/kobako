@@ -14,12 +14,15 @@ module Kobako
       end
 
       # The Extension readers are duck-typed, so a malformed +name+ or
-      # +backend.path+ surfaces through the registry it routes to.
+      # +backend.path+ surfaces through the registry it routes to. Either may
+      # refuse, so the snippet joins only once the backend is bound, and a
+      # refused Extension leaves nothing behind.
       def install(extension, snippets:, services:)
         validate(extension)
-        snippets.register(code: extension.source, name: extension.name)
+        snippet = snippets.source(extension.source, extension.name)
         backend = extension.backend
         services.bind(backend.path, object_of(backend)) if backend
+        snippets.add(snippet)
         @entries << extension
         self
       end

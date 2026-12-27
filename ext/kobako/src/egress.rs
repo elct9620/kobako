@@ -79,7 +79,7 @@ impl Entry for RubyEntry {
 /// the name, a `Kobako::Egress::Connection`, or a
 /// `Kobako::Egress::Request`. A falsy answer or a raised StandardError
 /// refuses, so the guest's call fails and its script goes on; anything else
-/// it raises is held for the host.
+/// it raises is left pending for the host.
 struct RubyPolicy {
     receiver: Opaque<Value>,
     method: &'static str,
@@ -146,7 +146,7 @@ impl HeaderRewrite for RubyHeaders {
             to_request(&ruby, request)
                 .and_then(|request| rewrite.funcall::<_, _, RHash>("call", (request,)))
                 .and_then(|edits| to_edits(&ruby, edits))
-                .map_err(|error| gvl::hold_raised(&ruby, error))
+                .map_err(|error| gvl::set_pending_raised(&ruby, &error))
         };
         // The exit names what was written, never a value.
         gvl::reenter_as_span("egress:headers", &[], ask, |answer| match answer {
@@ -194,7 +194,7 @@ fn to_edits(ruby: &Ruby, edits: RHash) -> Result<Vec<(String, HeaderEdit)>, Magn
 /// leaves. It answers a Hash of header names to the secret String each is
 /// set to, or `nil` to set none. A raised StandardError or another answer
 /// refuses the request, so the guest's call fails and its script goes on;
-/// anything else it raises is held for the host and refuses it too.
+/// anything else it raises is left pending for the host and refuses it too.
 struct RubyCredential {
     credential: Opaque<Value>,
 }
@@ -214,7 +214,7 @@ impl Credential for RubyCredential {
                         .map(|headers| to_secrets(&ruby, headers))
                         .transpose()
                 })
-                .map_err(|error| gvl::hold_raised(&ruby, error))
+                .map_err(|error| gvl::set_pending_raised(&ruby, &error))
         };
         gvl::reenter_as_span("egress:credential", &[], ask, credential_exit)
             .unwrap_or(Err(None))
@@ -225,8 +225,8 @@ impl Credential for RubyCredential {
 /// What a `Kobako::Egress::Credential::Replace`'s block answers for `request`, asked
 /// only once the runtime's own `replace` has found the placeholder once, so a
 /// request carrying none never re-enters Ruby. A raised StandardError or
-/// another answer refuses the request; anything else it raises is held for
-/// the host and refuses it too.
+/// another answer refuses the request; anything else it raises is left pending
+/// for the host and refuses it too.
 fn ask_source(
     source: Opaque<Value>,
     request: &Request<'_>,
@@ -237,7 +237,7 @@ fn ask_source(
         to_request(&ruby, request)
             .and_then(|request| source.funcall::<_, _, Option<RString>>("call", (request,)))
             .map(|value| value.map(|value| Secret::new(crate::to_bytes(value))))
-            .map_err(|error| gvl::hold_raised(&ruby, error))
+            .map_err(|error| gvl::set_pending_raised(&ruby, &error))
     };
     gvl::reenter_as_span("egress:credential", &[], ask, credential_exit)
         .unwrap_or(Err(None))
@@ -344,8 +344,9 @@ fn normalize_rule(
     Ok((rule.action == Action::Allow, rule.method, rule.path))
 }
 
-/// The rule taking `allow` on `method`, or any when `nil`, on paths `path`
-/// matches, each read as a Symbol or a String.
+/// The rule taking `allow` on `method`, or any when `nil` or `any`, on paths
+/// `path` matches, each read as a Symbol or a String, refused here when no
+/// request could match it, so the mistake shows where it was written.
 fn rule(
     ruby: &Ruby,
     allow: bool,
@@ -354,10 +355,14 @@ fn rule(
 ) -> Result<HttpRule, MagnusError> {
     let method = method
         .map(|method| to_text(ruby, method, "a rule's method"))
-        .transpose()?;
+        .transpose()?
+        .filter(|method| method != "any");
     let path = to_text(ruby, path, "a rule's path")?;
     let action = if allow { Action::Allow } else { Action::Deny };
-    Ok(HttpRule::new(action, method.as_deref(), path))
+    let rule = HttpRule::new(action, method.as_deref(), path);
+    rule.validate()
+        .map_err(|err| MagnusError::new(ruby.exception_arg_error(), err.to_string()))?;
+    Ok(rule)
 }
 
 /// `Kobako::Egress::Credential::Replace`: the runtime's own `replace`, built
@@ -861,7 +866,11 @@ fn endpoint(
     }
     if let Some(addresses) = addresses {
         let addresses = each_of(addresses, |address| {
-            to_addresses(address).ok_or_else(|| {
+            let addresses = match to_addresses(address) {
+                Err(error) if error.is_kind_of(ruby.exception_standard_error()) => None,
+                addresses => addresses?,
+            };
+            addresses.ok_or_else(|| {
                 to_arg_error(
                     "addresses must be :public, :private, :local, a CIDR, or an IPAddr".to_string(),
                 )
@@ -887,19 +896,19 @@ fn to_rule(ruby: &Ruby, object: Value) -> Result<HttpRule, MagnusError> {
 
 /// An address set's symbol, a CIDR as `address/prefix`, or an `IPAddr`, which
 /// carries its prefix apart from its address; the runtime reads the CIDR as
-/// it reads an endpoint's host.
-fn to_addresses(value: Value) -> Option<Addresses> {
-    if let Some(name) = symbol_name_of(value).ok()? {
-        return value_by_name(&ADDRESS_SET_NAMES, &name);
+/// it reads an endpoint's host. `None` for any other value.
+fn to_addresses(value: Value) -> Result<Option<Addresses>, MagnusError> {
+    if let Some(name) = symbol_name_of(value)? {
+        return Ok(value_by_name(&ADDRESS_SET_NAMES, &name));
     }
-    let cidr = match RString::try_convert(value) {
-        Ok(text) => text.to_string().ok()?,
-        Err(_) if value.respond_to("prefix", false).ok()? => {
-            let address: String = value.funcall("to_s", ()).ok()?;
-            let prefix: u8 = value.funcall("prefix", ()).ok()?;
-            format!("{address}/{prefix}")
-        }
-        Err(_) => return None,
+    let cidr = if let Some(text) = RString::from_value(value) {
+        text.to_string()?
+    } else if value.respond_to("prefix", false)? {
+        let address: String = value.funcall("to_s", ())?;
+        let prefix: u8 = value.funcall("prefix", ())?;
+        format!("{address}/{prefix}")
+    } else {
+        RString::try_convert(value)?.to_string()?
     };
-    Addresses::from_cidr(&cidr)
+    Ok(Addresses::from_cidr(&cidr))
 }

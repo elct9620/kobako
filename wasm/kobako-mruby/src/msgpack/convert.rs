@@ -23,6 +23,10 @@ use kobako_codec::msgpack::{Encoder, Error, MapAccess, SeqAccess, Visitor, cauti
 // in `kobako-codec` so the two guest walks share one bound.
 use kobako_codec::msgpack::MAX_NESTING_DEPTH;
 
+/// How deep a dispatch argument already sits: in the `[args, kwargs]` frame,
+/// and in its args or its kwargs.
+const ARGUMENT_DEPTH: usize = 2;
+
 /// Why a write stopped.
 enum Refusal {
     /// A value inside has no wire representation.
@@ -76,7 +80,7 @@ impl Kobako {
         encoder.write_array_len(2).map_err(malformed)?;
         encoder.write_array_len(rest.len()).map_err(malformed)?;
         for &arg in rest {
-            self.write_at(&mut encoder, arg, 0)
+            self.write_at(&mut encoder, arg, ARGUMENT_DEPTH)
                 .map_err(|refusal| refusal.into_codec_error(self, arg))?;
         }
         encoder.write_map_len(kwargs.len()).map_err(malformed)?;
@@ -112,7 +116,7 @@ impl Kobako {
         if let Some(name) = &name {
             encoder.write_sym(name).map_err(|_| CodecError::Malformed)?;
         }
-        self.write_at(encoder, value, 0)
+        self.write_at(encoder, value, ARGUMENT_DEPTH)
             .map_err(|refusal| refusal.into_codec_error(self, value))?;
         match name {
             Some(_) => Ok(()),

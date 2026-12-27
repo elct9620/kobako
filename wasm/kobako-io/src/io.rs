@@ -71,6 +71,12 @@ impl Stream {
             .map(|stream| stream.0.borrow().clone())
     }
 
+    /// Whether `value` holds bytes a read took past what it answered, which
+    /// the next read answers before the descriptor is asked.
+    pub(crate) fn holds_buffered(mrb: &Mrb, value: Value) -> bool {
+        <&Stream>::try_convert(value, mrb).is_ok_and(|stream| !stream.0.borrow().rbuf.is_empty())
+    }
+
     fn update(mrb: &Mrb, value: Value, change: impl FnOnce(&mut State)) {
         if let Ok(stream) = <&Stream>::try_convert(value, mrb) {
             change(&mut stream.0.borrow_mut());

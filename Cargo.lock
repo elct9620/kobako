@@ -1096,6 +1096,7 @@ dependencies = [
  "libc",
  "lru",
  "mio",
+ "percent-encoding",
  "rustix",
  "rustls",
  "rustls-platform-verifier",

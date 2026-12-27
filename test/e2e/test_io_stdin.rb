@@ -117,16 +117,25 @@ class TestE2EIoStdin < Minitest::Test
                  "then wait until it writes and answer it ready"
   end
 
+  # @behavior IO-081
+  def test_a_wait_on_the_standard_input_sees_what_a_read_already_took
+    script = "p STDIN.gets, IO.select([STDIN], nil, nil, 0) == [[STDIN], [], []], STDIN.wait_readable(0), STDIN.gets"
+    assert_equal %("a\\n"\ntrue\ntrue\n"b\\n"\n), output_of("a\nb\n", script, closing: false),
+                 "IO.select and #wait_readable on STDIN through Sandbox#open must answer it ready while a line " \
+                 "the Host App wrote is still to be read"
+  end
+
   private
 
   # What +script+ writes, run by Sandbox#open with +input+ on its stdin;
-  # +once_waiting+ holds the input until the script waits on its stdin.
-  def output_of(input, script, once_waiting: false)
+  # +once_waiting+ holds the input until the script waits on its stdin, and
+  # +closing+ false leaves the stdin open until the script ends.
+  def output_of(input, script, once_waiting: false, closing: true)
     stdin, stdout, _, waiter = @sandbox.open("-e", script, err: :capture)
     wait_until_run_waits("the process neither waited on its stdin nor ended", @sandbox, waiter) if once_waiting
     within("the process's output and its end") do
       stdin.write(input)
-      stdin.close
+      stdin.close if closing
       stdout.read.tap { waiter.join }
     end
   ensure

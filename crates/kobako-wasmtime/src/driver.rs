@@ -53,10 +53,14 @@ pub struct Driver {
 impl Driver {
     /// Load the Guest Binary at `path`, a component or a core module wrapped
     /// into one, and verify its ABI version. The Engine is shared by the process and what
-    /// it compiled cached per path; neither leaves the driver.
+    /// it compiled cached per path; neither leaves the driver. A relative path
+    /// names a file of the working directory it is given in, so it is cached
+    /// as the absolute path that then stands for it.
     pub fn from_file(path: &Path, config: Config) -> Result<Self, SetupError> {
+        // An empty path has no absolute one, and names no file either way.
+        let path = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
         Ok(Self {
-            template: instance_pre::load_template(path, config.limits.setup_timeout)?,
+            template: instance_pre::load_template(&path, config.limits.setup_timeout)?,
             config,
         })
     }

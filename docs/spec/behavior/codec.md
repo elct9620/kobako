@@ -535,3 +535,15 @@ The table is specified with the wire format, and its scenarios are the payload e
 | Given | a decode that met a Capability Handle and has not ended |
 | When | another decode runs inside it, meeting none or failing |
 | Then | the outer one still reports the Handle it met |
+
+## `CD-062` An argument nests as deep as the frame around it leaves room
+
+| Attribute | Value |
+| --- | --- |
+| refines | `CD-043` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox with a bound Service |
+| When | guest code passes an argument nested 126 deep, then one nested 127, by position and by keyword |
+| Then | the first reaches the Service. The second is refused at its call, as the frame takes two of the 128 levels |

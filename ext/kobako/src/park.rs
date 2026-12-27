@@ -150,7 +150,7 @@ impl ThreadParker for RubyParker {
                 Ok(true) => {}
                 Ok(false) => task.signal(),
                 Err(error) => {
-                    current::keep(error);
+                    current::set_pending(error);
                     task.signal();
                 }
             },
@@ -261,7 +261,7 @@ mod pipe {
     use kobako_runtime::fork::{Loan, ProcessLocal};
     use magnus::Error as MagnusError;
 
-    use crate::gvl::keep_held_jump;
+    use crate::gvl::keep_pending_jump;
 
     unsafe extern "C" {
         /// Wait until `fd` is ready for `events` or `timeout` passes, as a
@@ -343,7 +343,7 @@ mod pipe {
             });
             let timeout = tv.as_mut().map_or(ptr::null_mut(), ptr::from_mut);
             let read = self.read;
-            let outcome = keep_held_jump(|| {
+            let outcome = keep_pending_jump(|| {
                 magnus::rb_sys::protect(|| {
                     // SAFETY: the caller holds the GVL, `read` is open, and
                     // `timeout` is null or points at `tv`, alive across the

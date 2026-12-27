@@ -106,6 +106,7 @@ endpoint "api.example.com", port: 443
 - `test/e2e/test_network_udp_wait.rb`
 - `test/parity/test_network.rb`
 - `test/unit/catalog/test_egress.rb`
+- `test/unit/catalog/test_egress_rule.rb`
 - `crates/kobako/tests/integration/egress.rs`
 - `crates/kobako-runtime/src/egress.rs`
 - `crates/kobako-runtime/src/egress/builder.rs`
@@ -627,7 +628,7 @@ endpoint "api.example.com", port: 443
 | --- | --- |
 | Given | an `http` endpoint allowing GET on `/repos/**` and denying `/repos/*/secrets`, and one with no rules |
 | When | the guest sends requests by several methods and paths |
-| Then | only an allowed method and path that no rule denies passes. A path servers may split or normalize differently is refused. A denied path stays refused in another case or with a trailing slash, as a lenient server routes both alike. An endpoint with no rules passes any request HTTP lets the proxy send |
+| Then | only an allowed method and path that no rule denies passes. A path servers may split or normalize differently is refused. A denied path stays refused in another case, percent-encoded, or with a trailing slash, as a server routes each alike. An endpoint with no rules passes any request HTTP lets the proxy send |
 
 ## `NW-045` A request policy sees the request and refuses it unsent
 
@@ -3493,18 +3494,18 @@ endpoint "api.example.com", port: 443
 | When | the guest sends a request they bind |
 | Then | it answers `Denied` and nothing is dialed, since no order between them says which value the server should read |
 
-## `NW-277` A written value ending in a line break goes without it, and one holding a line break refuses the request
+## `NW-277` A written value goes without the blanks around it, and one holding a line break refuses the request
 
 | Attribute | Value |
 | --- | --- |
 | refines | `NW-273` |
-| relates | `NW-051` |
+| relates | `NW-051`, `NW-279` |
 
 | Step | Statement |
 | --- | --- |
 | Given | a header rewrite or a credential answering a value |
-| When | the value ends in CR or LF, is only line breaks, or holds CR or LF before other bytes |
-| Then | a value ending in line breaks goes without them, as a secret read from a file often ends in one. A value left empty sets nothing. A value holding a line break inside answers `Denied` and nothing is dialed, since it would split the header |
+| When | the value has spaces or tabs around it, ends in CR or LF, or is only those. Another holds CR or LF before other bytes |
+| Then | the value goes without them, as RFC 9110 § 5.5 leaves them out of a field's value. So a server echoes the value kobako compares. A value left empty sets nothing. A value holding a line break inside answers `Denied` and nothing is dialed, since it would split the header |
 
 ## `NW-278` A credential is handed the request as the rewrites left it
 
@@ -3946,3 +3947,29 @@ endpoint "api.example.com", port: 443
 | Given | an `http` endpoint and requests carrying no content |
 | When | the script sends a POST, a PUT, and a PATCH, then a GET and a DELETE |
 | Then | the first three carry `content-length: 0`, as RFC 9110 § 8.6 asks. The others declare no length |
+
+## `NW-313` A rule no request could match is refused
+
+| Attribute | Value |
+| --- | --- |
+| refines | `NW-044` |
+| relates | `NW-008` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a rule whose path starts with neither `/` nor `*`, or whose method is no HTTP token |
+| When | the rule is built in Ruby, or the invocation compiles it |
+| Then | it is refused as the Host App's argument error, since a denial matching nothing would deny nothing. `any`, a Symbol or a String, is every method |
+
+## `NW-314` A failure that comes amid a batch of datagrams answers the next read
+
+| Attribute | Value |
+| --- | --- |
+| refines | `NW-087` |
+| relates | `NW-115` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a UDP socket holding several datagrams |
+| When | they are read as one batch, and a failure reaches the socket meanwhile |
+| Then | the batch is whole. The next read answers the failure once, as Linux's `do_recvmmsg` keeps it in `sk_err` |

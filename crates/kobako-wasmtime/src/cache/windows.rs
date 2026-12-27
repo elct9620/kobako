@@ -34,7 +34,7 @@ use windows_sys::Win32::Storage::FileSystem::{
     FILE_SHARE_READ, FILE_SHARE_WRITE, FILE_WRITE_ATTRIBUTES, FILE_WRITE_DATA, FILE_WRITE_EA,
     GetFinalPathNameByHandleW, READ_CONTROL, WRITE_DAC, WRITE_OWNER,
 };
-use windows_sys::Win32::System::SystemServices::ACCESS_ALLOWED_ACE_TYPE;
+use windows_sys::Win32::System::SystemServices::{ACCESS_ALLOWED_ACE_TYPE, ACCESS_DENIED_ACE_TYPE};
 use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 
 /// Every right that changes what an object holds or who may change it.
@@ -66,12 +66,16 @@ impl PrivateDir {
         if let Some(parent) = dir.parent() {
             fs::create_dir_all(parent)?;
         }
-        let user = current_user()?;
-        let sddl = format!(
-            "D:P(A;OICI;FA;;;{})(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)",
-            user.string()?
-        );
-        let descriptor = Descriptor::from_sddl(&sddl)?;
+        let user = current_user()?.string()?;
+        Self::create_as(
+            dir,
+            &format!("D:P(A;OICI;FA;;;{user})(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)"),
+        )
+    }
+
+    /// Create `dir` with the DACL `sddl` spells, unless something is there.
+    fn create_as(dir: &Path, sddl: &str) -> io::Result<()> {
+        let descriptor = Descriptor::from_sddl(sddl)?;
         let attributes = SECURITY_ATTRIBUTES {
             nLength: u32::try_from(size_of::<SECURITY_ATTRIBUTES>())
                 .expect("SECURITY_ATTRIBUTES is a few words long"),
@@ -235,8 +239,10 @@ fn is_trusted(file: &fs::File) -> bool {
     trusted
 }
 
-/// Whether every allowing entry of `dacl` that grants a right to change the
-/// object names the user, SYSTEM, or the Administrators.
+/// Whether every entry of `dacl` that grants a right to change the object
+/// names the user, SYSTEM, or the Administrators. An entry of a kind other
+/// than the plain allowing and denying ones, as a conditional one, lays its
+/// holder out its own way, so one refuses the whole list.
 ///
 /// # Safety
 ///
@@ -252,8 +258,11 @@ unsafe fn grants_write_only_to(dacl: *mut ACL, user: &User) -> bool {
         // SAFETY: every ACE starts with its header; an allowing one carries
         // its mask and SID after it.
         let (kind, mask) = unsafe { ((*entry).Header.AceType, (*entry).Mask) };
-        if u32::from(kind) != ACCESS_ALLOWED_ACE_TYPE || mask & WRITE_RIGHTS == 0 {
-            continue;
+        match u32::from(kind) {
+            ACCESS_DENIED_ACE_TYPE => continue,
+            ACCESS_ALLOWED_ACE_TYPE if mask & WRITE_RIGHTS == 0 => continue,
+            ACCESS_ALLOWED_ACE_TYPE => {}
+            _ => return false,
         }
         let sid: PSID = unsafe { ptr::addr_of_mut!((*entry).SidStart).cast() };
         // SAFETY: `sid` is the SID the allowing entry holds.
@@ -357,4 +366,34 @@ impl Drop for Descriptor {
 
 fn wide_string(text: &OsStr) -> Vec<u16> {
     text.encode_wide().chain(Some(0)).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::HostDir;
+
+    // @behavior RT-475
+    #[test]
+    fn a_directory_granting_others_under_a_condition_is_not_trusted() {
+        let host = HostDir::new("conditional");
+        let user = current_user()
+            .and_then(|user| user.string())
+            .expect("the test's user");
+        let is_opened = |name: &str, others: &str| {
+            let dir = host.join(name);
+            PrivateDir::create_as(&dir, &format!("D:P(A;OICI;FA;;;{user}){others}"))
+                .expect("a directory with the access list");
+            PrivateDir::open(&dir).is_some()
+        };
+        assert_eq!(
+            (
+                is_opened("granting", "(XA;OICI;FA;;;WD;(Member_of {SID(BA)}))"),
+                is_opened("denying", "(D;OICI;FW;;;BG)")
+            ),
+            (false, true),
+            "a cache directory whose access list lets Everyone write under a condition must not be \
+             opened, while one that only denies the Guests must"
+        );
+    }
 }
