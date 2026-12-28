@@ -5,6 +5,10 @@ module Kobako
 
       def self.representable?: (untyped value, ?Integer depth) -> bool
 
+      def self.narrows_itself?: (untyped value) -> bool
+
+      def self.plain: (untyped value) -> untyped
+
       def self.deep_restore: (untyped value, Kobako::Codec::_HandleTable handles) -> untyped
 
       private

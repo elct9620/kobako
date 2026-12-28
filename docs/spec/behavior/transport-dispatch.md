@@ -1323,6 +1323,32 @@ Everything that answers on the fault arm rather than raising is here, since the 
 | When | guest code calls it through `send`, `__send__`, or `public_send`, on its path or on a reference |
 | Then | each crosses as in a plain call. A method the guest's object has itself answers instead |
 
+## `T-475` A subclass of a type the wire carries crosses as that type
+
+| Attribute | Value |
+| --- | --- |
+| refines | `T-002` |
+| relates | `T-066` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a String, Array, or Hash of a subclass, or with a method of its own |
+| When | the host hands it over as an entrypoint's argument, an answer, or a yielded value |
+| Then | the guest receives a plain one holding the same |
+
+## `T-476` A value narrowing itself crosses as a reference, whatever it extends
+
+| Attribute | Value |
+| --- | --- |
+| refines | `T-001` |
+| relates | `T-475` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a String, Array, or Hash of a subclass defining `respond_to_guest?` |
+| When | the host hands it over as an entrypoint's argument or an answer |
+| Then | the guest receives a reference, and none of what the value holds |
+
 ## `T-477` A Service's constant calls the guest's own methods on itself
 
 | Attribute | Value |

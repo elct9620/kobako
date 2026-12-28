@@ -5,6 +5,8 @@ module Kobako
 
       private
 
+      def self.dump: (untyped value) -> String
+
       def self.unconvertible: (untyped value) -> Error
 
       def self.nests_past_bound?: (untyped value, Integer depth) -> bool

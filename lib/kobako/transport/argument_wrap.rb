@@ -16,6 +16,8 @@ module Kobako
       # round-trip.
       def self.wrap(value, handles, depth = 0)
         refuse_past_nesting(depth)
+        return wrap_leaf(value, handles) if Codec::HandleWalk.narrows_itself?(value)
+
         case value
         when ::Array then value.map { |element| wrap(element, handles, depth + 1) }
         when ::Hash  then wrap_hash(value, handles, depth)
