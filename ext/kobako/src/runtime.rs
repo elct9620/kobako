@@ -108,9 +108,11 @@ fn read_exception(
         )),
         ErrorType::Exception(exception) => {
             let class = class_name_of(ruby, exception.class(), interrupted);
-            let message = exception
-                .funcall::<_, _, RString>("message", ())
-                .and_then(|message| to_utf8(ruby, message));
+            let message = || {
+                exception
+                    .funcall::<_, _, RString>("message", ())
+                    .and_then(|message| to_utf8(ruby, message))
+            };
             Some(Exception::new(
                 class,
                 run::ok_unless_interrupted(ruby, message, interrupted).unwrap_or_default(),
@@ -138,9 +140,8 @@ fn class_name_of(
     class: impl IntoValue,
     interrupted: &mut dyn FnMut(MagnusError),
 ) -> String {
-    let name = class
-        .into_value_with(ruby)
-        .funcall::<_, _, Option<String>>("name", ());
+    let class = class.into_value_with(ruby);
+    let name = || class.funcall::<_, _, Option<String>>("name", ());
     run::ok_unless_interrupted(ruby, name, interrupted)
         .flatten()
         .unwrap_or_default()
@@ -230,6 +231,7 @@ pub(crate) fn register(ruby: &Ruby, kobako: RModule) -> Result<(), MagnusError> 
         ruby.class_object(),
     )?;
     sealed.define_singleton_method("new", function!(SealedPreamble::new, 1))?;
+    crate::define_wrapped_subclass::<RunTrace>(ruby, runtime, "RunTrace", ruby.class_object())?;
     let child_pipes = crate::define_wrapped_subclass::<HeldPipes>(
         ruby,
         runtime,
@@ -391,6 +393,12 @@ fn to_count(ruby: &Ruby, name: &str, value: Value) -> Result<Option<usize>, Magn
         )),
     }
 }
+
+/// What a sampled run records, on its caller's stack while the run lasts, so
+/// the collector frees it with a `Fiber` left suspended in the run and never
+/// resumed.
+#[magnus::wrap(class = "Kobako::Runtime::RunTrace", free_immediately, size)]
+struct RunTrace(Arc<TraceBuffer>);
 
 /// The guest's ends of a process's host pipes, one for each standard stream
 /// piped, held from before `Sandbox#open` returns until its run takes them. A
@@ -732,12 +740,17 @@ impl Runtime {
         let handler = handler(on_dispatch, yielder_stack.clone());
         let preamble = setup.entry::<&SealedPreamble>(0)?.0.clone();
         let runtime = self.runtime.clone();
-        let buffer = sampled.then(|| Arc::new(TraceBuffer::new().with_content(content)));
+        let run_trace = sampled.then(|| {
+            let buffer = TraceBuffer::new().with_content(content);
+            ruby.obj_wrap(RunTrace(Arc::new(buffer)))
+        });
         let root_entry = content.then(|| entry.content());
-        let root = buffer
+        let root = run_trace
             .as_ref()
-            .and_then(|buffer| buffer.enter(ROOT_SPAN, None, root_entry.as_slice()));
-        let recorder = buffer.clone().map(|buffer| buffer as Arc<dyn Recorder>);
+            .and_then(|run_trace| run_trace.0.enter(ROOT_SPAN, None, root_entry.as_slice()));
+        let recorder = run_trace
+            .as_ref()
+            .map(|run_trace| run_trace.0.clone() as Arc<dyn Recorder>);
         let (answer, pending_error, gvl) =
             caller::run(&ruby, self.release_gvl, &self.waiting_runs, || {
                 let (mut grants, mut pins) = filesystem::to_grants(setup.entry(1)?)?;
@@ -781,7 +794,8 @@ impl Runtime {
                 "calls nested through blocks used up the host's stack".to_string(),
             ));
         }
-        let trace = buffer.map(|buffer| {
+        let trace = run_trace.map(|run_trace| {
+            let buffer = &run_trace.0;
             if let Some(root) = root {
                 let mut interrupt = None;
                 let mut exit = root_exit_of(

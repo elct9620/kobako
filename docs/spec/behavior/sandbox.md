@@ -70,6 +70,7 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 - `test/e2e/sandbox/test_interrupt_in_a_nested_block.rb`
 - `test/e2e/sandbox/test_interrupt_as_a_failure_is_read.rb`
 - `test/e2e/sandbox/test_service_throw.rb`
+- `test/e2e/sandbox/test_yield_past_a_runs_end.rb`
 - `test/e2e/sandbox/test_wakeup_during_*.rb`
 - `test/e2e/sandbox/test_forked_deadline.rb`
 - `test/e2e/sandbox/test_forked_thread.rb`
@@ -3590,3 +3591,16 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 | Given | a Sandbox |
 | When | the script answers a Hash keyed by an Array of a long String, nested as a key through more maps |
 | Then | it fails as a Sandbox failure once the bytes hashed again pass what one message holds |
+
+## `S-349` A Service yielding again as it unwinds keeps the exception that ended the run
+
+| Attribute | Value |
+| --- | --- |
+| refines | `S-343` |
+| relates | `S-304`, `S-305` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox, keeping or releasing the GVL, whose Service yields to the guest's block, and once more in its `ensure` |
+| When | an exception that is no `StandardError`, a `throw`, or a `Thread#kill` ends the run in the first yield |
+| Then | the second yield raises that exception again, so the caller gets it. After a `throw` or a kill it raises a `Kobako::TrapError`. That takes their place, as an error raised in a Ruby `ensure` does |
