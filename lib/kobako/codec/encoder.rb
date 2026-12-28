@@ -16,7 +16,7 @@ module Kobako
       # may read the refusal of a value it was never given.
       def self.encode(value)
         assert_encodable(value, 0)
-        dump(value)
+        FACTORY.dump(value)
       rescue ::RangeError, ::NoMethodError => e
         raise UnsupportedTypeError, e.message
       rescue ::EncodingError
@@ -25,17 +25,6 @@ module Kobako
 
       class << self
         private
-
-        # The guard refuses a String, Array, or Hash of a subclass too, so a
-        # value it refused is written again as plain ones, where it holds
-        # nothing else. A value the packer takes at once pays nothing for it.
-        def dump(value)
-          FACTORY.dump(value)
-        rescue UnsupportedTypeError
-          raise unless HandleWalk.representable?(value)
-
-          FACTORY.dump(HandleWalk.plain(value))
-        end
 
         # Why +value+, holding a String that cannot be converted, is refused.
         # One nesting past the bound is refused for that, and one beside an

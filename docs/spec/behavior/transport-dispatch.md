@@ -1324,18 +1324,18 @@ Everything that answers on the fault arm rather than raising is here, since the 
 | When | guest code calls it through `send`, `__send__`, or `public_send`, on its path or on a reference |
 | Then | each crosses as in a plain call. A method the guest's object has itself answers instead |
 
-## `T-475` A subclass of a type the wire carries crosses as that type
+## `T-475` A subclass of a type the wire carries is none of its types
 
 | Attribute | Value |
 | --- | --- |
-| refines | `T-002` |
-| relates | `T-066` |
+| refines | `T-001` |
+| relates | `T-066`, `T-029` |
 
 | Step | Statement |
 | --- | --- |
-| Given | a String, Array, or Hash of a subclass, or with a method of its own |
-| When | the host hands it over as an entrypoint's argument, an answer, or a yielded value |
-| Then | the guest receives a plain one holding the same |
+| Given | a String, Array, or Hash of a subclass, or with a method of its own. Its author may not foresee handing over what it holds |
+| When | a Service answers or yields it, or the String is handed to an entrypoint |
+| Then | the guest receives a reference to it, and no block receives it. An Array or a Hash handed to an entrypoint crosses as the data the host passed. A String of a subclass keying one raises `TypeError` |
 
 ## `T-476` A value narrowing itself crosses as a reference, whatever it extends
 

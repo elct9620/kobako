@@ -374,9 +374,9 @@ sandbox.bind("Net::Get", ->(url) {
 
 A return the wire cannot carry crosses as a `Kobako::Handle`, and its own methods
 become reachable. Return the data the guest needs, not a host object it can keep
-calling into. When the guest must hold the object itself, give it
-a `respond_to_guest?` that seals or narrows its exposure. A String, Array, or Hash
-of your own subclass crosses as the data it holds unless it defines one.
+calling into. When the guest must hold the object, give it a `respond_to_guest?`
+that narrows its exposure. A String, Array, or Hash of a subclass is a handle
+too: return `String.new(value)`, `to_a`, or `to_h` for its data.
 
 ```ruby
 sandbox.bind("Search::Docs", ->(q) { index.query(q).map(&:title) })  # => ["...", "..."]

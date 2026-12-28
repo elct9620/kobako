@@ -27,6 +27,11 @@ class TestE2EDispatchSubclasses < Minitest::Test
   SealedList = Class.new(Array) { include Sealed }
   SealedTable = Class.new(Hash) { include Sealed }
 
+  # Seals itself, and answers respond_to? as it likes.
+  class SilentList < SealedList
+    def respond_to?(*) = false
+  end
+
   # Hands the guest one value, as an answer or to its block.
   class Holder
     def initialize(value) = @value = value
@@ -34,43 +39,62 @@ class TestE2EDispatchSubclasses < Minitest::Test
     def each = yield(@value)
   end
 
-  EXTENDED = {
-    "a String of a subclass" => [Text.new("a"), %w[String a]],
-    "a String with a method of its own" => ["a".dup.tap { |text| def text.own = 1 }, %w[String a]],
-    "an Array of a subclass" => [List.new([1]), ["Array", [1]]],
-    "a Hash of a subclass" => [Table.new.merge!("a" => 1), ["Hash", { "a" => 1 }]],
-    "a String of a subclass inside an Array" => [[Text.new("a")], ["Array", ["a"]]],
-    "a String of a subclass inside a Hash" => [{ Text.new("k") => Text.new("v") }, ["Hash", { "k" => "v" }]]
+  TEXTS = {
+    "a String of a subclass" => Text.new("secret"),
+    "a String with a method of its own" => "secret".dup.tap { |text| def text.own = 1 }
   }.freeze
+
+  COLLECTIONS = {
+    "an Array of a subclass" => [List.new([1]), ["Array", [1]]],
+    "a Hash of a subclass" => [Table.new.merge!("a" => 1), ["Hash", { "a" => 1 }]]
+  }.freeze
+
+  EXTENDED = TEXTS.merge(COLLECTIONS.transform_values(&:first)).freeze
 
   SEALED = {
     "a String" => SealedText.new("secret"),
     "an Array" => SealedList.new(["secret"]),
+    "an Array whose own respond_to? denies it," => SilentList.new(["secret"]),
     "a Hash" => SealedTable.new.merge!("secret" => 1)
   }.freeze
 
   READ = "->(value) { [value.class.to_s, value] }"
 
   # @behavior T-475
-  def test_a_subclass_crosses_as_an_entrypoints_argument
-    EXTENDED.each do |name, (value, expected)|
-      assert_equal expected, run_with(value), "#{name} handed to #run must arrive as a plain one holding the same"
+  def test_a_subclass_a_service_answers_crosses_as_a_reference
+    EXTENDED.each do |name, value|
+      assert_equal ["Kobako::Handle", value], eval_with(value, "#{READ}.call(Held.get)"),
+                   "#{name} a service answers must arrive as a reference, not as what it holds"
     end
   end
 
   # @behavior T-475
-  def test_a_subclass_crosses_as_an_answer
-    EXTENDED.each do |name, (value, expected)|
-      assert_equal expected, eval_with(value, "#{READ}.call(Held.get)"),
-                   "#{name} a service answers must arrive as a plain one holding the same"
+  def test_a_subclass_is_never_yielded_as_what_it_holds
+    EXTENDED.each do |name, value|
+      assert_raises(Kobako::ServiceError, "#{name} a service yields must not reach the block as data") do
+        eval_with(value, "Held.each { |value| value.class.to_s }")
+      end
     end
   end
 
   # @behavior T-475
-  def test_a_subclass_crosses_as_a_yielded_value
-    EXTENDED.each do |name, (value, expected)|
-      assert_equal expected, eval_with(value, "Held.each { |value| #{READ}.call(value) }"),
-                   "#{name} a service yields must arrive as a plain one holding the same"
+  def test_a_string_of_a_subclass_reaches_an_entrypoint_as_a_reference
+    TEXTS.each do |name, value|
+      assert_equal ["Kobako::Handle", value], run_with(value), "#{name} handed to #run must arrive as a reference"
+    end
+  end
+
+  # @behavior T-475
+  def test_a_collection_of_a_subclass_reaches_an_entrypoint_as_data
+    COLLECTIONS.each do |name, (value, expected)|
+      assert_equal expected, run_with(value), "#{name} handed to #run must arrive as the data the host passed"
+    end
+  end
+
+  # @behavior T-475
+  def test_a_string_of_a_subclass_keys_no_entrypoint_argument
+    assert_raises(TypeError, "a String of a subclass keying a Hash handed to #run must be refused as a TypeError") do
+      run_with({ Text.new("secret") => 1 })
     end
   end
 

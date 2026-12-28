@@ -21,30 +21,9 @@ module Kobako
       # reachable as a cyclic Hash key on the +#run+ argument path — read as
       # non-representable rather than looping.
       def self.representable?(value, depth = 0)
-        return false if depth > MAX_NESTING_DEPTH || narrows_itself?(value)
+        return false if depth > MAX_NESTING_DEPTH
 
         primitive_type?(value) || container_representable?(value, depth)
-      end
-
-      # Whether +value+, of a type the wire carries, says itself what the guest
-      # may call on it. Its author means it as an object, so what it holds
-      # stays with the host.
-      def self.narrows_itself?(value)
-        case value
-        when ::String, ::Array, ::Hash then value.respond_to?(:respond_to_guest?, true)
-        else false
-        end
-      end
-
-      # A representable +value+ with each String, Array, and Hash in it of
-      # that very class.
-      def self.plain(value)
-        case value
-        when ::String then ::String.new(value)
-        when ::Array then value.map { |element| plain(element) }
-        when ::Hash then value.to_h { |key, val| [plain(key), plain(val)] }
-        else value
-        end
       end
 
       # Each Handle a decoded value holds, as the object it stands for. A
