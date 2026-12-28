@@ -49,13 +49,14 @@ class TestE2EIoWriters < Minitest::Test
     host = Class.new { def to_ary = raise("the host was asked") }.new
     execution = Kobako::Sandbox.new(wasm_path: REAL_WASM).bind("Svc::Get", -> { host }).eval(<<~RUBY)
       any = Object.new; def any.respond_to?(*) = true; def any.to_s = "any"
+      def any.method_missing(*) = ["apart"]
       puts Svc::Get.call, [Svc::Get.call], Svc::Get, any; warn Svc::Get.call
     RUBY
 
     assert_match(/\A(#<Kobako::Handle:0x\h+>\n){2}Svc::Get\nany\n#<Kobako::Handle:0x\h+>\n\z/,
                  execution.stdout + execution.stderr,
-                 "puts and warn through Sandbox#eval of a host object, a bound constant, and an object answering " \
-                 "every name must write each by its string form, calling nothing on the host")
+                 "puts and warn through Sandbox#eval of a host object, a bound constant, and an object whose to_ary " \
+                 "comes from method_missing must write each by its string form, calling nothing on the host")
   end
 
   # @behavior IO-090

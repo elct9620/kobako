@@ -882,9 +882,9 @@ A script may close a standard stream, as CRuby lets it. Its descriptor stays ope
 
 | Step | Statement |
 | --- | --- |
-| Given | a host object a service answered, a bound constant, and an object answering every name yet having no `to_ary` |
+| Given | a host object, a bound constant, and a guest object whose `to_ary` comes from its `method_missing` alone |
 | When | guest code puts each, and warns with one |
-| Then | each is written by its string form, and no call reaches the host |
+| Then | each is written by its string form, and no call reaches the host. CRuby takes the last apart |
 
 ## `IO-090` puts takes apart an Array nested to any depth
 
