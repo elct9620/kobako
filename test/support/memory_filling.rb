@@ -12,7 +12,7 @@ module MemoryFilling
         kept << (%<expression>s)
         raise "a value came short" if kept.last.size != %<size>d
       end
-    rescue NoMemoryError, Kobako::Transport::Error
+    rescue NoMemoryError
       kept = nil
       :full
     end

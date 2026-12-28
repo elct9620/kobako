@@ -169,7 +169,10 @@ fn refusal(
     position: crate::refusal::Position,
     err: CodecError,
 ) -> beni::Error {
-    let refusal = crate::refusal::at(position, err);
+    let refusal = match crate::refusal::at(position, err) {
+        Ok(refusal) => refusal,
+        Err(raised) => return raised,
+    };
     if refusal.class == crate::refusal::TRANSPORT_ERROR {
         return kobako.transport_error(&refusal.message);
     }

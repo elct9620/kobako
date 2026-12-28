@@ -31,9 +31,14 @@ use beni::ReprValue;
 ///
 /// Non-exhaustive so a later kind does not break the codecs that match
 /// on it; every variant here stays constructible by one.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 #[non_exhaustive]
 pub enum CodecError {
+    /// mruby raised as the codec made or walked a value, a
+    /// `NoMemoryError` where the memory ran out. Neither the bytes nor the
+    /// value was wrong, so it reaches its reader as mruby raised it, and the
+    /// host tells a run out of memory from a broken message.
+    Raised(beni::Error),
     /// The value has no representation in this schema. Carries the mruby
     /// class name, which each call site templates into its own wording.
     Unrepresentable { type_name: String },
@@ -62,6 +67,7 @@ impl std::fmt::Display for CodecError {
     /// author sees when the refusal reaches their own error reporting.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            CodecError::Raised(error) => error.fmt(f),
             CodecError::Unrepresentable { type_name } => {
                 write!(f, "{type_name} has no representation in this schema")
             }
@@ -72,6 +78,12 @@ impl std::fmt::Display for CodecError {
 }
 
 impl std::error::Error for CodecError {}
+
+impl From<beni::Error> for CodecError {
+    fn from(error: beni::Error) -> Self {
+        CodecError::Raised(error)
+    }
+}
 
 /// A Run payload as the interpreter sees it.
 ///

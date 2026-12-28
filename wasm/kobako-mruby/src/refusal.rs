@@ -114,9 +114,12 @@ impl Position {
     }
 }
 
-/// Attribute one codec refusal to the position that provoked it.
-pub(crate) fn at(position: Position, err: CodecError) -> Refusal {
-    match err {
+/// Attribute one codec refusal to the position that provoked it. What mruby
+/// raised is no position's to word, so it answers as itself, for its caller
+/// to deliver as it does any other exception.
+pub(crate) fn at(position: Position, err: CodecError) -> Result<Refusal, beni::Error> {
+    Ok(match err {
+        CodecError::Raised(error) => return Err(error),
         CodecError::Unrepresentable { type_name } => Refusal {
             class: position.unrepresentable_class(),
             message: format!(
@@ -132,7 +135,7 @@ pub(crate) fn at(position: Position, err: CodecError) -> Refusal {
                 position.value_name()
             ),
         },
-    }
+    })
 }
 
 /// Attribution coverage for every position × kind, pure string work that
@@ -141,8 +144,13 @@ pub(crate) fn at(position: Position, err: CodecError) -> Refusal {
 /// no frontend reaches that behavior.
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{CodecError, Position, Refusal, TRANSPORT_ERROR};
     use kobako_transport::envelope::Outcome;
+
+    /// The wording `err` takes at `position`, for a kind mruby did not raise.
+    fn at(position: Position, err: CodecError) -> Refusal {
+        super::at(position, err).expect("a refusal the position words must not answer as raised")
+    }
 
     fn unrepresentable() -> CodecError {
         CodecError::Unrepresentable {

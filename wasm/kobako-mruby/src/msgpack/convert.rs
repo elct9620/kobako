@@ -12,6 +12,8 @@
 //! envelope, the yield caller an error Yield Reply, and the dispatch caller
 //! raises at the guest call site.
 
+use std::cell::Cell;
+
 use crate::codec::CodecError;
 use crate::runtime::Kobako;
 use beni::prelude::*;
@@ -29,6 +31,8 @@ const ARGUMENT_DEPTH: usize = 2;
 
 /// Why a write stopped.
 enum Refusal {
+    /// mruby raised as the walk read a value.
+    Raised(beni::Error),
     /// A value inside has no wire representation.
     Unrepresentable,
     /// The encoder refused a value it was handed.
@@ -41,10 +45,17 @@ impl From<Error> for Refusal {
     }
 }
 
+impl From<beni::Error> for Refusal {
+    fn from(error: beni::Error) -> Self {
+        Refusal::Raised(error)
+    }
+}
+
 impl Refusal {
     /// Phrase the refusal against `value`, the value the caller handed over.
     fn into_codec_error(self, kobako: &Kobako, value: Value) -> CodecError {
         match self {
+            Refusal::Raised(error) => CodecError::Raised(error),
             Refusal::Unrepresentable => CodecError::unrepresentable(kobako, value),
             Refusal::Codec => CodecError::Malformed,
         }
@@ -94,11 +105,11 @@ impl Kobako {
                 }
             }
         });
-        match (first_refusal, walk) {
-            (Some(err), _) => Err(err),
-            (None, Ok(())) => Ok(encoder.into_bytes()),
-            (None, Err(_)) => Err(CodecError::Malformed),
+        if let Some(err) = first_refusal {
+            return Err(err);
         }
+        walk?;
+        Ok(encoder.into_bytes())
     }
 
     /// A kwargs name rides as a Symbol (ext 0x00), whose payload the wire
@@ -112,7 +123,7 @@ impl Kobako {
         key: Value,
         value: Value,
     ) -> Result<(), CodecError> {
-        let name = self.key_name_of(key);
+        let name = self.key_name_of(key)?;
         if let Some(name) = &name {
             encoder.write_sym(name).map_err(|_| CodecError::Malformed)?;
         }
@@ -124,13 +135,14 @@ impl Kobako {
         }
     }
 
-    fn key_name_of(&self, key: Value) -> Option<String> {
+    fn key_name_of(&self, key: Value) -> Result<Option<String>, beni::Error> {
         if let Some(symbol) = Symbol::from_value(key) {
             return name_of(self, symbol);
         }
-        let key = RString::from_value(key)?;
-        // SAFETY: the bytes are copied out before any other mruby call.
-        String::from_utf8(unsafe { key.as_slice(self.mrb()) }.to_vec()).ok()
+        Ok(RString::from_value(key).and_then(|key| {
+            // SAFETY: the bytes are copied out before any other mruby call.
+            String::from_utf8(unsafe { key.as_slice(self.mrb()) }.to_vec()).ok()
+        }))
     }
 
     /// Write `value` and everything inside it, or refuse at the first value
@@ -168,7 +180,7 @@ impl Kobako {
             return Ok(encoder.write_bool(false)?);
         }
         if let Some(symbol) = Symbol::from_value(value) {
-            let name = name_of(self, symbol).ok_or(Refusal::Unrepresentable)?;
+            let name = name_of(self, symbol)?.ok_or(Refusal::Unrepresentable)?;
             return Ok(encoder.write_sym(&name)?);
         }
         // A Capability Handle the guest received earlier this invocation is
@@ -224,10 +236,9 @@ impl Kobako {
                     }
                 }
             });
-            return match (first_refusal, walk) {
-                (Some(refusal), _) => Err(refusal),
-                (None, Ok(())) => Ok(()),
-                (None, Err(_)) => Err(Refusal::Unrepresentable),
+            return match first_refusal {
+                Some(refusal) => Err(refusal),
+                None => Ok(walk?),
             };
         }
         Err(Refusal::Unrepresentable)
@@ -236,8 +247,23 @@ impl Kobako {
 
 /// The name rides as ext 0x00, which must be UTF-8; reading the bytes
 /// rather than rendering is what makes a non-UTF-8 name detectable at all.
-fn name_of(kobako: &Kobako, symbol: Symbol) -> Option<String> {
-    String::from_utf8(symbol.name_bytes(kobako.mrb()).ok()?).ok()
+fn name_of(kobako: &Kobako, symbol: Symbol) -> Result<Option<String>, beni::Error> {
+    Ok(String::from_utf8(symbol.name_bytes(kobako.mrb())?).ok())
+}
+
+/// What mruby raised as a decode made its values, kept beside the decode
+/// since a `kobako_codec` error holds no exception.
+#[derive(Default)]
+pub(crate) struct Raised(Cell<Option<beni::Error>>);
+
+impl Raised {
+    /// Why the decode that stopped with an error did: what mruby raised, or
+    /// bytes it could not read.
+    pub(crate) fn into_codec_error(self) -> CodecError {
+        self.0
+            .into_inner()
+            .map_or(CodecError::Malformed, CodecError::Raised)
+    }
 }
 
 /// Makes mruby objects straight from the wire bytes, so a decode makes each
@@ -245,11 +271,20 @@ fn name_of(kobako: &Kobako, symbol: Symbol) -> Option<String> {
 #[derive(Clone, Copy)]
 pub(crate) struct MrbVisitor<'k> {
     kobako: &'k Kobako,
+    raised: &'k Raised,
 }
 
-impl Kobako {
-    pub(crate) fn mrb_visitor(&self) -> MrbVisitor<'_> {
-        MrbVisitor { kobako: self }
+impl<'k> MrbVisitor<'k> {
+    pub(crate) fn new(kobako: &'k Kobako, raised: &'k Raised) -> Self {
+        Self { kobako, raised }
+    }
+
+    /// What mruby made, or the decode stopped with what it raised kept.
+    fn made<T>(self, made: Result<T, beni::Error>) -> Result<T, Error> {
+        made.map_err(|error| {
+            self.raised.0.set(Some(error));
+            Error::PayloadTooLarge
+        })
     }
 }
 
@@ -275,9 +310,7 @@ impl Visitor for MrbVisitor<'_> {
         self.visit_bytes(text.as_bytes())
     }
     fn visit_bytes(self, bytes: &[u8]) -> Result<Value, Error> {
-        // A string past the guest's length limit is one the guest cannot hold.
-        let string = self.kobako.mrb().str_new(bytes);
-        Ok(string.map_err(|_| Error::PayloadTooLarge)?.as_value())
+        Ok(self.made(self.kobako.mrb().str_new(bytes))?.as_value())
     }
     fn visit_sym(self, name: &str) -> Result<Value, Error> {
         let mrb = self.kobako.mrb();
@@ -285,20 +318,16 @@ impl Visitor for MrbVisitor<'_> {
         if name.len() >= usize::from(u16::MAX) {
             return self.visit_bytes(name.as_bytes());
         }
-        let id = mrb.intern(name.as_bytes());
-        Ok(id.map_err(|_| Error::PayloadTooLarge)?.into_value(mrb))
+        Ok(self.made(mrb.intern(name.as_bytes()))?.into_value(mrb))
     }
     fn visit_handle(self, id: u32) -> Result<Value, Error> {
         Ok(self.kobako.mint_handle(id))
     }
     fn visit_seq<A: SeqAccess>(self, mut seq: A) -> Result<Value, Error> {
         let mrb = self.kobako.mrb();
-        let array = mrb
-            .ary_new_capa(cautious::<Value>(seq.size_hint()))
-            .map_err(|_| Error::PayloadTooLarge)?;
+        let array = self.made(mrb.ary_new_capa(cautious::<Value>(seq.size_hint())))?;
         while let Some(item) = seq.next_element_seed(self)? {
-            // Only a run out of memory refuses it, as a String's bytes are.
-            array.push(mrb, item).map_err(|_| Error::PayloadTooLarge)?;
+            self.made(array.push(mrb, item))?;
         }
         Ok(array.as_value())
     }
@@ -307,8 +336,7 @@ impl Visitor for MrbVisitor<'_> {
         let hash = mrb.hash_new();
         while let Some(key) = map.next_key_seed(self)? {
             let value = map.next_value_seed(self)?;
-            hash.aset(mrb, key, value)
-                .map_err(|_| Error::PayloadTooLarge)?;
+            self.made(hash.aset(mrb, key, value))?;
         }
         Ok(hash.as_value())
     }

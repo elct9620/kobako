@@ -23,10 +23,12 @@
 
 use kobako_transport::envelope::{ErrorRecord, OkMessage, YieldReply};
 
+use crate::codec::{CodecError, PayloadCodec};
+use crate::refusal::Position;
+use crate::runtime::Kobako;
+
 pub(crate) fn yield_to_block<G: crate::MrbGuest>(frame: u32, args: &[u8]) -> YieldReply<OkMessage> {
     use super::mrb_slot::MRB;
-    use crate::codec::PayloadCodec;
-    use crate::runtime::Kobako;
     use crate::runtime::block_exit::BLOCK_RAISES;
     use crate::runtime::block_stack::BLOCK_STACK;
 
@@ -58,10 +60,7 @@ pub(crate) fn yield_to_block<G: crate::MrbGuest>(frame: u32, args: &[u8]) -> Yie
     // cannot read fails the round-trip rather than reaching the block.
     let args = match G::Codec::decode_yield_arguments(&kobako, args) {
         Ok(args) => args,
-        Err(err) => {
-            let refusal = crate::refusal::at(crate::refusal::Position::YieldArguments, err);
-            return error_reply(refusal.class, &refusal.message, Vec::new());
-        }
+        Err(err) => return codec_reply(mrb, &kobako, seq, Position::YieldArguments, err),
     };
 
     // Protected yield via beni's `Proc::call`, which folds the
@@ -74,13 +73,39 @@ pub(crate) fn yield_to_block<G: crate::MrbGuest>(frame: u32, args: &[u8]) -> Yie
     // the Err path, before any other mruby allocation could sweep it out
     // of the GC arena.
     match result {
-        Ok(value) => value_reply::<G>(&kobako, value),
-        Err(beni::Error::Exception(exc)) => exit_reply(mrb, &kobako, seq, exc),
-        // Calling a block compiles nothing, so no parse failure reaches
-        // here, and a Rust panic inside the protected yield surfaces
-        // only under unwinding panics — the guest builds with
+        Ok(value) => value_reply::<G>(mrb, &kobako, seq, value),
+        Err(raised) => raised_reply(mrb, &kobako, seq, &raised),
+    }
+}
+
+fn raised_reply(
+    mrb: &'static beni::Mrb,
+    kobako: &Kobako,
+    seq: u32,
+    raised: &beni::Error,
+) -> YieldReply<OkMessage> {
+    match raised {
+        beni::Error::Exception(exc) => exit_reply(mrb, kobako, seq, *exc),
+        // Neither calling a block nor reading a value compiles anything, so
+        // no parse failure reaches here, and a Rust panic inside a protected
+        // call surfaces only under unwinding panics — the guest builds with
         // `panic = "abort"`. Neither arm is reachable in production.
-        Err(beni::Error::Syntax(_) | beni::Error::Panic(_)) => std::process::abort(),
+        beni::Error::Syntax(_) | beni::Error::Panic(_) => std::process::abort(),
+    }
+}
+
+/// What the codec could not carry at `position` reaches the Service's yield
+/// site, one mruby raised held as a block's own raise is.
+fn codec_reply(
+    mrb: &'static beni::Mrb,
+    kobako: &Kobako,
+    seq: u32,
+    position: Position,
+    err: CodecError,
+) -> YieldReply<OkMessage> {
+    match crate::refusal::at(position, err) {
+        Ok(refusal) => error_reply(refusal.class, &refusal.message, Vec::new()),
+        Err(raised) => raised_reply(mrb, kobako, seq, &raised),
     }
 }
 
@@ -91,7 +116,7 @@ pub(crate) fn yield_to_block<G: crate::MrbGuest>(frame: u32, args: &[u8]) -> Yie
 /// Service's Call answers.
 fn exit_reply(
     mrb: &'static beni::Mrb,
-    kobako: &crate::runtime::Kobako,
+    kobako: &Kobako,
     seq: u32,
     exc: beni::Value,
 ) -> YieldReply<OkMessage> {
@@ -107,22 +132,20 @@ fn exit_reply(
 /// Yielder reifies at the Service's yield site, rather than being coerced
 /// to a String.
 fn value_reply<G: crate::MrbGuest>(
-    kobako: &crate::runtime::Kobako,
+    mrb: &'static beni::Mrb,
+    kobako: &Kobako,
+    seq: u32,
     value: beni::Value,
 ) -> YieldReply<OkMessage> {
-    use crate::codec::PayloadCodec;
     match OkMessage::write(|message| G::Codec::encode_value(kobako, value, message)) {
         Ok(message) => YieldReply::Ok(message),
-        Err(err) => {
-            let refusal = crate::refusal::at(crate::refusal::Position::BlockReturnValue, err);
-            error_reply(refusal.class, &refusal.message, Vec::new())
-        }
+        Err(err) => codec_reply(mrb, kobako, seq, Position::BlockReturnValue, err),
     }
 }
 
 fn exception_reply(
     mrb: &'static beni::Mrb,
-    kobako: &crate::runtime::Kobako,
+    kobako: &Kobako,
     seq: u32,
     exc: beni::Value,
 ) -> YieldReply<OkMessage> {

@@ -2,7 +2,8 @@
 //! and the rules that attribute an mruby exception to the sandbox or to a
 //! Service.
 
-use crate::refusal::{Refusal, SANDBOX_ERROR};
+use crate::codec::CodecError;
+use crate::refusal::{self, Position, SANDBOX_ERROR};
 use crate::runtime::Kobako;
 use beni::ReprValue;
 use kobako_transport::envelope::{
@@ -18,10 +19,13 @@ pub(super) fn boot_panic(message: impl Into<String>) -> Panic {
     sandbox_panic(BOOT_ERROR, message)
 }
 
-/// The class and wording are the refusal's; this only gives them the
-/// invocation boundary's envelope shape.
-pub(super) fn to_panic(refusal: &Refusal) -> Panic {
-    sandbox_panic(refusal.class, refusal.message.clone())
+/// The class and wording are the refusal's, or what mruby raised; this only
+/// gives them the invocation boundary's envelope shape.
+pub(super) fn codec_panic(kobako: &Kobako, position: Position, err: CodecError) -> Panic {
+    match refusal::at(position, err) {
+        Ok(refusal) => sandbox_panic(refusal.class, refusal.message),
+        Err(raised) => panic_from_error(kobako, raised),
+    }
 }
 
 /// A failure the flow itself detected, outside any guest exception.
@@ -36,14 +40,10 @@ pub(super) fn value_outcome<G: crate::MrbGuest>(
     result_val: beni::Value,
 ) -> Outcome<OkMessage> {
     use crate::codec::PayloadCodec;
-    use crate::refusal::Position;
 
     match OkMessage::write(|message| G::Codec::encode_value(kobako, result_val, message)) {
         Ok(message) => Outcome::Ok(message),
-        Err(err) => Outcome::Panic(to_panic(&crate::refusal::at(
-            Position::InvocationValue,
-            err,
-        ))),
+        Err(err) => Outcome::Panic(codec_panic(kobako, Position::InvocationValue, err)),
     }
 }
 
