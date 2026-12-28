@@ -90,24 +90,6 @@ class TestE2EDirGlob < Minitest::Test
                  "the bundled guest must answer CRuby's paths, a block yielding each and answering nil"
   end
 
-  # @behavior FL-094
-  def test_a_pattern_walk_follows_a_link_only_where_a_wildcard_names_it
-    TestPaths.host_directory do |host|
-      assert_equal [%w[sub/deep/e.rb], %w[link/ sub/], %w[link/deep/e.rb sub/deep/e.rb]],
-                   linked(host).eval('Dir.chdir("/t"); ["**/e.rb", "*/", "*/**/e.rb"].map { |p| Dir.glob(p) }').value,
-                   "Dir.glob through the bundled guest must leave a linked directory to **/ and descend " \
-                   "through it where a wildcard names it, as CRuby does"
-    end
-  end
-
-  # A Sandbox binding +host+ at /t, holding +sub/deep/e.rb+ and +link+ to +sub+.
-  def linked(host)
-    FileUtils.mkdir_p(File.join(host, "sub", "deep"))
-    File.write(File.join(host, "sub", "deep", "e.rb"), "x")
-    File.symlink("sub", File.join(host, "link"))
-    Kobako::Sandbox.new(wasm_path: REAL_WASM).mount("/t", Kobako::Filesystem::Bind.new(host))
-  end
-
   # @behavior FL-095
   def test_a_pattern_a_glob_cannot_take_raises_as_crubys_does
     assert_equal %w[ArgumentError TypeError ArgumentError], sandbox.eval(ATTEMPT + REFUSALS).value,

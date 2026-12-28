@@ -386,10 +386,12 @@ impl Walk<'_> {
         host_os_str(&self.host_path(path)).is_ok_and(|path| fs::symlink_metadata(path).is_ok())
     }
 
-    fn is_dir(&self, path: &[u8]) -> bool {
+    /// Whether `path` is a directory, following a link, or why nothing
+    /// answers there.
+    fn is_dir(&self, path: &[u8]) -> io::Result<bool> {
         host_os_str(&self.host_path(path))
             .and_then(fs::metadata)
-            .is_ok_and(|metadata| metadata.is_dir())
+            .map(|metadata| metadata.is_dir())
     }
 
     /// The entries of the directory `path` names, each beside whether it is a
@@ -456,20 +458,34 @@ impl Walk<'_> {
             return;
         }
         let on_path = !place.path.is_empty() || self.base.is_some();
-        let (mut magical, mut plain) = (false, false);
+        let (mut magical, mut plain, mut missing) = (false, false, false);
         for &node in &here {
             match self.nodes[node] {
-                Node::End if on_path && (place.known || self.exists(place.path)) => {
-                    self.paths.push(place.path.to_vec());
+                Node::End if on_path => {
+                    if place.known || self.exists(place.path) {
+                        self.paths.push(place.path.to_vec());
+                    } else {
+                        missing = true;
+                    }
                 }
-                Node::DirEnd if on_path && self.is_dir(place.path) => {
-                    let separator: &[u8] = if place.joined { b"/" } else { b"" };
-                    self.paths.push([place.path, separator].concat());
-                }
+                Node::DirEnd if on_path => match self.is_dir(place.path) {
+                    Ok(true) => {
+                        let separator: &[u8] = if place.joined { b"/" } else { b"" };
+                        self.paths.push([place.path, separator].concat());
+                    }
+                    Ok(false) => {}
+                    Err(_) => missing = true,
+                },
                 Node::Magic(_) => magical = true,
                 Node::Plain(_) => plain = true,
                 _ => {}
             }
+        }
+        // An end asked for a path nothing answers at, whatever kept it from
+        // answering, so nothing is listed there, as `glob_helper` leaves at
+        // `path_noent`.
+        if missing {
+            return;
         }
         if magical || recursive {
             for (name, real_dir) in self.entries(place, recursive) {
