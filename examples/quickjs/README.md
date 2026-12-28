@@ -3,7 +3,7 @@
 The Ruby gem drives any Guest Binary that speaks the kobako ABI, so the guest's language is its own choice. Here `guest/` replaces the whole mruby guest with QuickJS, and the host registers Services, Mounts, and snippets exactly as it would for mruby.
 
 ```
-app.rb (gem 0.35)                       guest/ (wasm32-wasip1 cdylib)
+app.rb (gem 0.37)                       guest/ (wasm32-wasip2 cdylib)
   bind / mount / preload                  kobako-core    the ABI exports
   eval / run          ── downcall ──>     rquickjs       QuickJS (quickjs-ng)
   Service             <── upcall ───      kobako-codec   MessagePack payloads
@@ -15,11 +15,11 @@ The guest is one cargo build, which `rake build` runs. rquickjs fetches a wasi-s
 
 ```bash
 cd examples/quickjs
-rake build   # cargo build for wasm32-wasip1
+rake build   # cargo build for wasm32-wasip2
 rake clean   # remove guest/target
 ```
 
-The artifact lands at `guest/target/wasm32-wasip1/release/kobako_quickjs.wasm`. It is not baked, so QuickJS boots at each invocation's entry.
+The artifact lands at `guest/target/wasm32-wasip2/release/kobako_quickjs.wasm`. It is not baked, so QuickJS boots at each invocation's entry.
 
 ## Running
 
@@ -39,7 +39,7 @@ Each piece of the guest owns one side of the bridge between JavaScript and the w
 | `guest/src/engine.rs` | an invocation: boot from the Preamble, run, answer |
 | `guest/src/service.rs` | a Call to a Service, and the host's yield into its block |
 | `guest/src/convert.rs` | JavaScript values to and from the wire's |
-| `guest/src/host.rs` | `console` and `fs`, over WASI preview1 |
+| `guest/src/host.rs` | `console` and `fs`, over WASI 0.2 |
 | `guest/src/prelude.js` | proxies, `Kobako` error classes, `console`, `fs` |
 | `app.rb` | a shop catalog reached from JavaScript |
 
@@ -76,7 +76,7 @@ A Service that rescues a thrown block sees `Kobako::BlockError`, as it would fro
 
 ## Files And Output
 
-`fs.readFileSync` and `fs.writeFileSync` follow Node's synchronous calls. They go through Rust's `std::fs`, which WASI preview1 carries to whatever the Sandbox mounts.
+`fs.readFileSync` and `fs.writeFileSync` follow Node's synchronous calls. They go through Rust's `std::fs`, which WASI 0.2 carries to whatever the Sandbox mounts.
 
 ```js
 fs.readFileSync("/data/sample.json", "utf8"); // text with an encoding, else a Uint8Array

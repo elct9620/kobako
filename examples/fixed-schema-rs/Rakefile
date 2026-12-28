@@ -25,7 +25,7 @@ require "beni/tasks"
 Beni::Tasks.new do
   build_config "build_config/wasi.rb"
 
-  target :wasi do
+  target :wasip2 do
     toolchain "wasi-sdk"
   end
 end
@@ -33,10 +33,10 @@ end
 ROOT = __dir__
 VENDOR_DIR = ENV["BENI_VENDOR_DIR"] || File.join(ROOT, "vendor")
 WASI_SDK_DIR = ENV["WASI_SDK_PATH"] || File.join(VENDOR_DIR, "wasi-sdk")
-MRUBY_LIB_DIR = File.join(VENDOR_DIR, "mruby", "build", "wasi", "lib")
+MRUBY_LIB_DIR = File.join(VENDOR_DIR, "mruby", "build", "wasip2", "lib")
 LIBMRUBY = File.join(MRUBY_LIB_DIR, "libmruby.a")
 
-WASM_TARGET = "wasm32-wasip1"
+WASM_TARGET = "wasm32-wasip2"
 GUEST_MANIFEST = File.join(ROOT, "guest", "shell", "Cargo.toml")
 LINKED_WASM = File.join(ROOT, "guest", "target", WASM_TARGET, "release", "kv_guest.wasm")
 GUEST_WASM = File.join(ROOT, "guest.wasm")
@@ -49,11 +49,9 @@ task build: ["beni:build"] do
   raise "expected #{LIBMRUBY}; run `rake beni:build` first" unless File.exist?(LIBMRUBY)
 
   # The linker is deliberately left at cargo's default for this target,
-  # rust-lld, which links a cdylib with `--no-entry` and no PIC
-  # requirement. Driving wasm-ld through the wasi-sdk clang instead would
-  # demand PIC relocations that neither libmruby.a nor the Rust
-  # wasm32-wasip1 prebuilts carry. The CC / AR pair is exported for any
-  # build script that compiles C, not for the Rust link step.
+  # `wasm-component-ld`, which links the cdylib and wraps the module as a
+  # WASI 0.2 component. The CC / AR pair is exported for any build script
+  # that compiles C, not for the Rust link step.
   env = {
     "CC_#{WASM_TARGET}" => File.join(WASI_SDK_DIR, "bin", "clang"),
     "AR_#{WASM_TARGET}" => File.join(WASI_SDK_DIR, "bin", "llvm-ar"),
@@ -79,7 +77,7 @@ def bake(input, output)
   return if system(BAKER, input, output)
 
   puts "kobako-baker not run (install it with `cargo install kobako-baker`); " \
-       "shipping the unbaked module, which boots on its first invocation instead"
+       "shipping the unbaked component, which boots on its first invocation instead"
   FileUtils.cp(input, output)
 end
 

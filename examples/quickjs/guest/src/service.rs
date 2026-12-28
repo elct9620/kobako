@@ -9,10 +9,9 @@
 
 use std::cell::RefCell;
 
-use kobako_core::YieldReply;
-use kobako_core::proxy::DispatchError;
-use kobako_transport::envelope::{ErrorRecord, TRANSPORT_ERROR, Target};
-use rquickjs::{Array, Ctx, Function, IntoJs, Persistent, Result, Value as JsValue};
+use kobako_core::{DispatchError, OkMessage, YieldReply};
+use kobako_transport::envelope::{CallMessage, ErrorRecord, TRANSPORT_ERROR, Target};
+use rquickjs::{Array, Ctx, Exception, Function, IntoJs, Persistent, Result, Value as JsValue};
 
 use crate::convert::ReadError;
 use crate::engine::{self, error_record};
@@ -51,9 +50,6 @@ pub(crate) fn call<'js>(
     block: JsValue<'js>,
     kwargs: JsValue<'js>,
 ) -> Result<Array<'js>> {
-    let bridge = engine::bridge(&ctx)?;
-    let payload = bridge.encode_call(&ctx, &args, &kwargs)?;
-
     let path;
     let target = if kind == 0 {
         path = target.get::<String>()?;
@@ -61,13 +57,17 @@ pub(crate) fn call<'js>(
     } else {
         Target::Handle(target.get::<u32>()?)
     };
+    let bridge = engine::bridge(&ctx)?;
+    let message = CallMessage::new(target, &method)
+        .map_err(|err| Exception::throw_range(&ctx, &err.to_string()))?
+        .write(|message| bridge.encode_call(&ctx, &args, &kwargs, message))?;
     let block = block
         .into_function()
         .map(|function| Persistent::save(&ctx, function));
 
     let given = block.is_some();
     let open = OpenCall::park(block);
-    let reply = kobako_core::dispatch(target, &method, given, &payload);
+    let reply = kobako_core::dispatch(message, given);
     drop(open);
 
     let answer: (&str, JsValue<'js>, Option<String>) = match reply {
@@ -104,7 +104,7 @@ pub(crate) fn call<'js>(
 
 /// The yield downcall: run the block of the open Call `frame` names with
 /// the host's arguments, and answer with its value or what it threw.
-pub(crate) fn yield_to_block(frame: u32, args: &[u8]) -> YieldReply {
+pub(crate) fn yield_to_block(frame: u32, args: &[u8]) -> YieldReply<OkMessage> {
     let Some(ctx) = engine::current() else {
         return error(
             "RuntimeError",
@@ -134,7 +134,7 @@ pub(crate) fn yield_to_block(frame: u32, args: &[u8]) -> YieldReply {
             call.push_arg(value)?;
         }
         let value: JsValue = call.apply(&block)?;
-        bridge.encode(&ctx, &value)
+        OkMessage::write(|message| bridge.encode(&ctx, &value, message))
     })();
     match result {
         Ok(payload) => YieldReply::Ok(payload),
@@ -142,7 +142,7 @@ pub(crate) fn yield_to_block(frame: u32, args: &[u8]) -> YieldReply {
     }
 }
 
-fn error(name: &str, message: &str) -> YieldReply {
+fn error(name: &str, message: &str) -> YieldReply<OkMessage> {
     YieldReply::Error(ErrorRecord {
         name: name.into(),
         message: message.into(),

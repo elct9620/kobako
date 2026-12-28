@@ -1,4 +1,4 @@
-# The guest half of the example — everything compiled for wasm32-wasip1.
+# The guest half of the example — everything compiled for wasm32-wasip2.
 #
 # A workspace of its own, separate from `host/`, because the two halves
 # target different machines: nothing here may enter the host's graph, and

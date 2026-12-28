@@ -63,13 +63,14 @@ pub fn invoke(sandbox: &Sandbox, body: &[u8]) -> Result<Vec<u8>, String> {
             // Built rather than final: the id standing for this request's
             // capability is issued by the table the verb is about to
             // create, so the payload cannot be finished before then.
-            RunPayload::from_fn(move |handles| {
+            RunPayload::from_fn(move |handles, mut message| {
                 let id = handles.alloc(Arc::new(Session::new(scoped, b"req/".to_vec())))?;
-                Ok(EntryRequest {
+                let request = EntryRequest {
                     body: body.to_vec(),
                     env: id,
-                }
-                .encode_to_vec())
+                };
+                message.extend(request.encode_to_vec());
+                Ok(message)
             }),
             |ctx| ctx.bind(KV_PATH, Arc::new(ProtoKv(store.clone()))),
         )

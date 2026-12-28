@@ -25,9 +25,10 @@
 #
 # The guest also chooses the path, so the mount answers each open and change
 # through a block: here it lets the guest read anything beneath /disk but
-# change only sample.txt. A path that climbs out of the mount is refused, and
-# a path nothing is mounted at does not exist. Mount the least authority the
-# guest needs, never the whole filesystem.
+# change only sample.txt. A path that climbs out of the mount reaches the
+# guest's own root, never the host's, and a path nothing is mounted at does
+# not exist. Mount the least authority the guest needs, never the whole
+# filesystem.
 #
 # Usage:
 #   ruby examples/vfs/app.rb
@@ -39,7 +40,7 @@ require "bundler/inline"
 
 gemfile do
   source "https://rubygems.org"
-  gem "kobako", "~> 0.35.0"
+  gem "kobako", "~> 0.37.0"
 end
 
 require "kobako"

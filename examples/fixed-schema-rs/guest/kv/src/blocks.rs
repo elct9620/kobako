@@ -31,13 +31,7 @@ pub(crate) fn each_key(mrb: &Mrb, _self: Value) -> Result<i32, Error> {
     // The block is parked for the length of this call and no longer — it
     // outlives neither the dispatch that carried it nor the frame that
     // held it.
-    let body = call(
-        mrb,
-        Target::Path(KV_PATH),
-        "each_key",
-        Vec::new(),
-        Some(block),
-    )?;
+    let body = call(mrb, Target::Path(KV_PATH), "each_key", &(), Some(block))?;
     EachResponse::decode(&body[..])
         .map(|answer| answer.keys as i32)
         .map_err(|err| wire_error(mrb, &err.to_string()))

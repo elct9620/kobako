@@ -13,12 +13,12 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-use kobako::{Fault, FaultKind, Handles, Receiver, Yielder};
+use kobako::{Fault, FaultKind, Handles, OkMessage, Receiver, Yielder};
 use prost::Message;
 
 use crate::schema::{
     CountRequest, CountResponse, EachResponse, GetRequest, GetResponse, OpenRequest, OpenResponse,
-    PutRequest, PutResponse, YieldKey,
+    PutRequest, PutResponse, YieldKey, reply,
 };
 use crate::session::{self, Session};
 
@@ -75,21 +75,20 @@ impl Receiver for ProtoKv {
         payload: &[u8],
         block: Option<&mut Yielder<'_>>,
         handles: &Handles<'_>,
-    ) -> Result<Vec<u8>, Fault> {
+    ) -> Result<OkMessage, Fault> {
         match method {
             "get" => {
                 let request = GetRequest::decode(payload).map_err(malformed)?;
                 let found = self.0.get(&request.key);
-                Ok(GetResponse {
+                reply(&GetResponse {
                     found: found.is_some(),
                     value: found.unwrap_or_default(),
-                }
-                .encode_to_vec())
+                })
             }
             "put" => {
                 let request = PutRequest::decode(payload).map_err(malformed)?;
                 let replaced = self.0.put(request.key, request.value);
-                Ok(PutResponse { replaced }.encode_to_vec())
+                reply(&PutResponse { replaced })
             }
             // A Handle leaves the host as the id its table issued, and
             // the schema carries it as the integer it is. Nothing about
@@ -99,17 +98,16 @@ impl Receiver for ProtoKv {
                 let request = OpenRequest::decode(payload).map_err(malformed)?;
                 let session = Session::new(self.0.clone(), request.prefix);
                 let handle = handles.alloc(Arc::new(session))?;
-                Ok(OpenResponse { handle }.encode_to_vec())
+                reply(&OpenResponse { handle })
             }
             // The same Handle arriving the other way: in an argument
             // rather than as the Call's target. One table answers both.
             "count" => {
                 let request = CountRequest::decode(payload).map_err(malformed)?;
                 let session = session::resolve(handles, request.handle)?;
-                Ok(CountResponse {
+                reply(&CountResponse {
                     keys: session.count() as u32,
-                }
-                .encode_to_vec())
+                })
             }
             // A yield is a Call the other way: the host writes the
             // block's arguments in the same schema the guest reads its
@@ -126,10 +124,9 @@ impl Receiver for ProtoKv {
                         .call_payload(&args)
                         .map_err(|err| Fault::new(FaultKind::Runtime, format!("yield: {err}")))?;
                 }
-                Ok(EachResponse {
+                reply(&EachResponse {
                     keys: keys.len() as u32,
-                }
-                .encode_to_vec())
+                })
             }
             // A method this schema does not describe is refused, not
             // guessed at. `undefined` is the same refusal an unbound

@@ -9,7 +9,7 @@
 
 use beni::value::qnil;
 use beni::{Error, Mrb, Proc, RString, ReprValue, Value};
-use kobako_mruby::{DispatchError, Target, dispatch};
+use kobako_mruby::{CallMessage, DispatchError, ReplyValue, Target, dispatch};
 use prost::Message;
 
 use crate::schema::{GetRequest, GetResponse, PutRequest, PutResponse};
@@ -19,7 +19,8 @@ use crate::schema::{GetRequest, GetResponse, PutRequest, PutResponse};
 /// pick the message — the pair is the schema key on both sides.
 pub(crate) const KV_PATH: &str = "MyService::KV";
 
-/// Round one Call through the host and hand back the ok body. `block` is
+/// Round one Call through the host and hand back the ok body. The request
+/// is encoded straight into the message that carries it. `block` is
 /// what the calling method received — `None` when it took none, and the
 /// harness parks it for the call's duration either way, so this gem
 /// states a block once rather than twice.
@@ -31,10 +32,14 @@ pub(crate) fn call(
     mrb: &Mrb,
     target: Target<'_>,
     method: &str,
-    payload: Vec<u8>,
+    request: &impl Message,
     block: Option<Proc>,
-) -> Result<Vec<u8>, Error> {
-    dispatch(target, method, block, &payload).map_err(|err| match err {
+) -> Result<ReplyValue, Error> {
+    let message = CallMessage::new(target, method)
+        .map_err(|err| wire_error(mrb, &err.to_string()))?
+        .write(|mut message| request.encode(&mut message).map(|()| message))
+        .map_err(|err| wire_error(mrb, &err.to_string()))?;
+    dispatch(message, block).map_err(|err| match err {
         DispatchError::Fault(fault) => runtime_error(
             mrb,
             &format!(
@@ -55,7 +60,7 @@ pub(crate) fn get(mrb: &Mrb, target: Target<'_>, key: RString) -> Result<Value, 
     let request = GetRequest {
         key: bytes(mrb, key),
     };
-    let body = call(mrb, target, "get", request.encode_to_vec(), None)?;
+    let body = call(mrb, target, "get", &request, None)?;
     let answer = GetResponse::decode(&body[..]).map_err(|err| wire_error(mrb, &err.to_string()))?;
     Ok(if answer.found {
         mrb.str_new(&answer.value)?.as_value()
@@ -76,7 +81,7 @@ pub(crate) fn put(
         key: bytes(mrb, key),
         value: bytes(mrb, value),
     };
-    let body = call(mrb, target, "put", request.encode_to_vec(), None)?;
+    let body = call(mrb, target, "put", &request, None)?;
     PutResponse::decode(&body[..])
         .map(|answer| answer.replaced)
         .map_err(|err| wire_error(mrb, &err.to_string()))

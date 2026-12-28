@@ -56,7 +56,7 @@ change in the access's place. A falsy answer refuses it.
 |---|---|
 | `File.read("/disk/sample.txt")` | the file beneath the example directory |
 | `File.write("/disk/app.rb", "x")` | `Errno::EACCES`, refused by the block |
-| `File.read("/disk/../../etc/passwd")` | `Errno::EACCES`, as it climbs out of the mount |
+| `File.read("/disk/../../etc/passwd")` | `Errno::ENOENT`, as it climbs to the guest's root, where nothing is mounted |
 | `File.read("/etc/passwd")` | `Errno::ENOENT`, as nothing is mounted there |
 
 ## Running
@@ -91,7 +91,7 @@ invocation 2 — a new Tmpfs, read only:
 
 refusals — what the mount does not grant:
   write app.rb    : Errno::EACCES
-  climb out       : Errno::EACCES
+  climb out       : Errno::ENOENT
   outside a mount : Errno::ENOENT
 
 sample.txt on the host (after every run):

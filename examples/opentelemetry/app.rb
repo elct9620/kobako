@@ -18,11 +18,11 @@
 #         ├─ catalog.read              (the guest's own Kobako.instrument)
 #         │  ├─ mount:policy
 #         │  └─ filesystem:call
-#         ├─ service:call
+#         ├─ Shop::Pricing/total
 #         │  └─ service:yield
 #         ├─ net:name_lookup
 #         ├─ net:connect
-#         └─ net:http_request
+#         └─ POST                      (an HTTPS request)
 #            └─ egress:credential
 #
 # Four orders run, one for each way a run ends: a success, a guest that
@@ -46,7 +46,7 @@ require "bundler/inline"
 
 gemfile do
   source "https://rubygems.org"
-  gem "kobako", "~> 0.35.0"
+  gem "kobako", "~> 0.37.0"
   gem "opentelemetry-sdk", "~> 1.14"
   gem "opentelemetry-exporter-otlp", "~> 0.37"
 end

@@ -26,8 +26,8 @@ impl Raw {
         Self::written(Encoder::write_nil).expect("nil always writes")
     }
 
-    pub fn into_bytes(self) -> Vec<u8> {
-        self.0
+    pub fn as_bytes(&self) -> &[u8] {
+        &self.0
     }
 
     /// The text this value holds, if it is a String.

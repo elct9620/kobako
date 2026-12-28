@@ -8,7 +8,7 @@
 use std::cell::{Cell, RefCell};
 use std::ptr::NonNull;
 
-use kobako_core::{Outcome, Preamble, Run, sandbox_panic};
+use kobako_core::{OkMessage, Outcome, Preamble, Run, sandbox_panic};
 use kobako_transport::envelope::{
     BOOT_ERROR, BYTECODE_ERROR, ErrorRecord, NO_SERVICE_ERROR, Origin, Panic, SANDBOX_ERROR,
     SERVICE_ARGUMENT_ERROR, SERVICE_ERROR, Snippet, UNDEFINED_ENTRYPOINT_ERROR,
@@ -38,7 +38,7 @@ thread_local! {
 const SERVICE_ERRORS: [&str; 3] = [SERVICE_ERROR, NO_SERVICE_ERROR, SERVICE_ARGUMENT_ERROR];
 
 /// The `eval` operation: the user source is the script.
-pub(crate) fn eval(preamble: Preamble, source: Vec<u8>) -> Outcome {
+pub(crate) fn eval(preamble: Preamble, source: &[u8]) -> Outcome<OkMessage> {
     invoke(&preamble, move |ctx| {
         let value = ctx.eval_with_options::<JsValue, _>(source, script_options("(eval)"));
         value.map_err(|err| panic(ctx, err))
@@ -50,11 +50,11 @@ pub(crate) fn eval(preamble: Preamble, source: Vec<u8>) -> Outcome {
 /// calls an entrypoint constant.
 /// The arguments are read inside the context, since they arrive as the
 /// JavaScript values they become.
-pub(crate) fn run(preamble: Preamble, run: Run) -> Outcome {
+pub(crate) fn run(preamble: Preamble, run: Run<'_>) -> Outcome<OkMessage> {
     invoke(&preamble, move |ctx| {
         let read = bridge(ctx)
             .map_err(ReadError::Js)
-            .and_then(|bridge| bridge.decode_arguments(ctx, &run.payload));
+            .and_then(|bridge| bridge.decode_arguments(ctx, run.payload));
         let (positional, keywords) = match read {
             Ok(arguments) => arguments,
             Err(ReadError::Js(err)) => return Err(panic(ctx, err)),
@@ -65,8 +65,8 @@ pub(crate) fn run(preamble: Preamble, run: Run) -> Outcome {
                 ));
             }
         };
-        let entry = entrypoint(ctx, &run.entrypoint)?;
-        let (function, this) = callable(ctx, entry, &run.entrypoint)?;
+        let entry = entrypoint(ctx, run.entrypoint)?;
+        let (function, this) = callable(ctx, entry, run.entrypoint)?;
         let called = (|| {
             let mut args = Args::new(ctx.clone(), positional.len() + 1);
             args.this(this)?;
@@ -84,7 +84,7 @@ pub(crate) fn run(preamble: Preamble, run: Run) -> Outcome {
 
 /// Boot a context from the Preamble, run `entry` in it, and answer with
 /// the value it settles on.
-fn invoke<F>(preamble: &Preamble, entry: F) -> Outcome
+fn invoke<F>(preamble: &Preamble, entry: F) -> Outcome<OkMessage>
 where
     F: for<'js> FnOnce(&Ctx<'js>) -> Result<JsValue<'js>, Panic>,
 {
@@ -284,8 +284,9 @@ fn settle<'js>(ctx: &Ctx<'js>, value: JsValue<'js>) -> Result<JsValue<'js>, Pani
 
 /// The Outcome carrying `value`, or a Sandbox failure when it has no wire
 /// form.
-fn answer<'js>(ctx: &Ctx<'js>, value: JsValue<'js>) -> Result<Outcome, Panic> {
-    let written = bridge(ctx).and_then(|bridge| bridge.encode(ctx, &value));
+fn answer<'js>(ctx: &Ctx<'js>, value: JsValue<'js>) -> Result<Outcome<OkMessage>, Panic> {
+    let written = bridge(ctx)
+        .and_then(|bridge| OkMessage::write(|message| bridge.encode(ctx, &value, message)));
     written.map(Outcome::Ok).map_err(|err| {
         let record = error_record(ctx, err);
         sandbox_panic(

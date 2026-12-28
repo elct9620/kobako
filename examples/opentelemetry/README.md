@@ -12,16 +12,17 @@ POST /orders (a)
    └─ sandbox:guest
       ├─ catalog.read (c) ─┬─ mount:policy
       │                    └─ filesystem:call
-      ├─ service:call ─ service:yield
+      ├─ Shop::Pricing/total (d) ─ service:yield
       ├─ egress:policy, net:name_lookup, net:connect
-      └─ POST (d) ─┬─ egress:policy
+      └─ POST (e) ─┬─ egress:policy
                    └─ egress:credential
 ```
 
 a. The Host App's span, from its own tracer.
 b. kobako's root, a child of whatever span is current where the run is called.
 c. The guest's own `Kobako.instrument` block, on the tracer `kobako.guest`.
-d. An HTTPS request, named by its method as the conventions name it.
+d. A Service call, named by its service and method as the RPC conventions do.
+e. An HTTPS request, named by its method as the HTTP conventions do.
 
 ## Running
 
@@ -92,7 +93,7 @@ Everything the guest reaches is local, so the script runs offline.
 | The guest | Reaches | Recorded as |
 |---|---|---|
 | `File.read("/catalog/...")` | a Filesystem written in Ruby, behind a mount policy | `filesystem:call`, `mount:policy` |
-| `Shop::Pricing.total { ... }` | a Service that yields each line back | `service:call`, `service:yield` |
+| `Shop::Pricing.total { ... }` | a Service that yields each line back | `Shop::Pricing/total`, `service:yield` |
 | `TCPSocket.new("ledger.example.com", 7000)` | a name the Mock answers and a port it refuses | `net:name_lookup`, `net:connect` with `Errno::ECONNREFUSED` |
 | `Net::HTTP#post` to `api.example.com` | a TLS server on loopback, through the Mock | `POST`, `egress:policy`, `egress:credential` |
 

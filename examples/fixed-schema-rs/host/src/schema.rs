@@ -9,6 +9,16 @@
 //! Ruby String is a byte string, and a `string` field would replace any
 //! byte that is not UTF-8 and change the key it stands for.
 
+use kobako::{Fault, FaultKind, OkMessage};
+use prost::Message;
+
+/// Answer a Call with `response`, encoded straight into the message that
+/// carries it.
+pub fn reply(response: &impl Message) -> Result<OkMessage, Fault> {
+    OkMessage::write(|mut message| response.encode(&mut message).map(|()| message))
+        .map_err(|err| Fault::new(FaultKind::Runtime, format!("unwritable response: {err}")))
+}
+
 /// `KV.get(key)` — the key to look up.
 #[derive(Clone, PartialEq, prost::Message)]
 pub struct GetRequest {
