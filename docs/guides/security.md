@@ -277,13 +277,14 @@ sandbox.bind("Cfg::Settings", ThemeReader.new)    # reachable: only #color
 
 #### Exposure Gotchas
 
-Two cases surprise hosts that follow the rule above. kobako cannot tell your
+Three cases surprise hosts that follow the rule above. kobako cannot tell your
 classes from a gem's or the standard library's, and reflective names never cross.
 
 | Case | What the guest meets | Do instead |
 |---|---|---|
 | a class you did not write, such as `Pathname` | its Ruby-source methods, `#rmtree` and `#mkpath` among them | bind your own class, or narrow with `respond_to_guest?` |
-| a service method named `send`, `eval`, `binding`, `method`, … | a proxy refusal, or for `send` the guest's own `Kernel#send` | rename it; never reuse names across trust layers |
+| a service method named `eval`, `binding`, `method`, … | a proxy refusal | rename it; never reuse names across trust layers |
+| a service method named as every object's public one, such as `send` or `hash` | the guest's own method | rename it; a private one, such as `warn`, needs no change |
 
 ### Self-gating Objects
 

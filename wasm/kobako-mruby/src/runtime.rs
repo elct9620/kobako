@@ -13,6 +13,7 @@ pub(crate) mod bridges;
 pub(crate) mod codec_slot;
 mod init;
 mod instrument;
+mod proxy_names;
 mod values;
 
 pub use bindings::InstallError;
@@ -141,6 +142,7 @@ impl Kobako {
         codec_slot::install::<G::Codec>();
         mrb.init_gem::<init::KobakoBridge>()?;
         G::init_gems(mrb)?;
+        proxy_names::keep_free(mrb, &Registrations::resolve(mrb))?;
 
         // SAFETY: `KobakoBridge::init` just registered every entity
         // `from_mrb_unchecked` looks up, satisfying its init precondition; the

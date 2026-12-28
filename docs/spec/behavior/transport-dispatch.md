@@ -31,6 +31,8 @@ Everything that answers on the fault arm rather than raising is here, since the 
 - `test/e2e/test_handle_arguments.rb`
 - `test/e2e/test_handle_restoration.rb`
 - `test/e2e/test_handle_proxy.rb`
+- `test/e2e/test_proxy_names.rb`
+- `test/e2e/test_proxy_send.rb`
 - `test/e2e/test_dispatch*.rb`
 - `test/e2e/test_host_exception.rb`
 - `test/e2e/test_dsl_composition.rb`
@@ -1282,3 +1284,54 @@ Everything that answers on the fault arm rather than raising is here, since the 
 | Given | a Service handing out an object without `hash`, as a `BasicObject` is |
 | When | guest code answers a Hash keyed by it, or passes that Hash to a Service |
 | Then | the answer raises `Kobako::SandboxError` in the Host App. The call reaches no Service, raising `Kobako::NoServiceError` in the guest |
+
+## `T-472` A service answers a name the guest's Kernel keeps private
+
+| Attribute | Value |
+| --- | --- |
+| refines | `T-006` |
+| relates | `T-114` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Service defining `warn` and `format`, bound at a path and handed out as a reference |
+| When | guest code calls them on either |
+| Then | the Service answers. A name Kernel makes public, as `hash`, stays the guest's own |
+
+## `T-473` A script's own helper hides no service method
+
+| Attribute | Value |
+| --- | --- |
+| refines | `T-472` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a script or a snippet defining a top-level method named as a Service's |
+| When | it calls the Service's method, on its path or on a reference |
+| Then | the Service answers, and a call without a receiver runs the script's own |
+
+## `T-474` A call through send reaches a service whole
+
+| Attribute | Value |
+| --- | --- |
+| refines | `T-006` |
+| relates | `T-472` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Service taking an argument, a keyword, and a block |
+| When | guest code calls it through `send`, `__send__`, or `public_send`, on its path or on a reference |
+| Then | each crosses as in a plain call. A method the guest's object has itself answers instead |
+
+## `T-477` A Service's constant calls the guest's own methods on itself
+
+| Attribute | Value |
+| --- | --- |
+| refines | `T-472` |
+| relates | `T-473` |
+
+| Step | Statement |
+| --- | --- |
+| Given | guest code defining a method on a Service's constant |
+| When | that method calls a name Kernel keeps private, or a helper of the script, without a receiver |
+| Then | the guest's own method runs, as in any other method |
