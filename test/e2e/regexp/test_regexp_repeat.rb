@@ -36,6 +36,16 @@ class TestRegexpRepeat < Minitest::Test
     end
   end
 
+  # @behavior RX-363
+  def test_a_repeat_over_what_may_take_nothing_fails_without_backtracking
+    [
+      '(%(") + "a" * 5_000) =~ /"(?:[^"]*|\\\\.)*"/', '("foo-bar-" * 500 + "!") =~ /\A(?:\w*|-)*\z/',
+      '("foo-bar-" * 500 + "!").match?(/\A(?:\w*|-)*\z/) || nil'
+    ].each do |code|
+      assert_nil eval_regexp(code), "#{code} must answer no match, as CRuby does, rather than raise RegexpError"
+    end
+  end
+
   # @behavior RX-358
   def test_a_quantifier_repeats_what_takes_no_text
     {

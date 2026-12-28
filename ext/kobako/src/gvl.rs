@@ -25,7 +25,7 @@ use kobako_runtime::dispatch::Exception;
 use kobako_runtime::sched::{self, Task, ThreadParker};
 use kobako_runtime::trace::{EXCEPTION, Key, Payload, Span, Value as TraceValue};
 
-use magnus::{Error as MagnusError, Ruby, Value, prelude::*};
+use magnus::{Error as MagnusError, Ruby, Value, error::ErrorType, prelude::*};
 
 use super::current;
 use super::handoff;
@@ -212,13 +212,18 @@ where
     if handoff::is_on_guest() {
         return sched::pause(|| handoff::run_on_caller(|| reenter(f))).flatten();
     }
-    Some(keep_pending_jump(f))
+    if !run::pending() {
+        return Some(f());
+    }
+    let before = run::errors_left();
+    Some(keep_jump_unless(f, |_| run::jump_left_since(before)))
 }
 
-/// Run `f`, which calls Ruby, so the run's pending `throw` keeps its target.
-pub(super) fn keep_pending_jump<F, R>(f: F) -> R
+/// Run `f`, which calls Ruby, so the run's pending `throw` keeps its target
+/// unless `f` ends in a later one, as `keep_jump` has it.
+pub(super) fn keep_pending_jump<F, T>(f: F) -> Result<T, MagnusError>
 where
-    F: FnOnce() -> R,
+    F: FnOnce() -> Result<T, MagnusError>,
 {
     if !run::pending() {
         return f();
@@ -226,41 +231,91 @@ where
     keep_jump(f)
 }
 
-/// Run `f`, which calls Ruby, so a `throw` under way keeps its target.
-/// CRuby keeps where a `throw` goes on the Fiber rather than in anything
-/// a run can hold, and a `catch` completing inside `f` clears it;
-/// `rb_ensure` puts it back after running its ensure function, which is `f`.
-pub(crate) fn keep_jump<F, R>(f: F) -> R
+/// Run `f`, which calls Ruby, so a `throw` under way keeps its target, unless
+/// `f` ends in a jump of its own, which takes its place as one leaving a Ruby
+/// `ensure` does.
+pub(crate) fn keep_jump<F, T>(f: F) -> Result<T, MagnusError>
+where
+    F: FnOnce() -> Result<T, MagnusError>,
+{
+    keep_jump_unless(f, |outcome| jump_of(outcome.as_ref().err()?))
+}
+
+/// `error` where it is a jump, a `throw` or a `Thread`'s end, whose target
+/// CRuby keeps on the Fiber rather than in it.
+pub(super) fn jump_of(error: &MagnusError) -> Option<MagnusError> {
+    matches!(error.error_type(), ErrorType::Jump(_)).then(|| error.clone())
+}
+
+/// Run `f`, which calls Ruby, so a jump under way keeps its target, unless
+/// `left_by` answers the later jump `f` ended in, whose target then stands.
+/// A `catch` completing inside `f` clears the target; `rb_ensure` puts it back
+/// after running its ensure function, which is `f`, and leaves the later
+/// one's where that function jumps away itself.
+fn keep_jump_unless<F, R, L>(f: F, left_by: L) -> R
 where
     F: FnOnce() -> R,
+    L: FnOnce(&R) -> Option<MagnusError>,
 {
+    struct JumpCtx<F, R, L> {
+        gvl: GvlCtx<F, R>,
+        left_by: Option<L>,
+    }
+
     /// The body `rb_ensure` runs before `f`, which does nothing.
     unsafe extern "C" fn do_nothing(_: rb_sys::VALUE) -> rb_sys::VALUE {
         rb_sys::Qnil as rb_sys::VALUE
     }
 
-    /// `trampoline`, taking its `GvlCtx` as the `VALUE` `rb_ensure` passes.
-    unsafe extern "C" fn ensure<F, R>(data: rb_sys::VALUE) -> rb_sys::VALUE
+    /// Runs `f`, then goes on in the jump it ended in. No local here needs
+    /// dropping as that jump leaves the frame.
+    unsafe extern "C" fn ensure<F, R, L>(data: rb_sys::VALUE) -> rb_sys::VALUE
     where
         F: FnOnce() -> R,
+        L: FnOnce(&R) -> Option<MagnusError>,
     {
-        // SAFETY: `data` is the `GvlCtx<F, R>` `call_via` handed over.
-        unsafe { trampoline::<F, R>(data as *mut c_void) as rb_sys::VALUE }
+        // SAFETY: `data` is the `JumpCtx<F, R, L>` below, borrowed by nothing
+        // else for the length of the call.
+        let ctx = unsafe { &mut *(data as *mut JumpCtx<F, R, L>) };
+        // SAFETY: the `GvlCtx` is `trampoline`'s own kind, and is run once.
+        unsafe { trampoline::<F, R>(ptr::addr_of_mut!(ctx.gvl).cast::<c_void>()) };
+        if let (Some(Ok(outcome)), Some(left_by)) = (&ctx.gvl.result, ctx.left_by.take())
+            && let Some(jump) = left_by(outcome)
+        {
+            // SAFETY: only `rb_ensure` and the `protect` around it stand
+            // between this frame and where the jump is caught.
+            unsafe { magnus::rb_sys::resume_error(jump) };
+        }
+        rb_sys::Qnil as rb_sys::VALUE
     }
 
-    // SAFETY: `data` comes from `call_via`, which keeps the closure alive
-    // across the call; `ensure` runs it once, under `catch_unwind`.
-    call_via(f, |_, data| unsafe {
-        rb_sys::rb_ensure(
-            Some(do_nothing),
-            rb_sys::Qnil as rb_sys::VALUE,
-            Some(ensure::<F, R>),
-            data as rb_sys::VALUE,
-        );
-        ptr::null_mut()
-    })
-    .ok()
-    .expect("rb_ensure always runs its ensure function")
+    let mut ctx = JumpCtx::<F, R, L> {
+        gvl: GvlCtx {
+            f: Some(f),
+            result: None,
+        },
+        left_by: Some(left_by),
+    };
+    let data = ptr::addr_of_mut!(ctx);
+    // What is caught is the jump `f` ended in, which its result already tells.
+    let _ = magnus::rb_sys::protect(|| {
+        // SAFETY: `ctx` outlives the call on this frame; `ensure` runs the
+        // closure once, under `catch_unwind`, and what it jumps out by lands
+        // in this `protect`.
+        unsafe {
+            rb_sys::rb_ensure(
+                Some(do_nothing),
+                rb_sys::Qnil as rb_sys::VALUE,
+                Some(ensure::<F, R, L>),
+                data as rb_sys::VALUE,
+            )
+        }
+    });
+    match ctx.gvl.result.take() {
+        Some(Ok(value)) => value,
+        Some(Err(panic)) => resume_unwind(panic),
+        None => unreachable!("rb_ensure always runs its ensure function"),
+    }
 }
 
 struct GvlCtx<F, R> {

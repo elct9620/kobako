@@ -598,10 +598,13 @@ fn has_open_file(dentry: &Dentry) -> bool {
 /// gVisor's exclusive mount skips revalidation. An open file answers for
 /// itself, so a walk finding a dentry one is open on takes one of its own.
 impl DentryOperations for RubyFilesystem {
-    fn revalidate(&self, _dir: &dyn InodeOperations, dentry: &Dentry) -> Result<bool, Errno> {
-        if has_open_file(dentry) {
-            return Ok(false);
-        }
+    fn revalidate(&self, dir: &dyn InodeOperations, dentry: &Dentry) -> Result<bool, Errno> {
+        Ok(!has_open_file(dentry) && self.weak_revalidate(dir, dentry)?)
+    }
+
+    /// An Overlay's view holds one entry for all its runs, so what it asks
+    /// about stands while the name holds, whoever has it open.
+    fn weak_revalidate(&self, _dir: &dyn InodeOperations, dentry: &Dentry) -> Result<bool, Errno> {
         if self.exclusive {
             return Ok(true);
         }

@@ -22,16 +22,23 @@ module Kobako
     end
 
     # @behavior NW-313
-    def test_a_rule_reads_any_as_a_symbol_or_a_string
-      methods = [:any, "any"].map { |method| Egress::HttpRule.new(allow: false, method:, path: "/admin").method }
+    def test_a_rule_reads_any_as_a_symbol_or_a_string_in_any_case
+      methods = [:any, "any", "ANY", :Any].map do |method|
+        Egress::HttpRule.new(allow: false, method:, path: "/admin").method
+      end
 
-      assert_equal [nil, nil], methods,
-                   "Kobako::Egress::HttpRule.new given any, a Symbol or a String, must stand for every method"
+      assert_equal [nil] * 4, methods,
+                   "Kobako::Egress::HttpRule.new given any, in any case, must stand for every method"
     end
+
+    UNMATCHABLE_RULES = [
+      { method: :any, path: "admin" }, { method: :any, path: "" }, { method: "GET ", path: "/admin" },
+      { method: "*", path: "/admin" }, { method: :any, path: "/admin?all=1" }, { method: :any, path: "/admin**" }
+    ].freeze
 
     # @behavior NW-313
     def test_a_rule_no_request_could_match_is_refused
-      [{ method: :any, path: "admin" }, { method: :any, path: "" }, { method: "GET ", path: "/admin" }].each do |fields|
+      UNMATCHABLE_RULES.each do |fields|
         assert_raises(ArgumentError, "Kobako::Egress::HttpRule.new(#{fields}) must be refused") do
           Egress::HttpRule.new(allow: false, **fields)
         end

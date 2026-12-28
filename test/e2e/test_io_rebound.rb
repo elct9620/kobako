@@ -22,6 +22,15 @@ class TestE2EIoRebound < Minitest::Test
     [o.got, e.got]
   RUBY
 
+  # @behavior IO-091
+  def test_a_rebound_write_takes_a_line_and_its_newline_apart
+    script = "calls = []; $stdout = o = Object.new; o.define_singleton_method(:write) { |*all| calls << all }\n" \
+             "puts 'a'; p 1; calls"
+
+    assert_equal [["a"], ["\n"], ["1"], ["\n"]], @sandbox.eval(script).value,
+                 "puts and p through Sandbox#eval must hand a rebound $stdout the text and the newline in two calls"
+  end
+
   # @behavior IO-049
   def test_the_kernel_writers_reach_a_rebound_channel_through_its_write
     assert_equal ["a1:b\nd\n2\ne", "c\n"], @sandbox.eval(THROUGH_WRITE).value,

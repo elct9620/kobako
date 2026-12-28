@@ -322,7 +322,7 @@ fn serve_mailboxes(mailboxes: &handoff::Mailboxes) -> Option<handoff::Panic> {
                 // What Ruby delivered while the guest ran is the run's, held
                 // before the callback starts, so it never lands in the
                 // callback as if the callback raised it.
-                keep_pending_jump(run::check_interrupts);
+                run::check_interrupts();
                 mailboxes.answer(job);
             }
             Message::Wait(true) => gives_up = true,
@@ -415,7 +415,7 @@ fn take_released(mailboxes: &handoff::Mailboxes, task: &Task) -> Message {
     loop {
         match mailboxes.take_parked() {
             Ok(Some(message)) => return message,
-            Ok(None) => keep_pending_jump(run::check_interrupts),
+            Ok(None) => run::check_interrupts(),
             Err(error) => {
                 run::set_pending(error);
                 run::interrupt_if_pending(task);

@@ -29,7 +29,8 @@ module Kobako
     # another endpoint opens, and neither leads to +:private+ or +:local+.
     #
     # An +:http+ endpoint's +rules+ say which methods and paths it allows and
-    # denies; with none, it allows every request.
+    # denies; with none, it allows every request. An invocation refuses rules
+    # on any other endpoint, which speaks no requests.
     #
     # Raises TypeError for a host neither a Symbol nor a String, and
     # ArgumentError for an empty host, a port outside 1 to 65535, a protocol
@@ -38,7 +39,7 @@ module Kobako
     class Endpoint < Data.define(:host, :port, :protocol, :addresses, :rules)
       def initialize(host:, port:, protocol: UNWRITTEN, addresses: UNWRITTEN, rules: UNWRITTEN)
         options = { protocol:, addresses:, rules: }.reject { |_, value| value.equal?(UNWRITTEN) }
-        %i[addresses rules].each { |field| options[field] = Array(options[field]).freeze if options.key?(field) }
+        %i[addresses rules].each { |field| options[field] = [*options[field]].freeze if options.key?(field) }
         host, port, protocol, addresses, rules = Egress.normalize_endpoint(host, port, options)
         super
       end
@@ -51,11 +52,15 @@ module Kobako
 
     # One rule an +:http+ endpoint judges a request by: whether it allows or
     # denies, its +method+ uppercase or +nil+ for any, and a +path+ pattern,
-    # where <tt>*</tt> stands for one segment and <tt>**</tt> for any number.
-    # Each is given as a Symbol or a String, and +:any+ is every method;
-    # another class raises TypeError. A path starting with neither <tt>/</tt>
-    # nor <tt>*</tt>, or a method that is no HTTP token, raises ArgumentError,
-    # as no request could match it.
+    # where <tt>*</tt> stands for any text within one segment and <tt>**</tt>
+    # for any number of segments. The character is written <tt>%2A</tt>. Each
+    # is given as a Symbol or a String, and +:any+ is every method; another
+    # class raises TypeError.
+    #
+    # A rule that would match nothing it was written for raises ArgumentError:
+    # a path starting with neither <tt>/</tt> nor a wildcard segment, holding a
+    # query, a fragment, or a <tt>**</tt> amid a segment, or a method that is
+    # <tt>*</tt> or no HTTP token.
     class HttpRule
       attr_reader :method, :path
 

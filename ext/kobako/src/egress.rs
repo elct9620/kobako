@@ -356,7 +356,7 @@ fn rule(
     let method = method
         .map(|method| to_text(ruby, method, "a rule's method"))
         .transpose()?
-        .filter(|method| method != "any");
+        .filter(|method| !method.eq_ignore_ascii_case("any"));
     let path = to_text(ruby, path, "a rule's path")?;
     let action = if allow { Action::Allow } else { Action::Deny };
     let rule = HttpRule::new(action, method.as_deref(), path);
@@ -412,11 +412,13 @@ impl ReplaceCredential {
         let placement = to_placement(ruby, args.required.0)?;
         let placeholder = to_placeholder(ruby, kwargs.required.0)?;
         let source = Opaque::from(source.as_value());
-        let credential = Arc::new(replace(
+        let credential = replace(
             placement.clone(),
             placeholder.clone(),
             move |request: &Request<'_>| ask_source(source, request),
-        ));
+        )
+        .map(Arc::new)
+        .map_err(|err| to_arg_error(ruby, &err))?;
         rb_self
             .args
             .set(ReplaceArgs {
@@ -480,24 +482,25 @@ impl ReplaceCredential {
                 args.placeholder.clone(),
                 move |_: &Request<'_>| Ok(Some(Secret::new(value.clone()))),
             )
+            .map_err(|err| to_arg_error(ruby, &err))?
             .call(&native)
-        };
-        let refused = || {
-            MagnusError::new(
-                ruby.exception_arg_error(),
-                "a credential's header carries its placeholder more than once",
-            )
+            .map_err(|_| {
+                MagnusError::new(
+                    ruby.exception_arg_error(),
+                    "a credential's header carries its placeholder more than once",
+                )
+            })
         };
         // The placeholder is found before the block is asked, so a request
         // carrying none, or more than one, never reaches it.
-        if headers_with(Vec::new()).map_err(|_| refused())?.is_none() {
+        if headers_with(Vec::new())?.is_none() {
             return Ok(None);
         }
         let source: Value = ruby.get_inner(args.source);
         let Some(value) = source.funcall::<_, _, Option<RString>>("call", (request,))? else {
             return Ok(None);
         };
-        let Some(set) = headers_with(crate::to_bytes(value)).map_err(|_| refused())? else {
+        let Some(set) = headers_with(crate::to_bytes(value))? else {
             return Ok(None);
         };
         let answer = ruby.hash_new();
@@ -506,6 +509,11 @@ impl ReplaceCredential {
         }
         Ok(Some(answer))
     }
+}
+
+/// The `ArgumentError` naming why an entry's part is refused.
+fn to_arg_error(ruby: &Ruby, err: &EntryError) -> MagnusError {
+    MagnusError::new(ruby.exception_arg_error(), err.to_string())
 }
 
 /// The text a credential's `placeholder` names.
@@ -518,7 +526,7 @@ fn to_placeholder(ruby: &Ruby, placeholder: Value) -> Result<String, MagnusError
 fn validate_name(ruby: &Ruby, name: RString) -> Result<(), MagnusError> {
     Egress::new(name.to_string()?, Arc::new(Builder::default()))
         .map(drop)
-        .map_err(|err| MagnusError::new(ruby.exception_arg_error(), err.to_string()))
+        .map_err(|err| to_arg_error(ruby, &err))
 }
 
 /// Each protocol an endpoint speaks beside the Symbol Ruby names it by.
@@ -704,8 +712,6 @@ pub(super) fn to_grants(
     ruby: &Ruby,
     entries: RArray,
 ) -> Result<(Vec<Grant>, Vec<PinnedValue>), MagnusError> {
-    let to_arg_error =
-        |err: EntryError| MagnusError::new(ruby.exception_arg_error(), err.to_string());
     let mut grants = Vec::with_capacity(entries.len());
     let mut pins = Vec::new();
     for pair in entries {
@@ -713,7 +719,7 @@ pub(super) fn to_grants(
         let name = RString::try_convert(pair.entry(0)?)?.to_string()?;
         let entry = to_entry(ruby, pair.entry(1)?, &mut pins)?;
         grants.push(Grant::Egress(
-            Egress::new(name, entry).map_err(to_arg_error)?,
+            Egress::new(name, entry).map_err(|err| to_arg_error(ruby, &err))?,
         ));
     }
     Ok((grants, pins))

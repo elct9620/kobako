@@ -607,3 +607,15 @@ The depth bound is witnessed on both directions at the same depth. A reader and 
 | Given | a Sandbox over the JSON-capable Guest Binary |
 | When | guest code parses a member named twice, and generates from a Hash keyed by a String and its Symbol |
 | Then | each holds the later value once |
+
+## `JS-069` A document memory cannot hold is refused, never cut short
+
+| Attribute | Value |
+| --- | --- |
+| relates | `JS-001`, `S-347` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox over the JSON-capable Guest Binary whose memory cap is 4 MiB |
+| When | guest code parses one document over and over, keeping every Array or Hash |
+| Then | each holds every element, until the run is refused more memory |

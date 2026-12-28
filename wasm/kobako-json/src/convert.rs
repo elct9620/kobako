@@ -41,9 +41,7 @@ pub(crate) fn decode(mrb: &Mrb, json: &JsonValue, symbolize: bool) -> Result<Val
         JsonValue::Array(items) => {
             let ary = mrb.ary_new();
             for item in items {
-                let elem = decode(mrb, item, symbolize)?;
-                // Fresh array, never frozen — the push cannot raise.
-                let _ = ary.push(mrb, elem);
+                ary.push(mrb, decode(mrb, item, symbolize)?)?;
             }
             Ok(ary.as_value())
         }
@@ -51,9 +49,7 @@ pub(crate) fn decode(mrb: &Mrb, json: &JsonValue, symbolize: bool) -> Result<Val
             let hash = mrb.hash_new();
             for (k, v) in map {
                 let key = decode_key(mrb, k, symbolize)?;
-                let val = decode(mrb, v, symbolize)?;
-                // Fresh hash, never frozen — the set cannot raise.
-                let _ = hash.aset(mrb, key, val);
+                hash.aset(mrb, key, decode(mrb, v, symbolize)?)?;
             }
             Ok(hash.as_value())
         }
@@ -91,11 +87,11 @@ fn decode_number(mrb: &Mrb, n: &Number) -> Result<Value, Error> {
 /// carrying a NUL interns intact.
 fn decode_key(mrb: &Mrb, key: &str, symbolize: bool) -> Result<Value, Error> {
     let s = mrb.str_new(key.as_bytes())?.as_value();
-    Ok(if symbolize {
-        s.funcall(mrb, c"to_sym", ()).unwrap_or(s)
+    if symbolize {
+        s.funcall(mrb, c"to_sym", ())
     } else {
-        s
-    })
+        Ok(s)
+    }
 }
 
 pub(crate) fn encode(mrb: &Mrb, val: Value, depth: usize) -> Result<JsonValue, Error> {

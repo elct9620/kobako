@@ -1221,3 +1221,15 @@ disable_file flag -> no File constant
 | Given | an invocation handed a read-write Mount |
 | When | the script creates a file with an Integer permission, one with `nil`, and one with a String |
 | Then | the first two open, with no permission to read back. The last raises `TypeError` and makes no file |
+
+## `FL-126` A file opened as text reads its bytes as they are
+
+| Attribute | Value |
+| --- | --- |
+| relates | `FL-047` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a file whose lines end in `\r\n` |
+| When | the script opens it `rt` and reads it |
+| Then | each `\r` comes with its line, where CRuby reads `\r\n` as `\n` |

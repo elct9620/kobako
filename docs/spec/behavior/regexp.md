@@ -551,8 +551,8 @@ Memoizing a compiled pattern is meant to be invisible, so its scenarios assert r
 | Step | Statement |
 | --- | --- |
 | Given | a Sandbox over the regexp-capable Guest Binary |
-| When | guest code inspects a pattern whose source holds a slash |
-| Then | the slash renders escaped |
+| When | guest code inspects a pattern whose source holds a slash, bare or escaped, or asks its string form |
+| Then | the slash renders escaped once |
 
 ## `RX-062` A whitespace control renders as itself
 
@@ -2424,3 +2424,29 @@ Memoizing a compiled pattern is meant to be invisible, so its scenarios assert r
 | Given | a Sandbox over the regexp-capable Guest Binary |
 | When | guest code matches `[A[x]-Z]` against `-` and against `B` |
 | Then | the hyphen alone matches, where CRuby ranges from the character before the nested class |
+
+## `RX-363` A repeat over what may take nothing fails without backtracking
+
+| Attribute | Value |
+| --- | --- |
+| refines | `RX-351` |
+| relates | `RX-217` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox over the regexp-capable Guest Binary |
+| When | guest code repeats a group whose earlier choice may take nothing, over text that has no match |
+| Then | it answers no match and never reaches the engine's bound, unless the pattern holds what always backtracks |
+
+## `RX-364` Lines matched to a final newline are matched without backtracking
+
+| Attribute | Value |
+| --- | --- |
+| refines | `RX-334` |
+| relates | `RX-217` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a regexp-capable guest under the default `memory_limit`, and 150 KB of lines ending in a newline |
+| When | guest code matches them all by a repeated line, each a line start with text after it |
+| Then | the match holds every line and fits the memory |

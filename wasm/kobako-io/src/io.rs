@@ -453,39 +453,52 @@ pub(crate) fn puts_lines(
     if args.is_empty() {
         return emit(mrb.str_new_static(b"\n").as_value());
     }
-    let mut within = Vec::new();
     for &val in args {
-        puts_one(mrb, val, &mut within, emit)?;
+        puts_one(mrb, val, emit)?;
     }
     Ok(())
 }
 
+/// The Arrays being taken apart are held here rather than on the guest's
+/// stack, so no depth of nesting uses it up.
 fn puts_one(
     mrb: &Mrb,
     val: Value,
-    within: &mut Vec<i64>,
     emit: &mut dyn FnMut(Value) -> Result<(), Error>,
 ) -> Result<(), Error> {
-    if RString::from_value(val).is_none()
-        && let Some(ary) = check_array_type(mrb, val)?
-    {
-        let id = ary.as_value().object_id();
-        if within.contains(&id) {
-            return line_of(mrb, mrb.str_new_static(b"[...]").as_value(), emit);
+    let mut within = Vec::new();
+    let mut next = Some(val);
+    loop {
+        if let Some(val) = next {
+            let id = val.object_id();
+            match array_of(mrb, val)? {
+                Some(_) if within.iter().any(|(outer, _)| *outer == id) => {
+                    line_of(mrb, mrb.str_new_static(b"[...]").as_value(), emit)?;
+                }
+                // The C-level slots, never a Ruby `#each`, which an Array
+                // subclass may override to go past the real elements.
+                Some(ary) => within.push((id, ary.iter(mrb))),
+                None => in_arena_scope(mrb, || {
+                    line_of(mrb, obj_as_string(mrb, val)?.as_value(), emit)
+                })?,
+            }
         }
-        within.push(id);
-        // Walk the C-level slots, never a Ruby `#each`: a hostile Array
-        // subclass cannot override iteration to drive the recursion past the
-        // real elements.
-        for elem in ary.iter(mrb) {
-            puts_one(mrb, elem, within, emit)?;
+        let Some((_, elements)) = within.last_mut() else {
+            return Ok(());
+        };
+        next = elements.next();
+        if next.is_none() {
+            within.pop();
         }
-        within.pop();
-        return Ok(());
     }
-    in_arena_scope(mrb, || {
-        line_of(mrb, obj_as_string(mrb, val)?.as_value(), emit)
-    })
+}
+
+/// The Array `puts` takes `val` apart as, a String never being one.
+fn array_of(mrb: &Mrb, val: Value) -> Result<Option<RArray>, Error> {
+    match RString::from_value(val) {
+        Some(_) => Ok(None),
+        None => check_array_type(mrb, val),
+    }
 }
 
 /// `line` unless it is empty, then a newline unless it ends in one.

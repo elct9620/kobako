@@ -446,11 +446,11 @@ mod tests {
         }
 
         fn credentials(&self) -> Vec<Arc<dyn Credential>> {
-            vec![Arc::new(crate::egress::replace(
-                Placement::Bearer,
-                "kobako-token",
-                |_: &Request<'_>| Ok(None),
-            ))]
+            let credential =
+                crate::egress::replace(Placement::Bearer, "kobako-token", |_: &Request<'_>| {
+                    Ok(None)
+                });
+            vec![Arc::new(credential.expect("a guest may set the header"))]
         }
     }
 

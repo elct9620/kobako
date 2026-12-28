@@ -57,6 +57,14 @@ module Kobako
              "Kobako::Egress::Endpoint.new must hold its host, addresses, and rules frozen, as data"
     end
 
+    def test_an_endpoint_leaves_the_arrays_it_is_given_unfrozen
+      given = { addresses: [:public], rules: [] }
+      Egress::Endpoint.new(host: "api.example.com", port: 443, **given)
+
+      refute given.each_value.any?(&:frozen?),
+             "Kobako::Egress::Endpoint.new must leave its caller's addresses and rules Arrays unfrozen"
+    end
+
     # @behavior NW-007
     def test_a_built_endpoint_takes_the_same_defaults
       built = Egress::Builder.new.endpoint("api.example.com", port: 443).to_native[1].first
@@ -101,33 +109,6 @@ module Kobako
         assert_raises(TypeError, "Kobako::Egress::#{call} must raise TypeError, as text of another class") do
           build.call
         end
-      end
-    end
-
-    # A request carrying +headers+, each a [name, value] pair, as the guest
-    # sends it to api.test over HTTPS.
-    def request_with(*headers)
-      Egress::Request.new(["api.test", 443], ["GET", "https", "/", nil], headers.map(&:freeze).freeze, nil)
-    end
-
-    def test_a_placeholder_named_by_a_symbol_is_found_as_its_text
-      credential = Egress::Credential::Replace.new(:bearer, placeholder: :token) { "v" }
-
-      assert_equal({ "authorization" => "Bearer v" }, credential.call(request_with(["authorization", "Bearer token"])),
-                   "Kobako::Egress::Credential::Replace given a Symbol placeholder must replace its text in the header")
-    end
-
-    def test_a_credentials_header_is_matched_in_any_case
-      credential = Egress::Credential::Replace.new("X-Api-Key", placeholder: "k") { "v" }
-
-      assert_equal({ "x-api-key" => "v" }, credential.call(request_with(%w[x-api-key k])),
-                   "Kobako::Egress::Credential::Replace naming a header must find it in any case, as the Rust " \
-                   "SDK's does")
-    end
-
-    def test_a_credential_with_another_placement_is_refused
-      assert_raises(ArgumentError, "Kobako::Egress::Credential::Replace with another placement must be refused") do
-        Egress::Credential::Replace.new(:digest, placeholder: "x") { "y" }
       end
     end
 

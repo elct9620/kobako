@@ -3566,3 +3566,27 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 | Given | a Sandbox |
 | When | the script answers a Hash whose key is an Array of more than half the values a payload may hold |
 | Then | it fails as a Sandbox failure. The host hashes what a key holds for each map the key is nested through |
+
+## `S-347` A Reply memory cannot hold is refused, never cut short
+
+| Attribute | Value |
+| --- | --- |
+| relates | `S-342`, `JS-069` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox whose memory cap is 4 MiB, a Service answering a Hash, and one answering new Symbols |
+| When | guest code calls either over and over, keeping every answer |
+| Then | each Hash holds every pair and each Symbol stays one, until the run is refused more memory |
+
+## `S-348` A map key pays for its bytes at each map it is nested through
+
+| Attribute | Value |
+| --- | --- |
+| refines | `S-346` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox |
+| When | the script answers a Hash keyed by an Array of a long String, nested as a key through more maps |
+| Then | it fails as a Sandbox failure once the bytes hashed again pass what one message holds |

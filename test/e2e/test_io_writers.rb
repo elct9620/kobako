@@ -44,6 +44,34 @@ class TestE2EIoWriters < Minitest::Test
                  "puts through Sandbox#eval must write each element of what an object's to_ary answers"
   end
 
+  # @behavior IO-089
+  def test_puts_asks_no_host_object_what_it_is_made_of
+    host = Class.new { def to_ary = raise("the host was asked") }.new
+    execution = Kobako::Sandbox.new(wasm_path: REAL_WASM).bind("Svc::Get", -> { host }).eval(<<~RUBY)
+      any = Object.new; def any.respond_to?(*) = true; def any.to_s = "any"
+      def any.method_missing(*) = ["apart"]
+      puts Svc::Get.call, [Svc::Get.call], Svc::Get, any; warn Svc::Get.call
+    RUBY
+
+    assert_match(/\A(#<Kobako::Handle:0x\h+>\n){2}Svc::Get\nany\n#<Kobako::Handle:0x\h+>\n\z/,
+                 execution.stdout + execution.stderr,
+                 "puts and warn through Sandbox#eval of a host object, a bound constant, and an object whose to_ary " \
+                 "comes from method_missing must write each by its string form, calling nothing on the host")
+  end
+
+  # @behavior IO-090
+  def test_puts_takes_apart_an_array_nested_to_any_depth
+    execution = Kobako::Sandbox.new(wasm_path: REAL_WASM).eval(<<~RUBY)
+      deep = ["core"]; 20_000.times { deep = [deep] }
+      again = Object.new; def again.to_ary = [1, self]
+      puts deep, again
+    RUBY
+
+    assert_equal "core\n1\n[...]\n", execution.stdout,
+                 "puts through Sandbox#eval must write what an Array 20,000 deep holds, and [...] for an object " \
+                 "its own to_ary answers again"
+  end
+
   # @behavior IO-050
   def test_printf_and_warn_take_their_arguments_as_crubys_do
     source = 'printf; warn; printf($stderr, "%s", "e"); warn("w", uplevel: 0); 1'

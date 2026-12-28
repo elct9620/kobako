@@ -96,7 +96,8 @@ pub(crate) fn ensure_limit(mrb: &Mrb, (_, limit, _): &LineArgs, name: &str) -> R
 }
 
 /// `gets(sep = $/, limit = nil, chomp: false)`: the next line the stream
-/// `source` opens reads, or `nil` at the end.
+/// `source` opens reads, or `nil` at the end, kept in `$_` as
+/// `rb_io_gets_m` keeps it.
 pub(crate) fn gets<S: LineSource>(
     mrb: &Mrb,
     args: &[Value],
@@ -108,10 +109,14 @@ pub(crate) fn gets<S: LineSource>(
         source.ensure_readable(mrb)?;
     }
     let line = take_line(mrb, &mut source, &line_args)?;
-    Ok(match line {
+    // The earlier line goes first, so a long one's room is free for the next.
+    mrb.gv_set(c"$_", qnil())?;
+    let line = match line {
         Some(line) => str_from_read(mrb, &line)?.as_value(),
-        None => qnil().as_value(),
-    })
+        None => return Ok(qnil().as_value()),
+    };
+    mrb.gv_set(c"$_", line)?;
+    Ok(line)
 }
 
 /// `each_line(sep = $/, limit = nil, chomp: false) { |line| }`: yields each

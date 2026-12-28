@@ -43,10 +43,15 @@ pub(crate) fn check_string_type(mrb: &Mrb, value: Value) -> Result<Option<RStrin
 }
 
 /// `value` as CRuby's `rb_check_array_type` takes it: an Array, or what its
-/// `to_ary` answers, by the rule `check_string_type` reads a String by.
+/// `to_ary` answers, by the rule `check_string_type` reads a String by. Only
+/// a `to_ary` the guest defines is asked: a proxy for a host object claims to
+/// answer every name, and asking it would call the host.
 pub(crate) fn check_array_type(mrb: &Mrb, value: Value) -> Result<Option<RArray>, Error> {
     if let Some(array) = RArray::from_value(value) {
         return Ok(Some(array));
+    }
+    if !value.respond_to(mrb, c"to_ary") {
+        return Ok(None);
     }
     check_funcall(mrb, value, c"to_ary")?
         .filter(|array| !array.is_nil())

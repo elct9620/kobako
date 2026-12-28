@@ -33,6 +33,14 @@ pub trait DentryOperations: Send + Sync {
     /// it and take the name afresh.
     fn revalidate(&self, dir: &dyn InodeOperations, dentry: &Dentry) -> Result<bool, Errno>;
 
+    /// Whether `dentry`, held by a Filesystem standing on this one rather than
+    /// found by a walk, still names what it recorded, as `d_weak_revalidate`
+    /// answers for a dentry no lookup acquired. It answers as `revalidate`
+    /// unless that one refuses a walk a dentry that still holds.
+    fn weak_revalidate(&self, dir: &dyn InodeOperations, dentry: &Dentry) -> Result<bool, Errno> {
+        self.revalidate(dir, dentry)
+    }
+
     /// Whether `dentry` goes once nothing holds it, rather than stay for the
     /// next walk, as `d_delete` answers. A name whose `revalidate` cannot tell
     /// a change must answer `true`, since it would be trusted when reached again.

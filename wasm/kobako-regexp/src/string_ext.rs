@@ -95,12 +95,12 @@ fn str_scan(mrb: &Mrb, self_: Value, pattern: Value) -> Result<Value, Error> {
             let Some(b) = block else {
                 return result.push(mrb, item);
             };
-            regexp::set_span_globals(mrb, re, &subject, &span);
+            regexp::set_span_globals(mrb, re, &subject, &span)?;
             b.call::<_, Value>(mrb, [item]).map(drop)
         })?;
         last = Some(span);
     }
-    regexp::settle_span_globals(mrb, re, &subject, last.as_ref());
+    regexp::settle_span_globals(mrb, re, &subject, last.as_ref())?;
     if block.is_some() {
         Ok(self_)
     } else {
@@ -190,14 +190,14 @@ fn substitute_all(
         let mut part = String::from(&subject[end_of(&last)..span.whole.0]);
         part.push_str(&in_arena_scope(mrb, || {
             if block.is_some() {
-                regexp::set_span_globals(mrb, re, &subject, &span);
+                regexp::set_span_globals(mrb, re, &subject, &span)?;
             }
             replace_span(mrb, re, &subject, &span, block, replacement)
         })?);
         out.cat(mrb, part.as_bytes())?;
         last = Some(span);
     }
-    regexp::settle_span_globals(mrb, re, &subject, last.as_ref());
+    regexp::settle_span_globals(mrb, re, &subject, last.as_ref())?;
     if last.is_none() {
         return Ok(None);
     }
@@ -233,7 +233,7 @@ fn substitute_first(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Option<Va
     let span = regexp::matches(mrb, re, &subject).next().transpose()?;
     // Set once, ahead of any block: unlike gsub, sub leaves `$~` as its block
     // left it, as in MRI.
-    regexp::settle_span_globals(mrb, re, &subject, span.as_ref());
+    regexp::settle_span_globals(mrb, re, &subject, span.as_ref())?;
     let Some(span) = &span else {
         return Ok(None);
     };
@@ -369,7 +369,7 @@ fn each_field(
     while limit <= 0 || splits < limit {
         let Some(span) = matches.next().transpose()? else {
             if searches {
-                regexp::clear_globals(mrb);
+                regexp::clear_globals(mrb)?;
             }
             break;
         };
@@ -379,7 +379,7 @@ fn each_field(
             continue;
         }
         if searches && (read_between || splits + 1 == limit) {
-            regexp::set_span_globals(mrb, regexp, subject, &span);
+            regexp::set_span_globals(mrb, regexp, subject, &span)?;
         }
         push((last, span.whole.0))?;
         for group in span.groups.iter().flatten() {
@@ -410,7 +410,7 @@ fn str_index(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
     let subject = Subject::new(mrb, regexp::obj_as_string(mrb, self_)?)?;
     let pos = regexp::integer_arg(mrb, args.get(1).copied())?;
     let Some(start) = regexp::resolve_pos(&subject, pos) else {
-        regexp::clear_globals(mrb);
+        regexp::clear_globals(mrb)?;
         return Ok(qnil().as_value());
     };
     let md = regexp::do_match(mrb, args[0], &subject, start)?;
@@ -476,7 +476,7 @@ fn str_slice_bang(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Erro
         };
     }
     if let Some(last_match) = saved {
-        let _ = mrb.gv_set(c"$~", last_match);
+        mrb.gv_set(c"$~", last_match)?;
     }
     Ok(result)
 }

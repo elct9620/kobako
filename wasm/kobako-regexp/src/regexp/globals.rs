@@ -37,12 +37,17 @@ impl<'a> Subject<'a> {
         Ok(Self { chars, text })
     }
 
-    /// The bytes from `start` to `end`, as a String of its own.
-    fn slice(&self, mrb: &Mrb, (start, end): (usize, usize)) -> Option<Value> {
-        // A slice of a String the guest holds stays within the length limit,
-        // so one that cannot be made never arises.
+    /// The bytes from `start` to `end`, as a String of its own. One there is
+    /// no memory for is made again after a collection, which mruby skips
+    /// while it sweeps, so a loop of matches ends only once live values fill
+    /// the memory.
+    fn slice(&self, mrb: &Mrb, (start, end): (usize, usize)) -> Result<Value, Error> {
         let bytes = &self.chars.as_bytes()[start..end];
-        mrb.str_new(bytes).ok().map(|slice| slice.as_value())
+        let slice = mrb.str_new(bytes).or_else(|_| {
+            mrb.gc_start();
+            mrb.str_new(bytes)
+        })?;
+        Ok(slice.as_value())
     }
 
     /// As `slice`, sharing the String's bytes. mruby counts a character as
@@ -68,54 +73,64 @@ pub(super) fn finalize(
     subject: &Subject,
     groups: Vec<Option<(usize, usize)>>,
     names: Vec<(String, Vec<usize>)>,
-) -> Value {
-    set_derived(mrb, subject, &groups);
-    let md = matchdata::build(mrb, regexp, subject.text, MatchState { groups, names });
-    let _ = mrb.gv_set(c"$~", md);
-    md
+) -> Result<Value, Error> {
+    set_derived(mrb, subject, &groups)?;
+    let md = matchdata::build(mrb, regexp, subject.text, MatchState { groups, names })?;
+    mrb.gv_set(c"$~", md)?;
+    Ok(md)
 }
 
 /// The derived globals are views of `$~`, so every path that sets `$~`
 /// refreshes them from this one routine.
-fn set_derived(mrb: &Mrb, subject: &Subject, groups: &[Option<(usize, usize)>]) {
-    let slice = |span| subject.slice(mrb, span);
+fn set_derived(
+    mrb: &Mrb,
+    subject: &Subject,
+    groups: &[Option<(usize, usize)>],
+) -> Result<(), Error> {
+    let set_group = |name, group: Option<(usize, usize)>| {
+        let value = group.map(|span| subject.slice(mrb, span)).transpose()?;
+        set_global(mrb, name, value)
+    };
     let whole = groups.first().copied().flatten();
-    set_global(mrb, c"$&", whole.and_then(slice));
+    set_group(c"$&", whole)?;
     let before = whole.and_then(|(start, _)| subject.shared_slice(mrb, (0, start)));
-    set_global(mrb, c"$`", before);
+    set_global(mrb, c"$`", before)?;
     let after = whole.and_then(|(_, end)| subject.shared_slice(mrb, (end, subject.len())));
-    set_global(mrb, c"$'", after);
+    set_global(mrb, c"$'", after)?;
     // $+ is the last capture group that participated (MRI semantics): the
     // highest-numbered non-nil group, nil when the pattern has no groups.
-    let last_group = groups.iter().skip(1).rev().find_map(|group| *group);
-    set_global(mrb, c"$+", last_group.and_then(slice));
+    set_group(c"$+", groups.iter().skip(1).rev().find_map(|group| *group))?;
     for (i, name) in NUMBERED_GLOBALS.iter().enumerate() {
-        let value = groups.get(i + 1).copied().flatten().and_then(slice);
-        set_global(mrb, name, value);
+        set_group(name, groups.get(i + 1).copied().flatten())?;
     }
+    Ok(())
 }
 
 /// A non-`MatchData` value leaves no captures to view, so the derived
 /// globals clear.
 pub(super) fn set_last_match(mrb: &Mrb, value: Value) -> Result<(), Error> {
-    let _ = mrb.gv_set(c"$~", value);
+    mrb.gv_set(c"$~", value)?;
     match matchdata::read(mrb, value)? {
         Some((state, subject)) => {
             let subject = Subject::new(mrb, subject)?;
-            set_derived(mrb, &subject, &state.groups);
+            set_derived(mrb, &subject, &state.groups)
         }
         None => clear_derived(mrb),
     }
-    Ok(())
 }
 
 /// Run before each block call, so the block reads the match it was handed.
-pub(crate) fn set_span_globals(mrb: &Mrb, regexp: Value, subject: &Subject, span: &MatchSpan) {
+pub(crate) fn set_span_globals(
+    mrb: &Mrb,
+    regexp: Value,
+    subject: &Subject,
+    span: &MatchSpan,
+) -> Result<(), Error> {
     let mut groups = Vec::with_capacity(span.groups.len() + 1);
     groups.push(Some(span.whole));
     groups.extend(span.groups.iter().copied());
     let names = read_state(mrb, regexp).map_or_else(Vec::new, match_names);
-    finalize(mrb, regexp, subject, groups, names);
+    finalize(mrb, regexp, subject, groups, names).map(drop)
 }
 
 /// What a method that went through its matches leaves behind: the given
@@ -125,7 +140,7 @@ pub(crate) fn settle_span_globals(
     regexp: Value,
     subject: &Subject,
     span: Option<&MatchSpan>,
-) {
+) -> Result<(), Error> {
     match span {
         Some(span) => set_span_globals(mrb, regexp, subject, span),
         None => clear_globals(mrb),
@@ -134,20 +149,18 @@ pub(crate) fn settle_span_globals(
 
 /// What a method that finds nothing leaves, whether it searched or its subject
 /// or position left nothing to search.
-pub(crate) fn clear_globals(mrb: &Mrb) {
-    let _ = mrb.gv_set(c"$~", qnil().as_value());
-    clear_derived(mrb);
+pub(crate) fn clear_globals(mrb: &Mrb) -> Result<(), Error> {
+    mrb.gv_set(c"$~", qnil().as_value())?;
+    clear_derived(mrb)
 }
 
-fn clear_derived(mrb: &Mrb) {
-    for name in [c"$&", c"$`", c"$'", c"$+"]
+fn clear_derived(mrb: &Mrb) -> Result<(), Error> {
+    [c"$&", c"$`", c"$'", c"$+"]
         .iter()
         .chain(NUMBERED_GLOBALS.iter())
-    {
-        set_global(mrb, name, None);
-    }
+        .try_for_each(|name| set_global(mrb, name, None))
 }
 
-fn set_global(mrb: &Mrb, name: &CStr, value: Option<Value>) {
-    let _ = mrb.gv_set(name, value.unwrap_or_else(|| qnil().as_value()));
+fn set_global(mrb: &Mrb, name: &CStr, value: Option<Value>) -> Result<(), Error> {
+    mrb.gv_set(name, value.unwrap_or_else(|| qnil().as_value()))
 }

@@ -7,6 +7,7 @@ require "test_helper"
 # still held as the call asks for room.
 class TestE2EMemoryFullOfGarbage < Minitest::Test
   include E2eGuestHelper
+  include MemoryFilling
   include NetworkLoopback
 
   # The default +memory_limit+.
@@ -31,6 +32,28 @@ class TestE2EMemoryFullOfGarbage < Minitest::Test
     SERVICE_CALLS.each do |call|
       assert_empty refusals_of(call) { sandbox }, refused(call)
     end
+  end
+
+  # @behavior S-347
+  def test_a_reply_is_never_cut_short
+    [40, 700, 1500].each do |size|
+      sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM, memory_limit: BUDGET)
+                               .bind("Pairs", -> { (0...size).to_h { |at| [at, 1] } })
+
+      assert_equal :full, kept_until_full(sandbox, "Pairs.call", size),
+                   "a service answering #{size} pairs until the 4 MiB memory_limit is full must hand each Hash " \
+                   "over whole"
+    end
+  end
+
+  # @behavior S-347
+  def test_a_symbol_answered_as_memory_runs_out_stays_one
+    count = 0
+    sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM, memory_limit: BUDGET)
+                             .bind("Name", -> { :"#{"n" * 1000}#{count += 1}" })
+
+    assert_equal :full, kept_until_full(sandbox, "[Name.call].grep(Symbol)", 1),
+                 "a service answering new Symbols until the 4 MiB memory_limit is full must hand each over as a Symbol"
   end
 
   # A service yielding +sizes+ bytes at a time, each more than the last.

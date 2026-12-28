@@ -66,6 +66,16 @@ class TestObservabilityOpenTelemetryContent < Minitest::Test
                  "a guest's Host::Audit.call(0.0 / 0) with trace_content: true must show NaN as its inspection"
   end
 
+  # @behavior OB-136
+  def test_a_hash_keyed_by_nested_hashes_shows_its_key_quoted_once
+    span = export_span(recording.eval('k = "x"; 12.times { k = { k => 0 } }; k'), "sandbox:invocation")
+    key = 11.times.reduce("x") { |nested, _| { nested => 0 } }
+
+    assert_equal JSON.generate({ key.inspect => 0 }), span&.attributes&.fetch("output.value", nil),
+                 "an #eval answering a Hash keyed by 11 nested Hashes with trace_content: true must show the key as " \
+                 "its inspection, quoted once however deep it nests"
+  end
+
   # @behavior OB-133
   def test_a_value_nested_as_deep_as_the_wire_allows_shows_whole
     execution = recording.eval("a = 1; 101.times { a = [a] }; Host::Audit.call(a)")

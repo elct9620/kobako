@@ -276,23 +276,25 @@ fn parse_host(host: &str) -> Result<Pattern, EntryError> {
 
 /// The prefix the endpoint of `host` holds `net` at `prefix` as, by the
 /// address `to_screened` judges: an IPv4-mapped one is the IPv4 prefix inside.
-/// Any other whose addresses each carry an IPv4 one is refused, as every
-/// address in it is judged as the IPv4 one and none would match.
+/// Any other written with an address carrying an IPv4 one is refused, a prefix
+/// too short to hold those alone among them, as each is judged as the IPv4
+/// one and none would match.
 fn to_screened_net(net: IpAddr, prefix: u8, host: &str) -> Result<(IpAddr, u8), EntryError> {
     let IpAddr::V6(v6) = net else {
         return Ok((net, prefix));
     };
-    let Some(inner) = prefix.checked_sub(96) else {
+    let Some(v4) = to_v4(v6) else {
         return Ok((net, prefix));
     };
-    match (v6.to_ipv4_mapped(), to_v4(v6)) {
-        (Some(v4), _) => Ok((v4.into(), inner)),
-        (None, Some(v4)) => Err(EntryError(format!(
-            "an endpoint's address carries an IPv4 one and is judged as it, so write {v4}/{inner} \
-             instead: {host}"
-        ))),
-        (None, None) => Ok((net, prefix)),
-    }
+    let (v4, inner) = match prefix.checked_sub(96) {
+        Some(inner) if v6.to_ipv4_mapped().is_some() => return Ok((v4.into(), inner)),
+        Some(inner) => (v4, inner),
+        None => (Ipv4Addr::UNSPECIFIED, 0),
+    };
+    Err(EntryError(format!(
+        "an endpoint's address carries an IPv4 one and is judged as it, so write {v4}/{inner} \
+         instead: {host}"
+    )))
 }
 
 /// The address an endpoint judges `ip` as, the IPv4 one an IPv6 address
@@ -446,9 +448,9 @@ pub struct Ruleset {
 impl Ruleset {
     /// The ruleset of `endpoints`, refused for an endpoint whose host names no
     /// address, prefix, or name, or holds a `*` other than alone or as its
-    /// first label, or whose port is zero, and for a wildcard
-    /// leading to `private` or `local`, where a guest-controlled name beneath
-    /// it could reach.
+    /// first label, or whose port is zero, for a wildcard leading to `private`
+    /// or `local`, where a guest-controlled name beneath it could reach, and
+    /// for a rule that denies nothing, as one on a protocol with no requests.
     pub fn new(endpoints: impl IntoIterator<Item = Endpoint>) -> Result<Self, EntryError> {
         let rules = endpoints
             .into_iter()
@@ -484,6 +486,12 @@ impl Ruleset {
                         set => Ok(set),
                     })
                     .collect::<Result<_, _>>()?;
+                if endpoint.protocol != Protocol::Http && !endpoint.rules.is_empty() {
+                    return Err(EntryError(format!(
+                        "an endpoint's rules judge requests, so only an http one takes them: {}",
+                        endpoint.host
+                    )));
+                }
                 endpoint.rules.iter().try_for_each(HttpRule::validate)?;
                 Ok(Rule {
                     host,
@@ -869,10 +877,18 @@ mod tests {
                 admits("::ffff:128.0.0.0/104"),
                 leads("::ffff:127.0.0.0", 104),
                 ["64:ff9b::7f00:1", "64:ff9b::/96", "::1", "2001:db8::/96"].map(built),
+                ["64:ff9b::/64", "::ffff:0:0/90", "::/0"].map(built),
             ),
-            ([true; 3], false, 1, [false, false, true, true]),
+            (
+                [true; 3],
+                false,
+                1,
+                [false, false, true, true],
+                [false, false, true],
+            ),
             "an endpoint's host or addresses written as an IPv4-mapped address must hold the IPv4 \
-             address inside, and a host carrying an IPv4 one any other way must be refused"
+             address inside, and a host carrying an IPv4 one any other way, or in a prefix \
+             shorter than 96, must be refused"
         );
     }
 
@@ -890,9 +906,10 @@ mod tests {
                 ("64:ff9b::/96", "0.0.0.0/0"),
                 ("64:ff9b::a00:0/104", "10.0.0.0/8"),
                 ("64:ff9b::7f00:1", "127.0.0.1/32"),
+                ("::ffff:10.0.0.0/90", "0.0.0.0/0"),
             ]
             .map(|(host, ipv4)| refusal(host).contains(&format!("write {ipv4} instead"))),
-            [true; 3],
+            [true; 4],
             "refusing an endpoint's host for the IPv4 address it carries must name the IPv4 prefix \
              reaching the same addresses"
         );
@@ -1012,6 +1029,70 @@ mod tests {
         );
     }
 
+    // @behavior NW-323
+    #[test]
+    fn a_star_in_a_path_rule_stands_for_text_within_its_segment() {
+        let deny = |path| HttpRule::new(Action::Deny, None, path);
+        let rules =
+            Ruleset::new([Endpoint::new("api.example.com", 443)
+                .unwrap()
+                .with_rules(vec![
+                    HttpRule::new(Action::Allow, None, "/**"),
+                    deny("/admin*"),
+                    deny("/files/*.key"),
+                    deny("/a*b*c"),
+                ])])
+            .unwrap();
+        let host = Host::parse("api.example.com").unwrap();
+        let admitted = |paths: &[&'static str]| -> Vec<&'static str> {
+            let admits = |path: &&&str| rules.admits_request(&host, 443, "GET", path);
+            paths.iter().filter(admits).copied().collect()
+        };
+        let refused = [
+            "/admin",
+            "/admin2",
+            "/ADMIN-old/",
+            "/admin%3Akeys",
+            "/files/.key",
+            "/files/a.key",
+            "/files/a.key.KEY",
+            "/abc",
+            "/a-b-b-c",
+        ];
+        let passed = [
+            "/admin/users",
+            "/my-admin",
+            "/files/a.key2",
+            "/files/a/b.key",
+            "/files/key",
+            "/acb",
+            "/ab",
+        ];
+        assert_eq!(
+            (admitted(&refused), admitted(&passed)),
+            (vec![], passed.to_vec()),
+            "a denial on /admin*, /files/*.key, and /a*b*c must refuse each path whose segment \
+             holds those texts in turn, and no other nor any a segment deeper"
+        );
+    }
+
+    // @behavior NW-323
+    #[test]
+    fn an_allow_of_a_star_within_a_segment_matches_the_path_as_sent() {
+        let rules = Ruleset::new([Endpoint::new("api.example.com", 443)
+            .unwrap()
+            .with_rules(vec![HttpRule::new(Action::Allow, None, "/v*/items")])])
+        .unwrap();
+        let host = Host::parse("api.example.com").unwrap();
+        assert_eq!(
+            ["/v1/items", "/v/items", "/V1/items", "/v1/x/items"]
+                .map(|path| rules.admits_request(&host, 443, "GET", path)),
+            [true, true, false, false],
+            "an allow of /v*/items must pass any version of that path in its own case, and no \
+             path a segment deeper"
+        );
+    }
+
     // @behavior NW-313
     #[test]
     fn a_rule_no_request_could_match_is_refused() {
@@ -1027,13 +1108,51 @@ mod tests {
                 compiles(None, ""),
                 compiles(Some("GET "), "/admin"),
                 compiles(Some(""), "/admin"),
+                compiles(Some("*"), "/admin"),
+                compiles(None, "/admin?all=1"),
+                compiles(None, "/admin#top"),
+                compiles(None, "*admin"),
+                compiles(None, "/admin**"),
+                compiles(None, "/***"),
+            ],
+            [false; 10],
+            "an endpoint's rule whose method is * or no HTTP token, or whose path starts with \
+             neither / nor a wildcard segment, holds a query or a fragment, or a ** amid a \
+             segment, must be refused"
+        );
+        assert_eq!(
+            [
                 compiles(None, "/admin"),
                 compiles(None, "**"),
+                compiles(None, "/a/*/b/**"),
+                compiles(None, "/a%2Ab"),
                 compiles(Some("get"), "/admin"),
             ],
-            [false, false, false, false, true, true, true],
-            "an endpoint's rule whose path starts with neither / nor *, or whose method is no HTTP \
-             token, must be refused, and any other kept"
+            [true; 5],
+            "an endpoint's rule whose stars are whole segments, or written %2A, must be kept"
+        );
+    }
+
+    // @behavior NW-320
+    #[test]
+    fn rules_on_a_protocol_with_no_requests_are_refused() {
+        let compiles = |protocol, rules| {
+            Ruleset::new([Endpoint::new("api.example.com", 443)
+                .unwrap()
+                .with_protocol(protocol)
+                .with_rules(rules)])
+            .is_ok()
+        };
+        let deny = || vec![HttpRule::new(Action::Deny, None, "/admin")];
+        assert_eq!(
+            [
+                compiles(Protocol::Tcp, deny()),
+                compiles(Protocol::Udp, deny()),
+                compiles(Protocol::Tcp, Vec::new()),
+                compiles(Protocol::Http, deny()),
+            ],
+            [false, false, true, true],
+            "a tcp or udp endpoint given rules must be refused, as it judges no request by them"
         );
     }
 

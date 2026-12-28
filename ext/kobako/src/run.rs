@@ -19,7 +19,7 @@
 //! would raise it again.
 
 use std::collections::{HashMap, HashSet};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -220,6 +220,9 @@ struct Activation {
     pending_error: PendingErrorSlot,
     /// Whether `pending_error` holds an error, read by the guest's own thread.
     pending: Arc<AtomicBool>,
+    /// How many errors `pending_error` was left with, so a callback knows
+    /// whether it left one.
+    errors_left: AtomicUsize,
     /// The guest thread the run took, until its guest starts.
     guest: Mutex<Option<GuestThread>>,
     /// The mailboxes the run shares with its guest, once its caller serves it.
@@ -236,6 +239,7 @@ impl Activation {
             parker,
             pending_error: PendingErrorSlot::default(),
             pending: Arc::default(),
+            errors_left: AtomicUsize::new(0),
             mailboxes: OnceLock::new(),
         }
     }
@@ -820,27 +824,20 @@ pub(crate) struct PendingError {
 }
 
 /// What a run, or a `Thread` outside any run, holds for the host to raise:
-/// the first error kept, until it is taken. Its lock is taken holding the
-/// GVL, and takes nothing while held.
+/// the last error left, until it is taken, as one raised in a Ruby `ensure`
+/// replaces the one it was run for. Its lock is taken holding the GVL, and
+/// takes nothing while held.
 #[derive(Default)]
 pub(crate) struct PendingErrorSlot(Mutex<Option<PendingError>>);
 
 impl PendingErrorSlot {
-    /// Keep `error` unless the slot holds one already. Rooting the error may
+    /// Hold `error` in place of what the slot holds. Rooting the error may
     /// run Ruby's collector, whose marking takes a run's pins, so it is
-    /// rooted before the slot is taken and a spare one let go after.
-    pub(crate) fn keep_first(&self, error: MagnusError) {
+    /// rooted before the slot is taken and the replaced one let go after.
+    pub(crate) fn replace(&self, error: MagnusError) {
         let pending_error = PendingError::new(error);
-        let spare = {
-            let mut slot = lock(&self.0);
-            if slot.is_some() {
-                Some(pending_error)
-            } else {
-                *slot = Some(pending_error);
-                None
-            }
-        };
-        drop(spare);
+        let replaced = lock(&self.0).replace(pending_error);
+        drop(replaced);
     }
 
     /// Take what the slot holds.
@@ -858,7 +855,7 @@ impl PendingErrorSlot {
 
 impl PendingError {
     /// Keep `error`, its exception rooted, on a thread holding the GVL.
-    fn new(error: MagnusError) -> Self {
+    pub(crate) fn new(error: MagnusError) -> Self {
         Self {
             _rooted: error.value().map(BoxValue::new),
             error,
@@ -898,9 +895,20 @@ pub(super) fn set_pending_unless_standard(
 /// callback reads as no answer: an interrupt that landed as Ruby was asked is
 /// no such failure, and is left pending.
 pub(super) fn ok_or_set_pending<T>(ruby: &Ruby, result: Result<T, MagnusError>) -> Option<T> {
+    ok_unless_interrupted(ruby, result, &mut set_pending)
+}
+
+/// What `ok_or_set_pending` answers, the interrupt handed to `interrupted`.
+pub(super) fn ok_unless_interrupted<T>(
+    ruby: &Ruby,
+    result: Result<T, MagnusError>,
+    interrupted: &mut dyn FnMut(MagnusError),
+) -> Option<T> {
     result
         .map_err(|error| {
-            let _ = set_pending_unless_standard(ruby, error);
+            if !error.is_kind_of(ruby.exception_standard_error()) {
+                interrupted(error);
+            }
         })
         .ok()
 }
@@ -910,21 +918,38 @@ pub(super) fn ok_or_set_pending<T>(ruby: &Ruby, result: Result<T, MagnusError>) 
 /// it, so no guest is answered with it.
 pub(super) fn check_interrupts() {
     let ruby = Ruby::get().expect("a Thread that was not given up holds the GVL");
-    if let Err(error) = ruby.thread_check_ints() {
+    if let Err(error) = gvl::keep_pending_jump(|| ruby.thread_check_ints()) {
         set_pending(error);
     }
 }
 
 /// Leave `error` pending in the innermost run, as wasmtime's
 /// `set_pending_exception` does in a Store, for the host to raise once the run
-/// ends; the first one set wins. Outside any run nothing would raise it again,
-/// so it goes.
+/// ends; the last one set wins, so an interrupt landing as a run ends for
+/// another is not lost. Outside any run nothing would raise it again, so it
+/// goes.
 pub(super) fn set_pending(error: MagnusError) {
     let Some(activation) = innermost_activation() else {
         return;
     };
-    activation.pending_error.keep_first(error);
+    activation.pending_error.replace(error);
+    activation.errors_left.fetch_add(1, Ordering::SeqCst);
     activation.pending.store(true, Ordering::SeqCst);
+}
+
+/// How many errors the innermost run was left with, for `jump_left_since`.
+pub(super) fn errors_left() -> usize {
+    innermost_activation().map_or(0, |activation| {
+        activation.errors_left.load(Ordering::SeqCst)
+    })
+}
+
+/// The jump the innermost run holds, where it was left with it since
+/// `errors_left` answered `before`.
+pub(super) fn jump_left_since(before: usize) -> Option<MagnusError> {
+    (errors_left() != before)
+        .then(|| gvl::jump_of(&held_error()?))
+        .flatten()
 }
 
 /// Whether the run has an error pending for the host, asked on the run's caller or

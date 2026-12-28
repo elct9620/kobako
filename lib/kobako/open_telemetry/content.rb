@@ -67,7 +67,29 @@ module Kobako
       def jsonable(value)
         case value
         when Array then value.map { |item| jsonable(item) }
-        when Hash then value.to_h { |key, item| [jsonable(key).to_s, jsonable(item)] }
+        when Hash then value.to_h { |key, item| [key_of(key), jsonable(item)] }
+        else scalar_of(value)
+        end
+      end
+
+      # +key+ as the text JSON names a member by. A container is inspected
+      # whole and once, since a text quoted within another doubles its escapes
+      # at every level the guest nests.
+      def key_of(key)
+        case key
+        when Array, Hash then legible(key).inspect
+        else scalar_of(key).to_s
+        end
+      end
+
+      # +value+ with each text in it kept as UTF-8, its keys still values. Its
+      # Hashes compare keys by identity, as nothing looks one up.
+      def legible(value)
+        case value
+        when Array then value.map { |item| legible(item) }
+        when Hash
+          pairs = {} # : Hash[untyped, untyped]
+          value.each_with_object(pairs.compare_by_identity) { |(key, item), kept| kept[legible(key)] = legible(item) }
         else scalar_of(value)
         end
       end

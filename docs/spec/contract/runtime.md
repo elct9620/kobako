@@ -1268,6 +1268,21 @@ pub trait DentryOperations {
 }
 ```
 
+## `DentryOperations::weak_revalidate`
+
+Whether a Dentry another Filesystem holds, as an Overlay holds its Layers', still
+names what it recorded. Unless written, it answers as `revalidate` does.
+
+```rust
+pub trait DentryOperations {
+    fn weak_revalidate(
+        &self,
+        dir: &dyn InodeOperations,
+        dentry: &Dentry,
+    ) -> Result<bool, Errno>;
+}
+```
+
 ## `DentryOperations::delete`
 
 Whether a Dentry goes once nothing holds it, rather than stay for the next walk.

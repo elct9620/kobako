@@ -111,11 +111,12 @@ fn real_of(dentry: &Dentry) -> Option<(Arc<Dentry>, Arc<Inode>)> {
     Some((real, inode))
 }
 
-/// Whether `real`, a Layer's dentry, still names what it recorded, as
-/// `ovl_revalidate_real` asks it.
+/// Whether `real`, a Layer's dentry the view holds, still names what it
+/// recorded, as `ovl_revalidate_real` asks it. A file open on it leaves the
+/// entry standing, so every run copies one file up through one entry.
 fn ovl_revalidate_real(real: &Dentry) -> Result<bool, Errno> {
     match real.ops() {
-        Some(ops) => ops.revalidate(real.parent().inode_ops()?.as_ref(), real),
+        Some(ops) => ops.weak_revalidate(real.parent().inode_ops()?.as_ref(), real),
         None => Ok(true),
     }
 }
@@ -3383,6 +3384,53 @@ mod tests {
             ([const { Err(Errno::NotFound) }; 3], b"new".to_vec(), Ok(())),
             "a file removed, written, or moved through an Overlay whose lower Layer folds case \
              must be gone, read back, or free to make again when named in another case"
+        );
+    }
+
+    // @behavior FS-252
+    #[test]
+    fn a_directory_removed_through_an_overlay_is_made_empty_in_another_case() {
+        let instance = |fs| Filesystem::new(fs).expect("the instance must stand");
+        let lower: Arc<dyn FileSystemType> = Arc::new(FoldsCase::new(
+            [("dir/secret", "old")].into_iter().collect(),
+        ));
+        let layers = (instance(lower), instance(Arc::new(Tmpfs::new())));
+        let view = || {
+            at(Overlay::new(vec![layers.0.clone()], Some(layers.1.clone()))
+                .expect("an upper over a lower Layer must make a view"))
+        };
+        let changed = view();
+        changed.vfs_unlink("dir/secret").expect("a file is removed");
+        changed
+            .vfs_rmdir("dir")
+            .expect("an empty directory is removed");
+        changed.vfs_mkdir("DIR").expect("a directory is made");
+        for (made, overlay) in [("the same", changed), ("another", view())] {
+            assert_eq!(
+                (names(&overlay, "DIR"), kind(&overlay, "DIR/secret")),
+                (Vec::<String>::new(), Err(Errno::NotFound)),
+                "a directory removed through an Overlay whose lower Layer folds case, then made \
+                 in another case, must be empty through {made} Overlay on the same Layers"
+            );
+        }
+    }
+
+    // @behavior FS-253
+    #[test]
+    fn an_overlay_lists_a_name_held_in_two_cases_as_it_opens_it() {
+        let instance = |fs| Filesystem::new(fs).expect("the instance must stand");
+        let folding: Arc<dyn FileSystemType> =
+            Arc::new(FoldsCase::new([("file", "folding")].into_iter().collect()));
+        let layers = vec![instance(folding), instance(tmpfs_with("File", "beneath"))];
+        let overlay = at(Overlay::new(layers, Some(instance(Arc::new(Tmpfs::new()))))
+            .expect("an upper over two lower Layers must make a view"));
+        let shown = (names(&overlay, ""), read(&overlay, "File"));
+        overlay.vfs_unlink("file").expect("a file is removed");
+        assert_eq!(
+            (shown, names(&overlay, "")),
+            ((vec!["file".to_string()], b"folding".to_vec()), Vec::new()),
+            "an Overlay whose first lower Layer folds case, above one holding the name in another \
+             case, must list only the name it opens, and none once that is removed"
         );
     }
 

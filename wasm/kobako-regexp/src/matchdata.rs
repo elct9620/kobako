@@ -51,12 +51,16 @@ pub(crate) fn read(mrb: &Mrb, value: Value) -> Result<Option<(Obj<MatchState>, R
 
 /// `subject` must be a String no script holds, so nothing changes it under
 /// the ranges in `state`.
-pub(crate) fn build(mrb: &Mrb, regexp: Value, subject: RString, state: MatchState) -> Value {
+pub(crate) fn build(
+    mrb: &Mrb,
+    regexp: Value,
+    subject: RString,
+    state: MatchState,
+) -> Result<Value, Error> {
     let md = mrb.wrap(state);
-    // Fresh MatchData, never frozen — storing an ivar cannot raise.
-    let _ = md.ivar_set(mrb, c"@regexp", regexp);
-    let _ = md.ivar_set(mrb, SUBJECT, subject.as_value());
-    md.as_value()
+    md.ivar_set(mrb, c"@regexp", regexp)?;
+    md.ivar_set(mrb, SUBJECT, subject.as_value())?;
+    Ok(md.as_value())
 }
 
 fn subject_of(mrb: &Mrb, md: Obj<MatchState>) -> Result<RString, Error> {
@@ -82,6 +86,8 @@ pub(crate) fn init(mrb: &Mrb) -> Result<(), beni::Error> {
     cls.define_method(mrb, c"regexp", beni::method!(md_regexp, 0))?;
     cls.define_method(mrb, c"to_a", beni::method!(md_to_a, 0))?;
     cls.define_method(mrb, c"to_s", beni::method!(md_to_s, 0))?;
+    cls.define_method(mrb, c"inspect", beni::method!(md_inspect, 0))?;
+    cls.define_method(mrb, c"==", beni::method!(md_eq, 1))?;
     // A copy carries a clone of the match snapshot; a carrier's payload
     // cannot be replaced after the fact, so the copy is made where it is
     // allocated. `dup` carries the ivars across itself, since a fresh
@@ -323,4 +329,40 @@ fn to_a(mrb: &Mrb, md: Obj<MatchState>) -> Result<RArray, Error> {
 
 fn md_to_s(mrb: &Mrb, md: Obj<MatchState>) -> Result<Value, Error> {
     group_str(mrb, md, 0)
+}
+
+/// Each group beside the name it was captured by, or its number, as MRI's
+/// `match_inspect` writes them.
+fn md_inspect(mrb: &Mrb, md: Obj<MatchState>) -> Result<Value, Error> {
+    let mut text = String::from("#<MatchData");
+    for index in 0..md.groups.len() {
+        let name = md
+            .names
+            .iter()
+            .find(|(_, indexes)| indexes.contains(&index))
+            .map(|(name, _)| name.as_str());
+        text.push(' ');
+        match (index, name) {
+            (0, _) => {}
+            (_, Some(name)) => text.extend([name, ":"]),
+            (_, None) => text.extend([index.to_string().as_str(), ":"]),
+        }
+        let group: RString = group_str(mrb, md, index)?.funcall(mrb, c"inspect", ())?;
+        text.push_str(&group.to_string(mrb)?);
+    }
+    text.push('>');
+    Ok(mrb.str_new(text.as_bytes())?.as_value())
+}
+
+/// Equal for the same groups of equal text by equal patterns, as MRI's
+/// `match_equal` compares two.
+fn md_eq(mrb: &Mrb, md: Obj<MatchState>, other: Value) -> Result<bool, Error> {
+    let Some((other, subject)) = read(mrb, other)? else {
+        return Ok(false);
+    };
+    if md.groups != other.groups {
+        return Ok(false);
+    }
+    let same_text = subject_of(mrb, md)?.funcall(mrb, c"==", (subject,))?;
+    Ok(same_text && md_regexp(mrb, md)?.funcall(mrb, c"==", (md_regexp(mrb, other)?,))?)
 }

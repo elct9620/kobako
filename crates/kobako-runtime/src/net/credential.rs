@@ -132,9 +132,6 @@ fn replace_first(value: &[u8], placeholder: &[u8], secret: &Secret) -> Vec<u8> {
 /// How many times a header's `value` carries `placeholder`, as sent or inside
 /// the pair a `Basic` value encodes, as OpenShell finds one.
 fn occurrences_of(placeholder: &[u8], value: &[u8]) -> usize {
-    if placeholder.is_empty() {
-        return 0;
-    }
     match basic_pair_of(value).map(|pair| count_of(placeholder, &pair)) {
         Some(inside) if inside > 0 => inside,
         _ => count_of(placeholder, value),
