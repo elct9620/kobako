@@ -47,7 +47,7 @@ require "bundler/inline"
 
 gemfile do
   source "https://rubygems.org"
-  gem "kobako", "~> 0.36.0"
+  gem "kobako", "~> 0.37.0"
 end
 
 require "kobako"

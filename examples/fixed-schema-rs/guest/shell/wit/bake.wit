@@ -1,0 +1,7 @@
+// The bake entry a WASI 0.2 Guest Binary exports, as wizer names it for a
+// component; the bake runs it once and drops the export.
+package kobako:bake;
+
+world entry {
+  export wizer-initialize: func();
+}

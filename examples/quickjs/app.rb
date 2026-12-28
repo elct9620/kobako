@@ -26,7 +26,7 @@ require "bundler/inline"
 
 gemfile do
   source "https://rubygems.org"
-  gem "kobako", "~> 0.35.0"
+  gem "kobako", "~> 0.37.0"
 end
 
 require "kobako"
@@ -34,7 +34,7 @@ require "kobako"
 # Host objects and the scripts that reach them, nested under Shop so the file
 # carries a single top-level constant and reads top-down.
 module Shop
-  WASM = ARGV.fetch(0) { File.join(__dir__, "guest", "target", "wasm32-wasip1", "release", "kobako_quickjs.wasm") }
+  WASM = ARGV.fetch(0) { File.join(__dir__, "guest", "target", "wasm32-wasip2", "release", "kobako_quickjs.wasm") }
 
   # A host object the wire cannot carry, so the guest holds it as a Handle.
   class Product

@@ -6,7 +6,7 @@
 //! dispatch — is the harness's, inherited by forwarding.
 
 use beni::{Error, Mrb};
-use kobako_core::{CompileReply, Outcome, Preamble, Run, YieldReply};
+use kobako_core::{CompileReply, OkMessage, Outcome, Preamble, Run, YieldReply};
 
 /// The guest behind `guest.wasm`.
 pub(crate) struct KvGuest;
@@ -29,15 +29,15 @@ impl kobako_mruby::MrbGuest for KvGuest {
 // The orphan rule keeps this forwarding impl in the shell. Implementing
 // a flow here instead of forwarding it is how a shell replaces one.
 impl kobako_core::Guest for KvGuest {
-    fn eval(preamble: Preamble, source: Vec<u8>) -> Outcome {
+    fn eval(preamble: Preamble, source: &[u8]) -> Outcome<OkMessage> {
         <KvGuest as kobako_mruby::MrbGuest>::eval(preamble, source)
     }
 
-    fn run(preamble: Preamble, run: Run) -> Outcome {
+    fn run(preamble: Preamble, run: Run<'_>) -> Outcome<OkMessage> {
         <KvGuest as kobako_mruby::MrbGuest>::run(preamble, run)
     }
 
-    fn yield_to_block(frame: u32, req: &[u8]) -> YieldReply {
+    fn yield_to_block(frame: u32, req: &[u8]) -> YieldReply<OkMessage> {
         <KvGuest as kobako_mruby::MrbGuest>::yield_to_block(frame, req)
     }
 

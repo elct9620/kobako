@@ -9,10 +9,18 @@
 mod codec;
 mod guest;
 
+/// A script's garbage fills guest memory well before mruby collects by its
+/// count of objects, so an allocation that finds no room collects first.
+#[cfg(target_arch = "wasm32")]
+#[global_allocator]
+static ALLOCATOR: beni::EmergencyGcAllocator = beni::EmergencyGcAllocator::new(std::alloc::System);
+
 /// Build-time entry the bake tool calls to pre-initialise the booted
 /// interpreter into the artifact's memory image. Never called at
 /// runtime; an unbaked artifact boots on its first invocation instead.
-#[unsafe(export_name = "wizer.initialize")]
+/// `wit/bake.wit` declares it for the component, under the Canonical ABI's
+/// name for a core export.
+#[unsafe(export_name = "cm32p2||wizer-initialize")]
 pub extern "C" fn wizer_initialize() {
     <guest::KvGuest as kobako_mruby::MrbGuest>::bake_boot();
 }

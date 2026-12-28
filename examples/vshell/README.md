@@ -25,8 +25,8 @@ b. Lives in memory for as long as the Sandbox does.
 script runs the `regexp-unicode` Guest Binary from the release:
 
 ```bash
-curl -L -o examples/vshell/kobako+regexp-unicode-0.35.0.wasm \
-  https://github.com/elct9620/kobako/releases/download/v0.35.0/kobako+regexp-unicode-0.35.0.wasm
+curl -L -o examples/vshell/kobako+regexp-unicode-0.37.0.wasm \
+  https://github.com/elct9620/kobako/releases/download/v0.37.0/kobako+regexp-unicode-0.37.0.wasm
 ruby examples/vshell/app.rb                    # type commands yourself
 ruby examples/vshell/app.rb --dir ~/project    # another directory as /workspace
 ruby examples/vshell/app.rb --agent            # ask a model that runs the shell

@@ -1,5 +1,5 @@
 //! The natives behind `console` and `fs`. Each one is a plain Rust std
-//! call, which wasm32-wasip1 lowers to WASI preview1: the host captures
+//! call, which wasm32-wasip2 lowers to WASI 0.2: the host captures
 //! stdout and stderr per invocation, and a file is reached only through a
 //! Mount.
 
@@ -71,7 +71,7 @@ fn answer<'js>(ctx: &Ctx<'js>, result: io::Result<JsValue<'js>>) -> Result<Array
 }
 
 /// The errno name and its description, as Node spells a failed call. The
-/// numbers are WASI preview1's, which wasi-libc reports.
+/// numbers are wasi-libc's.
 fn errno(err: &io::Error) -> (&'static str, &'static str) {
     match err.raw_os_error() {
         Some(2) => ("EACCES", "permission denied"),

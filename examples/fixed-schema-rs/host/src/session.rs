@@ -10,10 +10,10 @@
 use std::any::Any;
 use std::sync::Arc;
 
-use kobako::{Fault, FaultKind, Handles, Receiver, Yielder};
+use kobako::{Fault, FaultKind, Handles, OkMessage, Receiver, Yielder};
 use prost::Message;
 
-use crate::schema::{GetRequest, GetResponse, PutRequest, PutResponse};
+use crate::schema::{GetRequest, GetResponse, PutRequest, PutResponse, reply};
 use crate::store::Store;
 
 /// A store view scoped to one prefix.
@@ -44,21 +44,20 @@ impl Receiver for Session {
         payload: &[u8],
         _block: Option<&mut Yielder<'_>>,
         _handles: &Handles<'_>,
-    ) -> Result<Vec<u8>, Fault> {
+    ) -> Result<OkMessage, Fault> {
         match method {
             "get" => {
                 let request = GetRequest::decode(payload).map_err(malformed)?;
                 let found = self.store.get(&self.scoped(&request.key));
-                Ok(GetResponse {
+                reply(&GetResponse {
                     found: found.is_some(),
                     value: found.unwrap_or_default(),
-                }
-                .encode_to_vec())
+                })
             }
             "put" => {
                 let request = PutRequest::decode(payload).map_err(malformed)?;
                 let replaced = self.store.put(self.scoped(&request.key), request.value);
-                Ok(PutResponse { replaced }.encode_to_vec())
+                reply(&PutResponse { replaced })
             }
             _ => Err(Fault::new(
                 FaultKind::Undefined,

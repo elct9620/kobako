@@ -41,27 +41,34 @@ pub(crate) struct Bridge<'js> {
 }
 
 impl<'js> Bridge<'js> {
-    /// One JavaScript value as a sole payload value. A value with no wire
-    /// form, such as a function, throws a `TypeError` the script can catch.
-    pub(crate) fn encode(&self, ctx: &Ctx<'js>, value: &JsValue<'js>) -> Result<Vec<u8>> {
-        let mut encoder = Encoder::new();
+    /// One JavaScript value as a sole payload value, written after what
+    /// `message` holds. A value with no wire form, such as a function,
+    /// throws a `TypeError` the script can catch.
+    pub(crate) fn encode(
+        &self,
+        ctx: &Ctx<'js>,
+        value: &JsValue<'js>,
+        message: Vec<u8>,
+    ) -> Result<Vec<u8>> {
+        let mut encoder = Encoder::from(message);
         self.write(ctx, &mut encoder, value, 0)?;
         Ok(encoder.into_bytes())
     }
 
-    /// A Call's `[args, kwargs]` frame. Each keyword's name rides as a
-    /// Symbol, as Ruby keywords do.
+    /// A Call's `[args, kwargs]` frame, written after what `message` holds.
+    /// Each keyword's name rides as a Symbol, as Ruby keywords do.
     pub(crate) fn encode_call(
         &self,
         ctx: &Ctx<'js>,
         args: &Array<'js>,
         kwargs: &JsValue<'js>,
+        message: Vec<u8>,
     ) -> Result<Vec<u8>> {
         let keywords = match kwargs.as_object() {
             Some(object) => properties(object)?,
             None => Vec::new(),
         };
-        let mut encoder = Encoder::new();
+        let mut encoder = Encoder::from(message);
         wire(ctx, encoder.write_array_len(2))?;
         wire(ctx, encoder.write_array_len(args.len()))?;
         for arg in args.iter::<JsValue>() {

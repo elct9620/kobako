@@ -4,8 +4,8 @@
 # =========================================================
 #
 # Drives mruby's own build system to produce
-# `vendor/mruby/build/wasi/lib/libmruby.a`, cross-compiled for
-# `wasm32-wasip1` against the toolchain beni vendors. The Rust shell in
+# `vendor/mruby/build/wasip2/lib/libmruby.a`, cross-compiled for
+# `wasm32-wasip2` against the toolchain beni vendors. The Rust shell in
 # `guest/shell` links that archive.
 #
 # Two of the settings below are the guest's, and two are the wire's:
@@ -29,10 +29,13 @@ unless defined?(KvBuildConfig)
     VENDOR_DIR = (ENV["BENI_VENDOR_DIR"] || File.join(PROJECT_ROOT, "vendor")).freeze
 
     # The mruby `CrossBuild` name, which is also the build subdirectory
-    # (`vendor/mruby/build/<name>/`). The `target :wasi` declaration in
+    # (`vendor/mruby/build/<name>/`). The `target :wasip2` declaration in
     # the Rakefile and the archive path the Guest Binary build exports must agree with
     # it, so it is named once here.
-    MRUBY_BUILD_NAME = "wasi"
+    MRUBY_BUILD_NAME = "wasip2"
+
+    # The WASI target mruby is compiled for, the one the shell is built for.
+    MRUBY_TARGET = "wasm32-wasip2"
 
     # The gems this guest gives its scripts. An allowlist rather than a
     # denylist: anything absent cannot be reached, so the surface a guest
@@ -71,7 +74,7 @@ MRuby::CrossBuild.new(KvBuildConfig::MRUBY_BUILD_NAME) do |conf|
   # The wasi-sdk tool paths, target/sysroot flags, and the setjmp/longjmp
   # flag set live in the `:wasi` toolchain file beni stages into
   # `vendor/mruby/tasks/toolchains/` during `beni:vendor:setup`.
-  conf.toolchain :wasi
+  conf.toolchain :wasi, target: KvBuildConfig::MRUBY_TARGET
 
   KvBuildConfig::MRBGEM_ALLOWLIST.each { |gem_name| conf.gem core: gem_name }
 

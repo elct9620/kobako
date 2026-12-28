@@ -40,12 +40,18 @@ impl PayloadCodec for RawBytes {
     /// The invocation's outcome — the only position this schema fills.
     /// A String travels as its own bytes, so a value the gem encoded
     /// reaches the host exactly as the gem wrote it, and a binary String
-    /// is not re-encoded into something else on the way out.
-    fn encode_value(kobako: &Kobako, value: Value) -> Result<Vec<u8>, CodecError> {
+    /// is not re-encoded into something else on the way out. It is written
+    /// after what `message` holds, so it lands in the message that carries it.
+    fn encode_value(
+        kobako: &Kobako,
+        value: Value,
+        mut message: Vec<u8>,
+    ) -> Result<Vec<u8>, CodecError> {
         let string =
             RString::from_value(value).ok_or_else(|| CodecError::unrepresentable(kobako, value))?;
         // SAFETY: the slice is copied out before any other mruby call.
-        Ok(unsafe { string.as_slice(kobako.mrb()) }.to_vec())
+        message.extend_from_slice(unsafe { string.as_slice(kobako.mrb()) });
+        Ok(message)
     }
 
     /// A block's yielded arguments — read by the gem, which owns the

@@ -41,10 +41,10 @@ use std::time::Duration;
 use kobako_codec::msgpack::from_slice;
 use kobako_runtime::{
     Answer, Capture, Completion, DispatchHandler, Entry, Exception, InvokeError, Profile, Runtime,
-    SetupError, Snapshot, Trap, Yielder,
+    SealedPreamble, SetupError, Snapshot, Trap, Yielder,
 };
 use kobako_transport::envelope::{
-    Bindings, Call, CallReply, Fault, FaultKind, Outcome, Panic, Preamble, Target,
+    Bindings, Call, CallReply, Fault, FaultKind, OkMessage, Outcome, Panic, Preamble, Target,
 };
 use kobako_wasmtime::{Config, Driver};
 
@@ -103,13 +103,15 @@ fn main() -> ExitCode {
     preamble.bindings = Bindings {
         paths: vec!["MyService::KV".to_string()],
     };
+    // Sealed once and sent as it is, so a host running many invocations
+    // encodes its bindings a single time.
+    let preamble = SealedPreamble::new(&preamble);
     let handler = Arc::new(KvHandler::default());
+    // The source is written straight into the message that carries it.
     // No Grant: this host mounts no filesystem for the guest. No Recorder:
     // it samples no run for a trace.
     let snapshot = driver.invoke(
-        Entry::Eval {
-            source: source.as_bytes(),
-        },
+        Entry::eval(|message| message.extend_from_slice(source.as_bytes())),
         &preamble,
         Some(handler.clone()),
         &[],
@@ -246,7 +248,7 @@ impl DispatchHandler for KvHandler {
 /// The value arrived through the decoder, which bounds its nesting, so its
 /// bytes need no second check on the way back.
 fn ok(value: Raw) -> CallReply {
-    CallReply::Ok(value.into_bytes())
+    CallReply::Ok(OkMessage::from(value.as_bytes()))
 }
 
 /// A refusal. Typed on the envelope, so the category and the message are

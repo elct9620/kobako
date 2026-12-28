@@ -2,7 +2,7 @@
 
 # Build chain for this example's Guest Binary.
 #
-# One stage: cargo cross-compiles the guest cdylib for wasm32-wasip1.
+# One stage: cargo cross-compiles the guest cdylib for wasm32-wasip2.
 # rquickjs fetches the wasi-sdk it compiles QuickJS with, so no toolchain is
 # vendored here. The artifact is not baked, so QuickJS boots at each
 # invocation's entry.
@@ -12,9 +12,9 @@ require "fileutils"
 ROOT = __dir__
 GUEST_MANIFEST = File.join(ROOT, "guest", "Cargo.toml")
 
-desc "Cross-compile the guest (guest/target/wasm32-wasip1/release/kobako_quickjs.wasm)"
+desc "Cross-compile the guest (guest/target/wasm32-wasip2/release/kobako_quickjs.wasm)"
 task :build do
-  args = ["cargo", "build", "--manifest-path", GUEST_MANIFEST, "--release", "--target", "wasm32-wasip1"]
+  args = ["cargo", "build", "--manifest-path", GUEST_MANIFEST, "--release", "--target", "wasm32-wasip2"]
   raise "cargo build failed" unless system(*args)
 end
 

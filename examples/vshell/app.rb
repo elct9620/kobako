@@ -20,8 +20,8 @@
 # new process in the same directory.
 #
 # Usage:
-#   curl -L -o examples/vshell/kobako+regexp-unicode-0.35.0.wasm \
-#     https://github.com/elct9620/kobako/releases/download/v0.35.0/kobako+regexp-unicode-0.35.0.wasm
+#   curl -L -o examples/vshell/kobako+regexp-unicode-0.37.0.wasm \
+#     https://github.com/elct9620/kobako/releases/download/v0.37.0/kobako+regexp-unicode-0.37.0.wasm
 #   ruby examples/vshell/app.rb                 # type commands yourself
 #   ruby examples/vshell/app.rb --agent         # ask a model that calls the shell
 #   ruby examples/vshell/app.rb --dir ~/project # another directory as /workspace
@@ -32,7 +32,7 @@
 require "optparse"
 
 # grep needs Regexp, and grep -i the variant with Unicode case folding.
-options = { dir: __dir__, wasm: File.join(__dir__, "kobako+regexp-unicode-0.35.0.wasm"), timeout: 600.0,
+options = { dir: __dir__, wasm: File.join(__dir__, "kobako+regexp-unicode-0.37.0.wasm"), timeout: 600.0,
             cpu_timeout: 5.0 }
 OptionParser.new do |opts|
   opts.on("--agent", "Ask a model, which runs the shell as its bash tool") { options[:agent] = true }
@@ -48,7 +48,7 @@ require "bundler/inline"
 
 gemfile do
   source "https://rubygems.org"
-  gem "kobako", "~> 0.35.0"
+  gem "kobako", "~> 0.37.0"
   gem "reline"
   gem "ruby_llm", "~> 2.1" if options[:agent]
 end

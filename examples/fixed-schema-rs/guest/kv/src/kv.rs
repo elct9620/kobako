@@ -49,13 +49,7 @@ fn kv_open(mrb: &Mrb, _self: Value, prefix: RString) -> Result<Value, Error> {
     let request = OpenRequest {
         prefix: dispatch::bytes(mrb, prefix),
     };
-    let body = call(
-        mrb,
-        Target::Path(KV_PATH),
-        "open",
-        request.encode_to_vec(),
-        None,
-    )?;
+    let body = call(mrb, Target::Path(KV_PATH), "open", &request, None)?;
     let answer =
         OpenResponse::decode(&body[..]).map_err(|err| wire_error(mrb, &err.to_string()))?;
     session::mint(mrb, answer.handle)
@@ -66,13 +60,7 @@ fn kv_count(mrb: &Mrb, _self: Value, session: Value) -> Result<i32, Error> {
     let request = CountRequest {
         handle: session::handle_id(mrb, session)?,
     };
-    let body = call(
-        mrb,
-        Target::Path(KV_PATH),
-        "count",
-        request.encode_to_vec(),
-        None,
-    )?;
+    let body = call(mrb, Target::Path(KV_PATH), "count", &request, None)?;
     CountResponse::decode(&body[..])
         .map(|answer| answer.keys as i32)
         .map_err(|err| wire_error(mrb, &err.to_string()))

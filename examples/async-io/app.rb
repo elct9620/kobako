@@ -78,7 +78,7 @@ require "bundler/inline"
 
 gemfile do
   source "https://rubygems.org"
-  gem "kobako", "~> 0.35.0"
+  gem "kobako", "~> 0.37.0"
   gem "async", "~> 2.46" unless options[:sequential]
 end
 
