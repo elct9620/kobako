@@ -15,7 +15,7 @@
 
 [package]
 name = "kobako-baker"
-version = "0.26.0"
+version = "0.27.0"
 edition = "2024"
 # The toolchain this crate is built and tested on.
 rust-version = "1.100"
@@ -44,7 +44,7 @@ wasmtime = "51.0.0"
 pollster = "1.0"
 # The kobako ABI names the deterministic linker answers, spelled where the
 # host and the guest read them.
-kobako-transport = { version = "0.26.0", path = "../../crates/kobako-transport" }
+kobako-transport = { version = "0.27.0", path = "../../crates/kobako-transport" }
 [lints.clippy]
 cast_lossless = "warn"
 cast_possible_truncation = "warn"

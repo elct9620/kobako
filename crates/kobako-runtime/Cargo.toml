@@ -16,7 +16,7 @@
 
 [package]
 name = "kobako-runtime"
-version = "0.26.0"
+version = "0.27.0"
 edition = "2024"
 # The toolchain this crate is built and tested on.
 rust-version = "1.100"
@@ -35,7 +35,7 @@ exclude = ["tests/"]
 # in-tree builds (and the Ruby gem, which ships both crates) resolving
 # locally.
 [dependencies]
-kobako-transport = { version = "0.26.0", path = "../kobako-transport" }
+kobako-transport = { version = "0.27.0", path = "../kobako-transport" }
 # cap-std resolves each name a Bind is asked beneath its host directory,
 # on every host Windows included. The VFS already hands one name and
 # follows links itself; cap-std still refuses a `..` or a symbolic link
