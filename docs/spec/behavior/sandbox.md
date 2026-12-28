@@ -3575,9 +3575,9 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox whose memory cap is 4 MiB, and a Service answering a Hash |
-| When | guest code calls it over and over, keeping every Hash |
-| Then | each holds every pair, until the run is refused more memory |
+| Given | a Sandbox whose memory cap is 4 MiB, a Service answering a Hash, and one answering new Symbols |
+| When | guest code calls either over and over, keeping every answer |
+| Then | each Hash holds every pair and each Symbol stays one, until the run is refused more memory |
 
 ## `S-348` A map key pays for its bytes at each map it is nested through
 

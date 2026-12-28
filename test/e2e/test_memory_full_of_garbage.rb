@@ -46,6 +46,16 @@ class TestE2EMemoryFullOfGarbage < Minitest::Test
     end
   end
 
+  # @behavior S-347
+  def test_a_symbol_answered_as_memory_runs_out_stays_one
+    count = 0
+    sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM, memory_limit: BUDGET)
+                             .bind("Name", -> { :"#{"n" * 1000}#{count += 1}" })
+
+    assert_equal :full, kept_until_full(sandbox, "[Name.call].grep(Symbol)", 1),
+                 "a service answering new Symbols until the 4 MiB memory_limit is full must hand each over as a Symbol"
+  end
+
   # A service yielding +sizes+ bytes at a time, each more than the last.
   class Rows
     SIZES = (0...60).map { |step| 10_000 + (step * 4_000) }.freeze

@@ -281,12 +281,12 @@ impl Visitor for MrbVisitor<'_> {
     }
     fn visit_sym(self, name: &str) -> Result<Value, Error> {
         let mrb = self.kobako.mrb();
-        // Only a name past mruby's symbol length limit fails to intern; it
-        // degrades to the String.
-        Ok(match mrb.intern(name.as_bytes()) {
-            Ok(id) => id.into_value(mrb),
-            Err(_) => return self.visit_bytes(name.as_bytes()),
-        })
+        // A name past mruby's symbol length limit degrades to the String.
+        if name.len() >= usize::from(u16::MAX) {
+            return self.visit_bytes(name.as_bytes());
+        }
+        let id = mrb.intern(name.as_bytes());
+        Ok(id.map_err(|_| Error::PayloadTooLarge)?.into_value(mrb))
     }
     fn visit_handle(self, id: u32) -> Result<Value, Error> {
         Ok(self.kobako.mint_handle(id))
