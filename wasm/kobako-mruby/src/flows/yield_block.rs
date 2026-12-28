@@ -67,7 +67,7 @@ pub(crate) fn yield_to_block<G: crate::MrbGuest>(frame: u32, args: &[u8]) -> Yie
     // `mrb_yield_argv` + protect machinery — a guest-side raise / break /
     // Proc-`return` surfaces as `Err` instead of long-jumping past the
     // Rust frame.
-    let result = block.call(mrb, args.as_slice());
+    let result = kobako.call_guest(|mrb| block.call(mrb, args.as_slice()));
 
     // Classify the outcome. Hold any exit object immediately on
     // the Err path, before any other mruby allocation could sweep it out
