@@ -500,9 +500,9 @@ A StandardError belongs to the guest, which may raise it further. Anything else,
 
 | Step | Statement |
 | --- | --- |
-| Given | a Ruby Filesystem whose `children` names a path holding a `/` |
+| Given | a Ruby Filesystem whose `children` names a path holding a `/`, or a name holding a NUL |
 | When | the guest lists the directory |
-| Then | the call answers EIO, and the object's `stat` is not asked about that path |
+| Then | the call answers EIO, and the object's `stat` is not asked about either |
 
 ## `RF-039` A link a `stat` reports shows as a link
 

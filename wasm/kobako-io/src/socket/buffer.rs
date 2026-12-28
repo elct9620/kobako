@@ -44,22 +44,26 @@ pub(super) fn init(mrb: &Mrb, basic: RClass) -> Result<(), Error> {
 }
 
 /// Up to `len` bytes, what an earlier read held back first, else what the
-/// host brings next, holding back what the read did not take; `None` at the
-/// end, and `Pending` when nothing came and `wait` does not wait.
+/// host brings next, asked for no more than `len` so nothing is held back, as
+/// CRuby's `io_getpartial` reads; `None` at the end, and `Pending` when
+/// nothing came and `wait` does not wait.
 fn read_some(
     mrb: &Mrb,
     source: &dyn SocketIo,
     len: usize,
     wait: Wait,
 ) -> Result<Poll<Option<Vec<u8>>>, Error> {
-    match refill(mrb, source, wait)? {
-        Poll::Ready(true) => {}
-        Poll::Ready(false) => return Ok(Poll::Ready(None)),
-        Poll::Pending => return Ok(Poll::Pending),
+    match take_held(source, len) {
+        Some(held) => Ok(Poll::Ready(Some(held))),
+        None => source.receive(mrb, len, wait),
     }
+}
+
+/// Up to `len` of the bytes the buffer holds, `None` when it holds none.
+fn take_held(source: &dyn SocketIo, len: usize) -> Option<Vec<u8>> {
     let mut held = source.io().rbuf.borrow_mut();
     let take = held.len().min(len);
-    Ok(Poll::Ready(Some(held.drain(..take).collect())))
+    (take > 0).then(|| held.drain(..take).collect())
 }
 
 /// Fill the buffer from the host when it holds nothing, as CRuby's
@@ -113,10 +117,19 @@ fn socket_read(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> 
             (Some(length), outbuf, reader_of(mrb, self_)?)
         }
     };
+    // Begun over held bytes, CRuby's `io_bufread` goes on filling its buffer,
+    // holding back what the last fill brought past the length.
+    let fills = !source.io().rbuf.borrow().is_empty();
     let mut read = Vec::new();
     while length.is_none_or(|length| read.len() < length) {
         let want = length.map_or(MAX_READ, |length| length - read.len());
-        match ready_of(read_some(mrb, source, want, Wait::Blocking)?) {
+        let some = if fills {
+            ready_of(refill(mrb, source, Wait::Blocking)?);
+            take_held(source, want)
+        } else {
+            ready_of(source.receive(mrb, want, Wait::Blocking)?)
+        };
+        match some {
             Some(bytes) => {
                 let needed = read.len() + bytes.len();
                 if needed > read.capacity() {

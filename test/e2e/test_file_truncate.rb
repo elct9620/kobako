@@ -42,6 +42,14 @@ class TestE2EFileTruncate < Minitest::Test
                  "missing path through the bundled guest must raise what CRuby raises"
   end
 
+  # @behavior FL-131
+  def test_a_negative_length_is_refused_before_the_path_is_looked_up
+    calls = '[-> { File.truncate("/m/d", -1) }, -> { File.truncate("/m/none", -1) }].map(&attempt)'
+
+    assert_equal %w[Errno::EINVAL Errno::EINVAL], sandbox.eval(ATTEMPT + calls).value,
+                 "File.truncate to a negative length must raise Errno::EINVAL for a directory and a missing path"
+  end
+
   # @behavior FL-063
   def test_a_truncate_by_path_with_nothing_mounted_is_unimplemented
     unmounted = Kobako::Sandbox.new(wasm_path: REAL_WASM)

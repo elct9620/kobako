@@ -276,16 +276,17 @@ impl TcpSock {
 
     /// Connect to `dest`, the destination the L7 proxy already judged by
     /// its name, through what the socket layer judges after the hooks: the
-    /// socket's state, a port from `ports`, and `ruleset`'s filter. The hooks
-    /// already judged the name the guest asked for, so they see no real
-    /// address. The socket holds `charge`, the request's own, so a socket
-    /// still sending once the request is released counts against the caps
-    /// until it closes, as a guest's socket keeps its own. `spend` is asked
-    /// once the filter admits the address, before the SYN leaves.
+    /// socket's state, a port from `ports`, and the filter of each of
+    /// `rulesets`. The hooks already judged the name the guest asked for, so
+    /// they see no real address. The socket holds `charge`, the request's
+    /// own, so a socket still sending once the request is released counts
+    /// against the caps until it closes, as a guest's socket keeps its own.
+    /// `spend` is asked once each filter admits the address, before the SYN
+    /// leaves.
     pub(crate) fn connect_upstream(
         &self,
         ports: &Arc<BindHash>,
-        ruleset: &Ruleset,
+        rulesets: &[Ruleset],
         dest: &Destination,
         charge: &Arc<ConnectionCharge>,
         spend: impl FnOnce() -> Result<(), Errno>,
@@ -293,7 +294,11 @@ impl TcpSock {
         self.check_state()?;
         self.state().inet.charge = Some(charge.clone());
         self.connect_from_port(ports, || {
-            let real = filter_with(ruleset, &*self.stack, dest, Protocol::Http)?;
+            let admitted = rulesets
+                .iter()
+                .map(|ruleset| filter_with(ruleset, &*self.stack, dest, Protocol::Http))
+                .collect::<Result<Vec<_>, _>>()?;
+            let real = *admitted.first().ok_or(Errno::PermissionDenied)?;
             spend()?;
             self.start_connect(&mut self.state(), real, real);
             Ok(())

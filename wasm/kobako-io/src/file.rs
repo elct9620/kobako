@@ -172,7 +172,7 @@ fn file_initialize(mrb: &Mrb, self_: Value, _args: &[Value]) -> Result<(), Error
         }
     })
     .map_err(|err| errno::from_io(mrb, &err, &path))?;
-    crate::io::point_at(mrb, self_, SharedFd::new(fd), Some(path));
+    crate::io::point_at(mrb, self_, SharedFd::new(fd), Some(flags), Some(path));
     Ok(())
 }
 
@@ -195,7 +195,7 @@ fn file_size(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
 
 fn file_truncate(mrb: &Mrb, self_: Value, length: i64) -> Result<Value, Error> {
     let fd = crate::io::open_fd_of(mrb, self_, REACH_REFUSAL)?;
-    crate::io::ensure_writable(mrb, fd)?;
+    crate::io::ensure_writable(mrb, self_, fd)?;
     // SAFETY: `fd` is a file this guest opened; the call takes no buffer.
     if unsafe { ftruncate(fd, length) } != 0 {
         let err = io::Error::last_os_error();
@@ -208,6 +208,10 @@ fn file_truncate(mrb: &Mrb, self_: Value, length: i64) -> Result<Value, Error> {
 fn file_s_truncate(mrb: &Mrb, _self: Value, path: Value, length: i64) -> Result<Value, Error> {
     require_mount(mrb, "File.truncate")?;
     let path = path_arg(mrb, path)?;
+    // `truncate(2)` refuses a negative length before it looks up the path.
+    if length < 0 {
+        return Err(errno::error_by_name(mrb, c"EINVAL", &path));
+    }
     let c_path = to_c_path(&path);
     // WASI 0.2 sets a file's size through a descriptor, so this opens one.
     retry_after_gc(mrb, is_out_of_descriptors, || {

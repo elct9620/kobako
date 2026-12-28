@@ -36,7 +36,7 @@ feature that specifies it.
 |---|---|
 | a bound object exposes only what it defines itself | [transport-boundary](../spec/behavior/transport-boundary.md) |
 | reflection, eval, and methods mixed into every object never cross, whatever an object permits | [transport-boundary](../spec/behavior/transport-boundary.md) |
-| the guest cannot forge or dereference a handle | [transport-boundary](../spec/behavior/transport-boundary.md) |
+| a handle reaches only an object its own invocation was given | [runtime](../spec/behavior/runtime.md) |
 | each invocation starts from the same boot state | [sandbox](../spec/behavior/sandbox.md) |
 | a binding belongs to its own sandbox | [services](../spec/behavior/services.md) |
 | no ambient filesystem, environment, or socket | [runtime](../spec/behavior/runtime.md) |
@@ -122,6 +122,8 @@ A name an endpoint names goes to the host's resolver, so each lookup is egress a
 | a name the host resolves to a private address, as split-horizon DNS does | reach it only if the endpoint lists `:private` or a CIDR holding it |
 
 A wildcard leads only to `:public` addresses or a CIDR you write, so a name under it never reaches your own network. It holds no literal address: a denial on it does not cover one another endpoint opens.
+
+Endpoints widen reach only one at a time. A request passes when one endpoint allows it and leads to its address, so two never combine into more than either opens. A credential goes only where its own endpoint leads.
 
 An endpoint on port 53 or 853 lets the guest ask a DNS server directly, past every endpoint. The addresses it learns there still meet the endpoints when it connects. The server still sees every name the guest asks, so name only a server you trust.
 
@@ -275,13 +277,14 @@ sandbox.bind("Cfg::Settings", ThemeReader.new)    # reachable: only #color
 
 #### Exposure Gotchas
 
-Two cases surprise hosts that follow the rule above. kobako cannot tell your
+Three cases surprise hosts that follow the rule above. kobako cannot tell your
 classes from a gem's or the standard library's, and reflective names never cross.
 
 | Case | What the guest meets | Do instead |
 |---|---|---|
 | a class you did not write, such as `Pathname` | its Ruby-source methods, `#rmtree` and `#mkpath` among them | bind your own class, or narrow with `respond_to_guest?` |
-| a service method named `send`, `eval`, `binding`, `method`, … | a proxy refusal, or for `send` the guest's own `Kernel#send` | rename it; never reuse names across trust layers |
+| a service method named `eval`, `binding`, `method`, … | a proxy refusal | rename it; never reuse names across trust layers |
+| a service method named as Ruby's own public one, such as `send` or `hash` | the guest's own method | rename it; a private one, such as `warn`, or a script's own is no trouble |
 
 ### Self-gating Objects
 
@@ -370,9 +373,10 @@ sandbox.bind("Net::Get", ->(url) {
 ### Returned Values
 
 A return the wire cannot carry crosses as a `Kobako::Handle`, and its own methods
-become reachable. Return the data the guest needs as a terminal value, not a host
-object it can keep calling into. When the guest must hold the object itself, give it
-a `respond_to_guest?` that seals or narrows its exposure.
+become reachable. Return the data the guest needs, not a host object it can keep
+calling into. When the guest must hold the object, give it a `respond_to_guest?`
+that narrows its exposure. A String, Array, or Hash of a subclass is a handle
+too: return `String.new(value)`, `to_a`, or `to_h` for its data.
 
 ```ruby
 sandbox.bind("Search::Docs", ->(q) { index.query(q).map(&:title) })  # => ["...", "..."]

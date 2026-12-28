@@ -22,7 +22,8 @@ use crate::errors::{generator_error, key_added_error, parser_error};
 use beni::prelude::*;
 use beni::value::qnil;
 use beni::{
-    Error, Float, Integer, IntoValue, Mrb, Qfalse, Qtrue, RArray, RHash, RString, Symbol, Value,
+    Error, Float, ForEach, Integer, IntoValue, Mrb, Qfalse, Qtrue, RArray, RHash, RString, Symbol,
+    Value,
 };
 use serde_json::{Map, Number, Value as JsonValue};
 
@@ -180,13 +181,14 @@ fn encode_hash(mrb: &Mrb, hash: RHash, depth: usize) -> Result<JsonValue, Error>
     let keys = hash.keys(mrb)?;
     let mut map = Map::with_capacity(size);
     for key in keys.iter(mrb) {
-        // `has_key` and `aref` are the C lookups, not a Ruby `[]`
-        // dispatch; a key whose own `hash` raises still reads as present.
-        if !hash.has_key(mrb, key).unwrap_or(true) {
+        // A key with no JSON form is refused before it is looked up, since one
+        // changed after it was stored is found no more.
+        let name = encode_key(mrb, key)?;
+        if !holds(mrb, hash, key)? {
             continue;
         }
-        let value = hash.aref(mrb, key).unwrap_or(qnil().as_value());
-        map.insert(encode_key(mrb, key)?, encode(mrb, value, depth + 1)?);
+        let value = value_at(mrb, hash, key)?;
+        map.insert(name, encode(mrb, value, depth + 1)?);
         if hash.len() > size {
             return Err(key_added_error(mrb));
         }
@@ -194,14 +196,51 @@ fn encode_hash(mrb: &Mrb, hash: RHash, depth: usize) -> Result<JsonValue, Error>
     // A hook that removed one key and added another leaves the pair count
     // unchanged, so the addition shows only as more pairs than the snapshot
     // keys still present.
-    let kept = keys
-        .iter(mrb)
-        .filter(|&key| hash.has_key(mrb, key).unwrap_or(true))
-        .count();
+    let mut kept = 0;
+    for key in keys.iter(mrb) {
+        kept += usize::from(holds(mrb, hash, key)?);
+    }
     if hash.len() > kept {
         return Err(key_added_error(mrb));
     }
     Ok(JsonValue::Object(map))
+}
+
+/// Whether `hash` still holds `key`, by the C lookup and not a Ruby `[]`
+/// dispatch; a key whose own `hash` raises still reads as present.
+fn holds(mrb: &Mrb, hash: RHash, key: Value) -> Result<bool, Error> {
+    if is_nan(key) {
+        return Ok(nan_value(mrb, hash)?.is_some());
+    }
+    Ok(hash.has_key(mrb, key).unwrap_or(true))
+}
+
+/// What `hash` holds at `key`, as `holds` finds it.
+fn value_at(mrb: &Mrb, hash: RHash, key: Value) -> Result<Value, Error> {
+    let value = if is_nan(key) {
+        nan_value(mrb, hash)?
+    } else {
+        hash.aref(mrb, key).ok()
+    };
+    Ok(value.unwrap_or(qnil().as_value()))
+}
+
+/// NaN equals nothing, itself included, so no lookup finds one.
+fn is_nan(key: Value) -> bool {
+    Float::from_value(key).is_some_and(|float| float.to_f64().is_nan())
+}
+
+/// The value of the last pair a NaN keys, as the last member of one name is
+/// the one kept; `None` when there is none.
+fn nan_value(mrb: &Mrb, hash: RHash) -> Result<Option<Value>, Error> {
+    let mut found = None;
+    hash.foreach(mrb, |key: Value, value: Value| {
+        if is_nan(key) {
+            found = Some(value);
+        }
+        Ok(ForEach::Continue)
+    })?;
+    Ok(found)
 }
 
 /// A `String`, `Symbol`, or JSON-native scalar renders to text, as in CRuby;

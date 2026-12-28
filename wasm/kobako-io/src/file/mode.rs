@@ -69,6 +69,16 @@ pub(crate) fn exceeds(flags: c_int, fd_flags: c_int) -> bool {
     flags & O_RDWR & !fd_flags != 0
 }
 
+/// The `F_GETFL` answer `fd_flags`, reading and writing where it names no
+/// access at all, which only a socket's does.
+pub(crate) fn with_socket_access(fd_flags: c_int) -> c_int {
+    if fd_flags & O_RDWR == 0 {
+        fd_flags | O_RDWR
+    } else {
+        fd_flags
+    }
+}
+
 /// Whether a descriptor whose `F_GETFL` is `fd_flags` was opened to write.
 pub(crate) fn writes(fd_flags: c_int) -> bool {
     fd_flags & O_WRONLY != 0

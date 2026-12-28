@@ -1,0 +1,132 @@
+# frozen_string_literal: true
+
+require "test_helper"
+
+# E2E — how a value whose class extends String, Array or Hash reaches the
+# guest, through real mruby. Host Apps meet these without choosing them, as a
+# framework's marked-safe String or its Hash of either key.
+class TestE2EDispatchSubclasses < Minitest::Test
+  include E2eGuestHelper
+
+  class Text < String
+  end
+
+  class List < Array
+  end
+
+  class Table < Hash
+  end
+
+  # The same types, each saying the guest may call nothing on it.
+  module Sealed
+    private
+
+    def respond_to_guest?(_name) = false
+  end
+  SealedText = Class.new(String) { include Sealed }
+  SealedList = Class.new(Array) { include Sealed }
+  SealedTable = Class.new(Hash) { include Sealed }
+
+  # Seals itself, and answers respond_to? as it likes.
+  class SilentList < SealedList
+    def respond_to?(*) = false
+  end
+
+  # Hands the guest one value, as an answer or to its block.
+  class Holder
+    def initialize(value) = @value = value
+    def get = @value
+    def each = yield(@value)
+  end
+
+  TEXTS = {
+    "a String of a subclass" => Text.new("secret"),
+    "a String with a method of its own" => "secret".dup.tap { |text| def text.own = 1 }
+  }.freeze
+
+  COLLECTIONS = {
+    "an Array of a subclass" => [List.new([1]), ["Array", [1]]],
+    "a Hash of a subclass" => [Table.new.merge!("a" => 1), ["Hash", { "a" => 1 }]]
+  }.freeze
+
+  EXTENDED = TEXTS.merge(COLLECTIONS.transform_values(&:first)).freeze
+
+  SEALED = {
+    "a String" => SealedText.new("secret"),
+    "an Array" => SealedList.new(["secret"]),
+    "an Array whose own respond_to? denies it," => SilentList.new(["secret"]),
+    "a Hash" => SealedTable.new.merge!("secret" => 1)
+  }.freeze
+
+  READ = "->(value) { [value.class.to_s, value] }"
+
+  # @behavior T-475
+  def test_a_subclass_a_service_answers_crosses_as_a_reference
+    EXTENDED.each do |name, value|
+      assert_equal ["Kobako::Handle", value], eval_with(value, "#{READ}.call(Held.get)"),
+                   "#{name} a service answers must arrive as a reference, not as what it holds"
+    end
+  end
+
+  # @behavior T-475
+  def test_a_subclass_is_never_yielded_as_what_it_holds
+    EXTENDED.each do |name, value|
+      assert_raises(Kobako::ServiceError, "#{name} a service yields must not reach the block as data") do
+        eval_with(value, "Held.each { |value| value.class.to_s }")
+      end
+    end
+  end
+
+  # @behavior T-475
+  def test_a_string_of_a_subclass_reaches_an_entrypoint_as_a_reference
+    TEXTS.each do |name, value|
+      assert_equal ["Kobako::Handle", value], run_with(value), "#{name} handed to #run must arrive as a reference"
+    end
+  end
+
+  # @behavior T-475
+  def test_a_collection_of_a_subclass_reaches_an_entrypoint_as_data
+    COLLECTIONS.each do |name, (value, expected)|
+      assert_equal expected, run_with(value), "#{name} handed to #run must arrive as the data the host passed"
+    end
+  end
+
+  # @behavior T-475
+  def test_a_string_of_a_subclass_keys_no_entrypoint_argument
+    assert_raises(TypeError, "a String of a subclass keying a Hash handed to #run must be refused as a TypeError") do
+      run_with({ Text.new("secret") => 1 })
+    end
+  end
+
+  # @behavior T-476
+  def test_a_value_narrowing_itself_crosses_as_a_reference
+    SEALED.each do |name, value|
+      assert_equal ["Kobako::Handle", value], run_with(value),
+                   "#{name} defining respond_to_guest? must reach an entrypoint as a reference"
+      assert_equal ["Kobako::Handle", value], eval_with(value, "#{READ}.call(Held.get)"),
+                   "#{name} defining respond_to_guest? must be answered as a reference"
+    end
+  end
+
+  # @behavior T-476
+  def test_a_value_narrowing_itself_is_never_yielded_as_what_it_holds
+    SEALED.each do |name, value|
+      [value, [value]].each do |yielded|
+        assert_raises(Kobako::ServiceError, "#{name} defining respond_to_guest? must not reach a block as data") do
+          eval_with(yielded, "Held.each { |value| value.class.to_s }")
+        end
+      end
+    end
+  end
+
+  private
+
+  def run_with(value)
+    sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM).preload(code: "Read = #{READ}", name: :Read)
+    sandbox.run(:Read, value).value
+  end
+
+  def eval_with(value, source)
+    Kobako::Sandbox.new(wasm_path: REAL_WASM).bind("Held", Holder.new(value)).eval(source).value
+  end
+end

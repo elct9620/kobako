@@ -29,6 +29,8 @@ module Kobako
         ).encode
       rescue Codec::InvalidEncodingError => e
         raise ArgumentError, "a #run argument cannot cross the sandbox boundary: #{e.message}"
+      rescue Codec::UnsupportedTypeError => e
+        raise TypeError, "a #run argument cannot cross the sandbox boundary: #{e.message}"
       end
 
       private

@@ -49,6 +49,7 @@ endpoint "api.example.com", port: 443
 - `test/e2e/test_network_socket_nonblock.rb`
 - `test/e2e/test_network_socket_wait.rb`
 - `test/e2e/test_network_socket_direct.rb`
+- `test/e2e/test_network_socket_lengths.rb`
 - `test/e2e/test_network_socket_chars.rb`
 - `test/e2e/test_network_to_str.rb`
 - `test/e2e/test_network_socket_shutdown.rb`
@@ -1245,7 +1246,7 @@ endpoint "api.example.com", port: 443
 | --- | --- |
 | Given | a TCP endpoint naming a peer that answers two lines, and a UDP peer that answers datagrams |
 | When | the script reads the TCP socket with `eof?`, `gets(chomp: true)`, `read(n, buf)`, `each_line`, and `readlines`. Then it reads the UDP socket with `read` |
-| Then | each answers as CRuby's does, and a call takes what an earlier call held back first. A UDP read takes one whole datagram |
+| Then | each answers as CRuby's does, and a call takes what an earlier call held back first. A UDP read shorter than its datagram drops the rest |
 
 ## `NW-096` A script's socket has no position, sync, or copy
 
@@ -4090,3 +4091,78 @@ endpoint "api.example.com", port: 443
 | Given | an `http` endpoint allowing `/**`, and denying `/admin*`, `/files/*.key`, `/a*b*c`, and `/keys/*` |
 | When | the guest sends paths that begin, end, or run as each does, and some a segment deeper |
 | Then | the first are refused, in another case or percent-encoded too. A star takes no text or some, and never reaches a deeper segment |
+
+## `NW-324` A request dials only where an endpoint allowing it leads
+
+| Attribute | Value |
+| --- | --- |
+| refines | `NW-044` |
+| relates | `NW-025`, `NW-272` |
+
+| Step | Statement |
+| --- | --- |
+| Given | an `http` endpoint leading a name to `private` and allowing GET on `/health`. Another of its host, or of `*`, leads to `public` with no rules |
+| When | the name resolves to a private address, and the guest sends GET `/health` and POST `/admin` |
+| Then | the first passes, and the second is refused with nothing dialed, whether one entry holds both endpoints or two do. Cilium binds a request rule to the peers its own entry selects |
+
+## `NW-325` A credential goes only where its own endpoint leads
+
+| Attribute | Value |
+| --- | --- |
+| refines | `NW-050` |
+| relates | `NW-324` |
+
+| Step | Statement |
+| --- | --- |
+| Given | an entry binding a credential to an exact host leading to `private`, and another entry leading that host to `public` |
+| When | the host resolves to a public address, and the guest sends HTTPS with the placeholder and without it |
+| Then | the first is refused with nothing dialed, since the secret would leave for an address its endpoint never opened. The second passes |
+
+## `NW-326` A read of a length takes no more than it from a socket
+
+| Attribute | Value |
+| --- | --- |
+| refines | `NW-133` |
+| relates | `NW-132` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a TCP peer that sent more than the script asks for, and a UDP peer that answers each datagram |
+| When | the script reads a few bytes with `readpartial`, `read_nonblock`, or `read`, and then calls `recv` |
+| Then | `recv` answers what comes next on the TCP socket, where it raises `IOError` after a `gets`. On the UDP socket it answers the next datagram. The rest of the first is dropped, as Linux's `read(2)` drops it |
+
+## `NW-327` A socket flushes and is no terminal
+
+| Attribute | Value |
+| --- | --- |
+| refines | `NW-065` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a TCPSocket and a UDPSocket, each open and then closed |
+| When | the script calls `flush`, `tty?`, and `isatty` |
+| Then | an open one answers itself, `false`, and `false`, and a closed one raises `IOError` |
+
+## `NW-328` An empty send after the writing side shut is a broken pipe
+
+| Attribute | Value |
+| --- | --- |
+| refines | `NW-136` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a TCPSocket whose writing side `shutdown` shut |
+| When | the script sends an empty String with `send`, `syswrite`, `write_nonblock`, and `write` |
+| Then | the first three raise `Errno::EPIPE`, as Linux checks the side before the length. `write` answers 0, as CRuby's asks nothing |
+
+## `NW-329` A sysread at the end empties its buffer
+
+| Attribute | Value |
+| --- | --- |
+| refines | `NW-133` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a TCP peer that closed, and a String buffer holding text |
+| When | the script calls `sysread` with the buffer |
+| Then | it raises `EOFError` and the buffer is empty |

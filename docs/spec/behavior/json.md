@@ -631,3 +631,15 @@ The depth bound is witnessed on both directions at the same depth. A reader and 
 | Given | an Array of three whose first element's opt-in hook empties it |
 | When | guest code generates from it |
 | Then | the document holds what that hook answered, and nothing after it |
+
+## `JS-071` A key no lookup finds is written or refused as any other
+
+| Attribute | Value |
+| --- | --- |
+| refines | `JS-023`, `JS-024` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Hash holding a NaN key, and one whose Array key changed after it was stored |
+| When | guest code generates from each |
+| Then | the first writes the member as `"NaN"`, and the second raises a generator error. No member is left out unsaid |

@@ -131,6 +131,17 @@ class TestObservabilityRecording < Minitest::Test
                  "with that message in UTF-8, the byte UTF-8 cannot spell replaced"
   end
 
+  # Each NaN is a key of its own, so rebuilding the Hash passes the host's
+  # bound on comparing its keys.
+  # @behavior OB-138
+  def test_an_answer_the_host_cannot_read_closes_the_root_with_the_error_it_raises
+    error = assert_raises(Kobako::SandboxError) { sampled.eval("h = {}; 1000.times { h[Float::NAN] = 1 }; h") }
+
+    assert_equal [error.class.name, error.message], error.execution.events.last.payload.fetch(:exception, nil),
+                 "a sampled script answering a Hash of 1,000 NaN keys must close sandbox:invocation with the " \
+                 "class and message of the error #eval raises"
+  end
+
   # @behavior OB-096
   def test_an_invocation_the_guest_does_not_serve_closes_the_root_with_the_error_it_raises
     guest = TestPaths.fixture("minimal_unsupported_guest.wat")

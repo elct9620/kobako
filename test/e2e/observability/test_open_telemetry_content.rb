@@ -76,6 +76,15 @@ class TestObservabilityOpenTelemetryContent < Minitest::Test
                  "its inspection, quoted once however deep it nests"
   end
 
+  # @behavior OB-139
+  def test_hash_keys_of_one_text_each_show_their_value
+    span = export_span(recording.eval('{ "a" => 1, a: 2, 1 => 3, "1" => 4 }'), "sandbox:invocation")
+
+    assert_equal '{"a":1,":a":2,"1":3,"\\"1\\"":4}', span&.attributes&.fetch("output.value", nil),
+                 "an #eval answering a Hash keyed by \"a\" and :a, and by 1 and \"1\", with trace_content: true " \
+                 "must show every value, each later key of one text by its inspection"
+  end
+
   # @behavior OB-133
   def test_a_value_nested_as_deep_as_the_wire_allows_shows_whole
     execution = recording.eval("a = 1; 101.times { a = [a] }; Host::Audit.call(a)")

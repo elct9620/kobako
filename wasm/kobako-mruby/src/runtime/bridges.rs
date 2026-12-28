@@ -70,26 +70,32 @@ fn exception(
     }
 }
 
+/// What a call hands the host: the method, then what it is called with.
+struct HostCall {
+    method: Symbol,
+    args: Vec<Value>,
+    kwargs: RHash,
+    block: Option<Proc>,
+}
+
 /// The payload codec is this side's to run: the transport beneath routes
 /// the Call without reading a byte of it.
-///
-/// The helper reads the call frame itself, so a caller must not have
-/// consumed the arglist before reaching it.
 fn forward_to_dispatch(
     kobako: &super::Kobako,
     target: kobako_transport::envelope::Target<'_>,
+    call: HostCall,
 ) -> Result<Value, beni::Error> {
     use crate::refusal::Position;
 
     use crate::call::{CallMessage, DispatchError, dispatch_with_exit};
     use kobako_transport::envelope::FaultKind;
 
-    let args =
-        beni::scan_args::scan_args::<(Symbol,), (), RArray, (), RHash, Option<Proc>>(kobako.mrb())?;
-    let (method_sym,) = args.required;
-    let rest: Vec<Value> = args.splat.iter(kobako.mrb()).collect();
-    let kwargs_hash = args.keywords;
-    let block = args.block;
+    let HostCall {
+        method: method_sym,
+        args: rest,
+        kwargs: kwargs_hash,
+        block,
+    } = call;
 
     let Ok(method_name) = method_sym.name(kobako.mrb()) else {
         return Err(kobako.transport_error("proxy method symbol name is null"));
@@ -181,17 +187,49 @@ fn refusal(
     exception(mrb, mrb.exc_get(&*name), &refusal.message)
 }
 
+/// `Kobako::Proxy#method_missing`: the host's method the first argument
+/// names, called with the rest.
+pub(crate) fn proxy_method_missing(
+    mrb: &Mrb,
+    self_: Value,
+    _args: &[Value],
+) -> Result<Value, beni::Error> {
+    let scanned = beni::scan_args::scan_args::<(Value,), (), RArray, (), RHash, Option<Proc>>(mrb)?;
+    let (method,) = scanned.required;
+    let call = HostCall {
+        method: method.to_sym(mrb)?,
+        args: scanned.splat.iter(mrb).collect(),
+        kwargs: scanned.keywords,
+        block: scanned.block,
+    };
+    forward_to_target(mrb, self_, call)
+}
+
+/// The host's `method`, called with all the running bridge was.
+pub(super) fn forward(mrb: &Mrb, self_: Value, method: Symbol) -> Result<Value, beni::Error> {
+    let scanned = beni::scan_args::scan_args::<(), (), RArray, (), RHash, Option<Proc>>(mrb)?;
+    let call = HostCall {
+        method,
+        args: scanned.splat.iter(mrb).collect(),
+        kwargs: scanned.keywords,
+        block: scanned.block,
+    };
+    forward_to_target(mrb, self_, call)
+}
+
+/// The method the running `send` names first.
+pub(super) fn sent_name(mrb: &Mrb) -> Result<Symbol, beni::Error> {
+    let scanned = beni::scan_args::scan_args::<(Value,), (), RArray, (), RHash, Option<Proc>>(mrb)?;
+    scanned.required.0.to_sym(mrb)
+}
+
 /// The Call `Target` follows the receiver's identity: an exact
 /// `Kobako::Handle` yields its id, a class its constant name. Any other
 /// receiver — a subclass of `Kobako::Handle`, or a foreign object that
 /// mixed in the module — has no target and is refused in-guest, so a guest
 /// cannot drive a Handle-targeted dispatch off arbitrary instance state by
 /// fabricating a proxy holder.
-pub(crate) fn proxy_method_missing(
-    mrb: &Mrb,
-    self_: Value,
-    _args: &[Value],
-) -> Result<Value, beni::Error> {
+fn forward_to_target(mrb: &Mrb, self_: Value, call: HostCall) -> Result<Value, beni::Error> {
     use kobako_transport::envelope::Target;
 
     // SAFETY: `mrb` is live for this bridge frame and install has run
@@ -215,7 +253,7 @@ pub(crate) fn proxy_method_missing(
         return Err(no_target(mrb, self_));
     };
 
-    forward_to_dispatch(&kobako, target)
+    forward_to_dispatch(&kobako, target, call)
 }
 
 fn no_target(mrb: &Mrb, self_: Value) -> beni::Error {

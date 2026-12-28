@@ -35,7 +35,8 @@ use crate::wait::WaitQueueHead;
 /// in turn through a socket the ruleset filters.
 pub struct Connector {
     port: u16,
-    ruleset: Arc<Ruleset>,
+    /// Each must admit an address for it to be dialed.
+    rulesets: Vec<Ruleset>,
     stack: Arc<dyn Stack>,
     /// Where the dial goes.
     target: Target,
@@ -63,13 +64,14 @@ pub struct Connector {
 }
 
 impl Connector {
-    /// The connector for `host` at `port` in `net`, asking `resolver` for a
-    /// named host and holding the request's `charge`, which that lookup holds
-    /// too. It spends one of `budget` before its lookup or first dial leaves,
-    /// as a Worker counts a `fetch` once; a spent budget answers
-    /// `ConnectionLimitReached`.
+    /// The connector for `host` at `port` in `net`, dialing only what each of
+    /// `rulesets` admits, asking `resolver` for a named host and holding the
+    /// request's `charge`, which that lookup holds too. It spends one of
+    /// `budget` before its lookup or first dial leaves, as a Worker counts a
+    /// `fetch` once; a spent budget answers `ConnectionLimitReached`.
     pub(crate) fn new(
         net: &Namespace,
+        rulesets: Vec<Ruleset>,
         resolver: &Arc<dyn Resolver>,
         budget: &Arc<ConnectionBudget>,
         host: Host,
@@ -88,7 +90,7 @@ impl Connector {
         };
         Ok(Self {
             port,
-            ruleset: net.ruleset().clone(),
+            rulesets,
             stack: net.stack().clone(),
             target,
             ports: net.ports_of(Protocol::Http).clone(),
@@ -151,7 +153,7 @@ impl Connector {
                     self.budget.spend().inspect_err(|_| exhausted.set(true))
                 }
             };
-            match sock.connect_upstream(&self.ports, &self.ruleset, dest, &self.charge, spend) {
+            match sock.connect_upstream(&self.ports, &self.rulesets, dest, &self.charge, spend) {
                 Err(_) if exhausted.get() => return Err(HttpError::ConnectionLimitReached),
                 Err(Errno::PermissionDenied) => continue,
                 Err(err) => {

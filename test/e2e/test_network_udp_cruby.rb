@@ -33,21 +33,38 @@ class TestE2ENetworkUdpCruby < Minitest::Test
     end
   end
 
-  READ = <<~RUBY
+  # Each datagram the peer answers is "hello".
+  READS = <<~RUBY
     socket = UDPSocket.new
     socket.connect("127.0.0.1", %<port>d)
-    socket.send("ping", 0)
-    [socket.read(2), socket.read(2)]
+    3.times { socket.send("x", 0) }
+    IO.select([socket])
+    reads = [%<reads>s]
+    reads << begin
+      socket.recv(9)
+    rescue IOError
+      :held
+    end
   RUBY
 
-  # @behavior NW-095
-  def test_a_udp_socket_reads_one_whole_datagram_through_what_it_holds
-    with_upcase_udp_peer do |port|
-      value = udp_sandbox(port).eval(format(READ, port:)).value
+  READ_ANSWERS = {
+    "socket.read(2)" => %w[he hello],
+    "socket.readpartial(2)" => %w[he hello],
+    "socket.read_nonblock(2)" => %w[he hello],
+    "socket.read(7)" => %w[hellohe hello],
+    "socket.getc, socket.readpartial(9)" => %w[h ello hello],
+    "socket.getc, socket.read(6)" => ["h", "ellohe", :held]
+  }.freeze
 
-      assert_equal %w[PI NG], value,
-                   "UDPSocket#read(2) must take the peer's whole datagram, answering its first two bytes and " \
-                   "holding back the rest for the next read, as CRuby's IO does"
+  # @behavior NW-095
+  # @behavior NW-326
+  def test_a_udp_read_shorter_than_its_datagram_drops_the_rest
+    READ_ANSWERS.each do |reads, answers|
+      with_hello_udp_peer do |port|
+        assert_equal answers, udp_sandbox(port).eval(format(READS, port:, reads:)).value,
+                     "a UDPSocket's #{reads} must drop what is left of the last datagram it asked for, so #recv " \
+                     "answers the next, and refuse #recv only while a read begun over held bytes holds more"
+      end
     end
   end
 

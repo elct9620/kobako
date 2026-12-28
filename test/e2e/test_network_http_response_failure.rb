@@ -19,7 +19,7 @@ class TestE2ENetworkHttpResponseFailure < Minitest::Test
       e.class.to_s
     end
     http = Net::HTTP.new("127.0.0.1", %<port>d)
-    http.read_timeout = 0.05
+    http.read_timeout = %<limit>s
     dest = +""
     response = nil
     reads = []
@@ -31,7 +31,7 @@ class TestE2ENetworkHttpResponseFailure < Minitest::Test
       end
     end
     after = begin
-      response.body
+      response&.body
     rescue IOError => e
       e.message
     end
@@ -40,10 +40,16 @@ class TestE2ENetworkHttpResponseFailure < Minitest::Test
 
   OUT_OF_BLOCK = "attempt to read body out of block"
 
-  def read_again(serve)
+  def read_again(serve, limit: 60)
     with_peers(serve) do |port, mock|
-      http_sandbox(port, network: mock).eval(format(READS_AGAIN, port:)).value
+      http_sandbox(port, network: mock).eval(format(READS_AGAIN, port:, limit:)).value
     end
+  end
+
+  # The limit bounds the head as it bounds the body, so one that ran out
+  # before the response began witnesses nothing, and a longer one is tried.
+  def read_stalled(serve)
+    [0.05, 1, 20].lazy.map { |limit| read_again(serve, limit:) }.find { |answer| answer.last != "nil" }
   end
 
   # @behavior NW-304
@@ -66,7 +72,7 @@ class TestE2ENetworkHttpResponseFailure < Minitest::Test
     end
 
     assert_equal [["Net::ReadTimeout"] * 3, "he", OUT_OF_BLOCK, "#<Net::HTTPOK 200 OK readbody=false>"],
-                 read_again(stall),
+                 read_stalled(stall),
                  "read_body(dest), body, and the Net::HTTP#request_get around them must each raise Net::ReadTimeout " \
                  "for a response that stalls inside its body, leaving what arrived in dest, and body after the " \
                  "request must raise IOError, as CRuby's do"

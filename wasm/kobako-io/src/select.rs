@@ -300,8 +300,8 @@ fn wait_target_of(mrb: &Mrb, io: Value, events: c_short) -> Result<Readiness, Er
     }
     let fd = crate::io::open_fd_of(mrb, io, crate::stream::REACH_REFUSAL)?;
     match direction_of(events) {
-        Direction::Read => crate::io::ensure_readable(mrb, fd)?,
-        Direction::Write => crate::io::ensure_writable(mrb, fd)?,
+        Direction::Read => crate::io::ensure_readable(mrb, io, fd)?,
+        Direction::Write => crate::io::ensure_writable(mrb, io, fd)?,
     }
     Ok(Readiness::Pending(fd))
 }

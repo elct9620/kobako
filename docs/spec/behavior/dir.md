@@ -41,6 +41,7 @@ A glob of `**/` with `base:` leaves out the `/` CRuby answers for the base itsel
 - `test/e2e/test_dir_opened.rb`
 - `test/e2e/test_dir_glob.rb`
 - `test/e2e/test_dir_glob_braces.rb`
+- `test/e2e/test_dir_glob_links.rb`
 - `test/e2e/test_dir_glob_repeats.rb`
 - `test/e2e/test_dir_working_directory.rb`
 
@@ -373,3 +374,15 @@ A glob of `**/` with `base:` leaves out the `/` CRuby answers for the base itsel
 | Given | a directory opened by a relative path, and another working directory holding one of that name |
 | When | the script changes into the other, then lists the opened directory and rewinds it |
 | Then | it lists the directory it opened, and `path` answers the path it was given |
+
+## `FL-132` A pattern asking for directories passes over a path it cannot reach
+
+| Attribute | Value |
+| --- | --- |
+| refines | `FL-092` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Mount holding a directory and a link to itself, and a name longer than a file system takes |
+| When | the script asks `Dir.glob` with the link and the name, each followed by `/`, `/**/`, and `/*` |
+| Then | the first two answer no path, alone or beside a directory in braces. The last raises `Errno::ELOOP` and `Errno::ENAMETOOLONG`, as CRuby's does |

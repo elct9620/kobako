@@ -111,14 +111,15 @@ module Kobako
       # Hand +subscribers+ the Execution of a run +exception+ ended, the host
       # app's exception, or +nil+ for a +throw+ or a killed +Thread+, before
       # it is raised again or goes on. A subscriber failing becomes
-      # +exception+'s cause; a run left without an exception carries no
-      # cause, so a warning says so instead.
+      # +exception+'s cause; a frozen one, or a run left without an
+      # exception, takes no cause, so a warning says so instead.
       def emit_held(subscribers, execution, exception)
         failure = notify(subscribers, execution, exception)
         return unless failure
-        raise exception, cause: cause_of(exception, failure) if exception
+        return warn_of(failure, "while the run was left without an exception") unless exception
+        return warn_of(failure, "after a frozen exception, which takes no cause") if exception.frozen?
 
-        warn_of(failure, "while the run was left without an exception")
+        raise exception, cause: cause_of(exception, failure)
       end
 
       private

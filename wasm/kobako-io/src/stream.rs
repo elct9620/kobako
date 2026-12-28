@@ -26,12 +26,12 @@ use core::ffi::c_int;
 use beni::{Error, IntoValue, Module, Mrb, RClass, RString, Symbol, Value};
 
 use crate::convert::num2int;
+use crate::errno;
 use crate::file::fstat_of;
 use crate::gc::{reserve, str_from_read};
 use crate::io::{Stream, is_closed, open_fd_of, read_length_of, release, strbuf_length_of};
 use crate::lines::{self, LineSource};
 use crate::wasi::MAX_READ;
-use crate::{descriptors, errno};
 
 /// What a stream that may not be read from is refused with.
 const READ_REFUSAL: &str =
@@ -152,9 +152,7 @@ pub(crate) fn clear_write_error(fd: i32, before: Option<u64>) {
 
 fn readable_fd_of(mrb: &Mrb, self_: Value) -> Result<i32, Error> {
     let fd = open_fd_of(mrb, self_, READ_REFUSAL)?;
-    if descriptors::is_stdout_or_stderr(fd) {
-        return Err(errno::io_error(mrb, "not opened for reading"));
-    }
+    crate::io::ensure_readable(mrb, self_, fd)?;
     Ok(fd)
 }
 
@@ -189,9 +187,6 @@ fn io_read(mrb: &Mrb, self_: Value, _args: &[Value]) -> Result<Value, Error> {
         .map(|v| read_length_of(mrb, v))
         .transpose()?;
     let fd = readable_fd_of(mrb, self_)?;
-    if length == Some(0) {
-        crate::io::ensure_readable(mrb, fd)?;
-    }
     let mut held = Stream::take_held(mrb, self_);
     if let Some(len) = length.filter(|len| held.len() >= *len) {
         Stream::hold(mrb, self_, held.split_off(len));
@@ -247,10 +242,6 @@ impl LineSource for FileLines {
         let taken = take(&chunk);
         give_back(mrb, fd, self.stream, chunk.split_off(taken))?;
         Ok(true)
-    }
-
-    fn ensure_readable(&self, mrb: &Mrb) -> Result<(), Error> {
-        crate::io::ensure_readable(mrb, readable_fd_of(mrb, self.stream)?)
     }
 }
 
@@ -488,6 +479,7 @@ fn io_pread(mrb: &Mrb, self_: Value, _args: &[Value]) -> Result<Value, Error> {
 fn io_pwrite(mrb: &Mrb, self_: Value, data: Value, offset: i64) -> Result<Value, Error> {
     let data = crate::convert::obj_as_string(mrb, data)?;
     let fd = open_fd_of(mrb, self_, REACH_REFUSAL)?;
+    crate::io::ensure_writable(mrb, self_, fd)?;
     // SAFETY: the slice is consumed before the next mruby call.
     let bytes = unsafe { data.as_slice(mrb) };
     // SAFETY: `bytes` is a live buffer the call only reads.

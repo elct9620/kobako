@@ -307,7 +307,7 @@ impl Drop for Span {
 }
 
 /// What a finished `TraceBuffer` hands its frontend.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct Trace {
     pub events: Vec<Event>,

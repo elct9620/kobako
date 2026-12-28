@@ -13,6 +13,7 @@ pub(crate) mod bridges;
 pub(crate) mod codec_slot;
 mod init;
 mod instrument;
+mod proxy_names;
 mod values;
 
 pub use bindings::InstallError;
@@ -141,6 +142,7 @@ impl Kobako {
         codec_slot::install::<G::Codec>();
         mrb.init_gem::<init::KobakoBridge>()?;
         G::init_gems(mrb)?;
+        proxy_names::keep_free(mrb, &Registrations::resolve(mrb))?;
 
         // SAFETY: `KobakoBridge::init` just registered every entity
         // `from_mrb_unchecked` looks up, satisfying its init precondition; the
@@ -230,6 +232,29 @@ impl Kobako {
             .and_then(|kobako_mod| kobako_mod.class_get(self.mrb(), name))
             .ok()
             .and_then(|class| beni::ExceptionClass::from_value(class.as_value()))
+    }
+
+    /// Make `call`, a protected call into guest code, and end the run where
+    /// it unwound frames below its own: the trap is blamed on the memory
+    /// budget that refused a growth.
+    ///
+    /// mruby's `cipop` drops a frame before it raises that the frame's
+    /// captured locals found no memory, so the raise can pass the frame the
+    /// call began at. A `rescue` below then runs on inside the call, or none
+    /// does and the exception comes back as the call's value, still pending.
+    /// Either way the frames the caller returns to are gone.
+    pub(crate) fn call_guest<T>(&self, call: impl FnOnce(&Mrb) -> T) -> T {
+        let mrb = self.mrb();
+        // SAFETY: both read the live state's own fields, between calls.
+        let depth = || unsafe { sys::mrb_current_ci_index_func(mrb.as_ptr()) };
+        let is_exception_pending = || unsafe { !(*mrb.as_ptr()).exc.is_null() };
+
+        let depth_before = depth();
+        let result = call(mrb);
+        if depth() < depth_before || is_exception_pending() {
+            std::process::abort();
+        }
+        result
     }
 
     // ----------------------------------------------------------------

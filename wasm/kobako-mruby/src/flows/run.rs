@@ -111,8 +111,8 @@ fn call_entrypoint<G: crate::MrbGuest>(
         argv.push(kwargs.as_value());
     }
 
-    let result_val = target_val
-        .funcall(mrb, c"call", argv.as_slice())
+    let result_val = kobako
+        .call_guest(|mrb| target_val.funcall(mrb, c"call", argv.as_slice()))
         .map_err(|err| panic::panic_from_error(kobako, err))?;
 
     Ok(panic::value_outcome::<G>(kobako, result_val))

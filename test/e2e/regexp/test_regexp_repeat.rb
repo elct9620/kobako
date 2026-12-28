@@ -7,6 +7,16 @@ require "test_helper"
 class TestRegexpRepeat < Minitest::Test
   include RegexpGuestHelper
 
+  # Each start walks every "a" left, so the match takes many times the deadline.
+  # @behavior RX-218
+  def test_a_deadline_interrupts_a_match_still_running
+    sandbox = Kobako::Sandbox.new(wasm_path: REGEXP_WASM, timeout: 0.2)
+
+    assert_raises(Kobako::TimeoutError, "a match past the Sandbox's timeout: must raise Kobako::TimeoutError") do
+      sandbox.eval('/(?:a++b|a++.)+c/.match?("a" * 100_000)')
+    end
+  end
+
   # @behavior RX-341
   def test_a_blank_parts_a_quantifier_from_the_mark_after_it
     {

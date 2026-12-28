@@ -158,11 +158,13 @@ class TestE2ERubyFilesystemStat < Minitest::Test
   # would tell the guest whether that path exists for the object.
   # @behavior RF-038
   def test_a_name_no_directory_can_hold_is_not_asked_about
-    filesystem = ListsNames.new(["f", "../../etc/passwd"])
-    seen = fields(filesystem, profile: :permissive)
+    ["../../etc/passwd", "a\0b"].each do |name|
+      filesystem = ListsNames.new(["f", name])
+      seen = fields(filesystem, profile: :permissive)
 
-    assert_equal EIO, seen.errnos[3], "fd_readdir of a Ruby Filesystem listing a path must answer EIO"
-    refute_includes filesystem.asked, "../../etc/passwd",
-                    "fd_readdir of a Ruby Filesystem listing a path must not ask its stat about that path"
+      assert_equal EIO, seen.errnos[3], "fd_readdir of a Ruby Filesystem listing #{name.inspect} must answer EIO"
+      refute_includes filesystem.asked, name,
+                      "fd_readdir of a Ruby Filesystem listing #{name.inspect} must not ask its stat about it"
+    end
   end
 end

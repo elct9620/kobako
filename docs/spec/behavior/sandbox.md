@@ -55,6 +55,7 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 - `test/e2e/test_memory_budget.rb`
 - `test/e2e/test_memory_of_reads.rb`
 - `test/e2e/test_memory_full_of_garbage.rb`
+- `test/e2e/test_memory_out_in_calls.rb`
 - `test/e2e/test_open_file_limit.rb`
 - `test/e2e/test_descriptors_let_go.rb`
 - `test/e2e/test_output_cap.rb`
@@ -3604,3 +3605,16 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 | Given | a Sandbox, keeping or releasing the GVL, whose Service yields to the guest's block, and once more in its `ensure` |
 | When | an exception that is no `StandardError`, a `throw`, or a `Thread#kill` ends the run in the first yield |
 | Then | the second yield raises that exception again, so the caller gets it. After a `throw` or a kill it raises a `Kobako::TrapError`. That takes their place, as an error raised in a Ruby `ensure` does |
+
+## `S-350` Memory running out ends an entrypoint and a block as it ends a script
+
+| Attribute | Value |
+| --- | --- |
+| refines | `S-121` |
+| relates | `S-263` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox whose memory cap is 4 MiB, and a script filling it while `any?` walks an Array |
+| When | an entrypoint does so, and a block a Service yields to |
+| Then | each run raises `Kobako::MemoryLimitError`, wherever in the walk the memory ran out. A script rescuing it around the Service meets no other error |
