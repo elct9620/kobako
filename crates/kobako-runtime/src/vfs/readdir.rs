@@ -151,10 +151,11 @@ pub fn generic_read_dir() -> Result<usize, Errno> {
 
 /// Refuse a name no directory can hold, as Linux's `verify_dirent_name` refuses
 /// what a Filesystem hands it, so whoever walks a listing is never handed a
-/// path where it was promised one name. A Filesystem that asks about each name
-/// before it lists them asks this first.
+/// path where it was promised one name. A NUL, which ends every name Linux
+/// reads, is refused too, since a `str` carries it. A Filesystem that asks
+/// about each name before it lists them asks this first.
 pub fn verify_dirent_name(name: &str) -> Result<(), Errno> {
-    if name.is_empty() || name.len() >= PATH_MAX || name.contains('/') {
+    if name.is_empty() || name.len() >= PATH_MAX || name.contains(['/', '\0']) {
         return Err(Errno::Other(
             "a Filesystem listed a name no directory can hold".to_string(),
         ));
