@@ -1,24 +1,23 @@
 # frozen_string_literal: true
 
 # Rake tasks driving the benchmark in benchmark/, which measures the
-# working tree and gates on its counts against the result committed with
-# the previous release; when the machine has changed since, the two
-# versions run side by side in one session instead. Each task holds the
+# working tree and gates on its counts against the previous release's
+# committed result; when the machine has changed since, the two versions
+# run side by side in one session instead. Each task holds the
 # run-in-progress lock, so the Stop-hook gate defers while it measures.
 
 require_relative "../benchmark/lock"
 
 benchmark = File.expand_path("../benchmark", __dir__)
 
-desc "Run every benchmark row on the working tree, judge it against the result committed with the previous " \
-     "release (or [previous], a git ref), write benchmark/results.json, and print the gate."
+desc "Run every benchmark row on the working tree, judge it against the newest result committed, the " \
+     "previous release's (or the one at [previous], a git ref), write benchmark/results.json, and print the gate."
 task :bench, [:previous] do |_task, args|
   require_relative "../benchmark/baseline"
   require_relative "../benchmark/terminal"
 
   bench = Kobako::Bench
-  previous = args[:previous] || bench::Build.previous_release
-  result = bench::Lock.hold { bench::Baseline.session(previous) }
+  result = bench::Lock.hold { bench::Baseline.session(args[:previous] || "HEAD") }
   File.write(File.join(benchmark, "results.json"), "#{JSON.pretty_generate(result)}\n")
   puts bench::Terminal.lines(result)
 end
