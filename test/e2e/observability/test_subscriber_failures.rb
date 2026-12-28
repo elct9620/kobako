@@ -67,6 +67,17 @@ class TestObservabilitySubscriberFailures < Minitest::Test
     assert_empty keeper.emits, "the subscriber after one that raised Interrupt must not be called"
   end
 
+  # @behavior OB-140
+  def test_a_subscriber_failing_after_a_frozen_exception_leaves_a_warning
+    stopping = sandbox(RaisesOnEmit.new).bind("Host::Stop", -> { raise Interrupt.new("stop").freeze })
+    error = nil
+    _, warned = capture_io { error = assert_raises(Interrupt) { stopping.eval("Host::Stop.call") } }
+
+    assert_equal ["stop", nil, true], [error.message, error.cause, warned.include?("ArgumentError: subscriber failed")],
+                 "a Service raising a frozen Interrupt, on a Sandbox whose subscriber raises ArgumentError, must " \
+                 "raise the Interrupt and warn of the ArgumentError, got the warning #{warned.inspect}"
+  end
+
   # @behavior OB-079
   def test_an_object_answering_no_emit_is_refused_as_a_subscriber
     process = assert_raises(ArgumentError) { Kobako.subscribe(Object.new) }

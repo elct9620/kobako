@@ -95,6 +95,8 @@ module Kobako
 
       def self?.jsonable: (untyped value) -> untyped
 
+      def self?.unused_name: (untyped key, Hash[String, untyped] members) -> String
+
       def self?.key_of: (untyped key) -> String
 
       def self?.legible: (untyped value) -> untyped

@@ -67,9 +67,22 @@ module Kobako
       def jsonable(value)
         case value
         when Array then value.map { |item| jsonable(item) }
-        when Hash then value.to_h { |key, item| [key_of(key), jsonable(item)] }
+        when Hash
+          members = {} # : Hash[String, untyped]
+          value.each { |key, item| members[unused_name(key, members)] = jsonable(item) }
+          members
         else scalar_of(value)
         end
+      end
+
+      # The name +key+ takes beside +members+: its text, or its inspection
+      # where another key of the same text, as a Symbol beside a String, took
+      # that one.
+      def unused_name(key, members)
+        name = key_of(key)
+        name = legible(key).inspect if members.key?(name)
+        name = name.inspect while members.key?(name)
+        name
       end
 
       # +key+ as the text JSON names a member by. A container is inspected

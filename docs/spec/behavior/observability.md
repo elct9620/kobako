@@ -1658,3 +1658,27 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 | Given | a sandbox whose sample rate is one |
 | When | a script answers a Hash the host refuses to rebuild |
 | Then | the root's exit carries the class and message of the error the evaluation raises |
+
+## `OB-139` Hash keys of one text each show their value
+
+| Attribute | Value |
+| --- | --- |
+| refines | `OB-132` |
+
+| Step | Statement |
+| --- | --- |
+| Given | an OpenTelemetry subscriber, and a sandbox that records content |
+| When | an evaluation answers a Hash keyed by a String and by a Symbol or Integer of the same text |
+| Then | the first is named by the text and the later by its inspection, so neither value is lost |
+
+## `OB-140` A subscriber failing after a frozen exception leaves a warning
+
+| Attribute | Value |
+| --- | --- |
+| refines | `OB-020` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a subscriber that raises, and a Service that raises a frozen `Interrupt` |
+| When | the guest calls the Service |
+| Then | the caller rescues the `Interrupt`, which takes no cause, and a warning carries the subscriber's error |
