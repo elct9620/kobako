@@ -33,6 +33,7 @@ disable_file flag -> no File constant
 - `test/e2e/test_file_stat_ino.rb`
 - `test/e2e/test_file_stat_refusal.rb`
 - `test/e2e/test_file_sync.rb`
+- `test/e2e/test_io_access.rb`
 - `test/e2e/test_file_truncate.rb`
 - `test/e2e/test_io_positioned.rb`
 - `test/e2e/test_io_positioned_buffer.rb`
@@ -1258,3 +1259,40 @@ disable_file flag -> no File constant
 | Given | a file larger than the invocation's `memory_limit` |
 | When | the script reads it whole |
 | Then | the script meets `NoMemoryError`, and left alone it ends the run as `Kobako::MemoryLimitError` |
+
+## `FL-129` An IO wrapped with a mode is held to it
+
+| Attribute | Value |
+| --- | --- |
+| refines | `FL-017` |
+| relates | `FL-034` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a file opened `r+`, and `IO.new` over its descriptor with `r` or `w` |
+| When | the script reads, writes, or waits through the IO or a copy of it, the way its mode lacks |
+| Then | each raises `IOError`, saying the stream was not opened for it, and the file keeps its bytes |
+
+## `FL-130` How a stream was opened is asked before what the call was given
+
+| Attribute | Value |
+| --- | --- |
+| refines | `FL-017` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a file opened to read and one opened to write |
+| When | the script calls `pwrite` on the first and `pread` on the second, each at a negative offset |
+| Then | each raises `IOError`, where the other way round raises `Errno::EINVAL` |
+
+## `FL-131` A negative length is refused before the path is looked up
+
+| Attribute | Value |
+| --- | --- |
+| refines | `FL-062` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a directory and a path naming nothing |
+| When | the script truncates each to a negative length |
+| Then | each raises `Errno::EINVAL` |

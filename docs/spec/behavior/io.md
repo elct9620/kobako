@@ -921,3 +921,15 @@ A script may close a standard stream, as CRuby lets it. Its descriptor stays ope
 | Given | an Array of three whose first element's `to_s` empties it |
 | When | guest code puts it |
 | Then | that element's line is the only one written |
+
+## `IO-093` A write of one empty String asks nothing of a closed stream
+
+| Attribute | Value |
+| --- | --- |
+| relates | `IO-086` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a file the script closed |
+| When | it writes one empty String through `write`, `<<`, `print`, or `printf`, then two at once |
+| Then | the first four answer as on an open stream, and the last raises `IOError` |

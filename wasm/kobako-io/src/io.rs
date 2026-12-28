@@ -55,6 +55,10 @@ pub(crate) struct Stream(RefCell<State>);
 pub(crate) struct State {
     /// `None` once `close` released it.
     pub fd: Option<SharedFd>,
+    /// The wasi-libc flags of the mode it was opened or wrapped with, which
+    /// may ask less than its descriptor allows. `None` for one wrapped with
+    /// no mode, which goes by its descriptor.
+    pub mode: Option<core::ffi::c_int>,
     /// Where a `File` was opened, which its errors name.
     pub path: Option<String>,
     pub sync: bool,
@@ -75,6 +79,13 @@ impl Stream {
     /// the next read answers before the descriptor is asked.
     pub(crate) fn holds_buffered(mrb: &Mrb, value: Value) -> bool {
         <&Stream>::try_convert(value, mrb).is_ok_and(|stream| !stream.0.borrow().rbuf.is_empty())
+    }
+
+    /// The mode `value` was opened with, as `State::mode` holds it.
+    fn mode(mrb: &Mrb, value: Value) -> Option<core::ffi::c_int> {
+        <&Stream>::try_convert(value, mrb)
+            .ok()
+            .and_then(|stream| stream.0.borrow().mode)
     }
 
     fn update(mrb: &Mrb, value: Value, change: impl FnOnce(&mut State)) {
@@ -99,10 +110,17 @@ impl Stream {
     }
 }
 
-/// Points `self_` at `fd`, and at `path` when one is given.
-pub(crate) fn point_at(mrb: &Mrb, self_: Value, fd: SharedFd, path: Option<String>) {
+/// Points `self_` at `fd`, held to `mode`, and at `path` when one is given.
+pub(crate) fn point_at(
+    mrb: &Mrb,
+    self_: Value,
+    fd: SharedFd,
+    mode: Option<core::ffi::c_int>,
+    path: Option<String>,
+) {
     Stream::update(mrb, self_, |state| {
         state.fd = Some(fd);
+        state.mode = mode;
         if path.is_some() {
             state.path = path;
         }
@@ -115,6 +133,7 @@ pub(crate) fn point_at(mrb: &Mrb, self_: Value, fd: SharedFd, path: Option<Strin
 fn io_s_new(mrb: &Mrb, class: RClass, args: &[Value]) -> Result<Value, Error> {
     let stream = Stream(RefCell::new(State {
         fd: None,
+        mode: None,
         path: None,
         sync: false,
         rbuf: Vec::new(),
@@ -240,8 +259,9 @@ pub(crate) fn init(mrb: &Mrb) -> Result<RClass, beni::Error> {
 /// or a file this guest opened: a preopened directory is the host's, not
 /// the guest's to wrap. A captured descriptor only writes, so its `mode`
 /// must be `"w"`; the standard input's and a file's mode is read as
-/// `File.open` reads it. Without a mode, the IO takes the access its
-/// descriptor holds, as CRuby's does.
+/// `File.open` reads it, and holds the IO to it whatever more the descriptor
+/// allows. Without a mode, the IO takes the access its descriptor holds, as
+/// CRuby's does.
 fn io_initialize(mrb: &Mrb, self_: Value, _args: &[Value]) -> Result<(), Error> {
     let args = scan_args::<(i32,), (Option<Value>,), (), (), (), ()>(mrb)?;
     let (fd,) = args.required;
@@ -254,23 +274,25 @@ fn io_initialize(mrb: &Mrb, self_: Value, _args: &[Value]) -> Result<(), Error> 
     };
 
     let Some(mode) = mode.filter(|mode| !mode.is_nil()) else {
-        point_at(mrb, self_, held, None);
+        point_at(mrb, self_, held, None, None);
         return Ok(());
     };
-    if descriptors::is_stdout_or_stderr(fd) {
+    let mode = if descriptors::is_stdout_or_stderr(fd) {
         let mode = RString::from_value(mode).ok_or_else(|| errno::type_error(mrb, mode))?;
         if crate::convert::bytes_of(mrb, mode) != b"w" {
             return Err(argument_error(mrb, "kobako IO only supports mode \"w\""));
         }
+        None
     } else {
         let label = format!("fd {fd}");
         let flags = crate::file::mode::open_flags(mrb, Some(mode), &label)?;
         if access_of(fd).is_none_or(|fd_flags| crate::file::mode::exceeds(flags, fd_flags)) {
             return Err(errno::error_by_name(mrb, c"EINVAL", &label));
         }
-    }
+        Some(flags)
+    };
 
-    point_at(mrb, self_, held, None);
+    point_at(mrb, self_, held, mode, None);
     Ok(())
 }
 
@@ -298,11 +320,13 @@ fn io_write(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
     // closes it. Re-validate where the fd reaches a syscall, so the
     // restriction holds rather than being a construction-time courtesy.
     let writable_fd = || {
-        open_fd_of(
+        let fd = open_fd_of(
             mrb,
             self_,
             "kobako IO writes only to fd 1 (stdout), fd 2 (stderr), or a file this guest opened",
-        )
+        )?;
+        ensure_writable(mrb, self_, fd)?;
+        Ok(fd)
     };
     let mut total: i64 = 0;
     for &val in args {
@@ -311,6 +335,11 @@ fn io_write(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
             // guest exception instead of unwinding past this Rust frame. It may
             // close or reopen the stream, so the descriptor is read after it.
             let s = obj_as_string(mrb, val)?;
+            // CRuby's `io_write` answers one empty String without asking the
+            // stream; its `io_writev` asks whatever it is given.
+            if args.len() == 1 && s.is_empty() {
+                return Ok(());
+            }
             let fd = writable_fd()?;
             // SAFETY: the slice is consumed before the next mruby call.
             let mut rest = unsafe { s.as_slice(mrb) };
@@ -328,8 +357,6 @@ fn io_write(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
                 let Ok(n) = usize::try_from(n) else {
                     let err = std::io::Error::last_os_error();
                     crate::stream::clear_write_error(fd, before);
-                    // Standard input answers an errno of its own here.
-                    ensure_writable(mrb, fd)?;
                     let label = crate::stream::label_of(mrb, self_);
                     return Err(errno::from_transfer(mrb, &err, &label, "writing"));
                 };
@@ -345,10 +372,8 @@ fn io_write(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
             Ok(())
         })?;
     }
-    // CRuby's `io_write` answers one empty String unasked; its `io_writev`
-    // asks whatever it is given.
-    if total == 0 && args.len() != 1 {
-        ensure_writable(mrb, writable_fd()?)?;
+    if args.is_empty() {
+        writable_fd()?;
     }
     Ok(total.into_value(mrb))
 }
@@ -370,18 +395,22 @@ unsafe extern "C" {
 const F_GETFL: core::ffi::c_int = 3;
 
 /// The access `fd` was opened with, as `F_GETFL` answers it, `None` for a
-/// descriptor that answers none.
+/// descriptor that answers none. A socket goes both ways, as Linux answers,
+/// where wasi-libc names neither.
 fn access_of(fd: i32) -> Option<core::ffi::c_int> {
     // SAFETY: F_GETFL only reads the descriptor, and a bad one only fails.
     let flags = unsafe { fcntl(fd, F_GETFL) };
-    (flags >= 0).then_some(flags)
+    (flags >= 0).then(|| crate::file::mode::with_socket_access(flags))
 }
 
-/// Refuse a descriptor not opened to write, as CRuby's
-/// `rb_io_check_writable` does ahead of a call that would not reach a
-/// `write(2)` to refuse it.
-pub(crate) fn ensure_writable(mrb: &Mrb, fd: i32) -> Result<(), Error> {
-    if descriptors::is_stdout_or_stderr(fd) || access_of(fd).is_some_and(crate::file::mode::writes)
+/// Refuse a write to `stream`, which stands for `fd`, where it was not opened
+/// to write, as CRuby's `rb_io_check_writable` does ahead of a call that would
+/// not reach a `write(2)` to refuse it.
+pub(crate) fn ensure_writable(mrb: &Mrb, stream: Value, fd: i32) -> Result<(), Error> {
+    if descriptors::is_stdout_or_stderr(fd)
+        || Stream::mode(mrb, stream)
+            .or_else(|| access_of(fd))
+            .is_some_and(crate::file::mode::writes)
     {
         Ok(())
     } else {
@@ -389,11 +418,14 @@ pub(crate) fn ensure_writable(mrb: &Mrb, fd: i32) -> Result<(), Error> {
     }
 }
 
-/// Refuse a descriptor not opened to read, as CRuby's
-/// `rb_io_check_readable` does ahead of a call that would not reach a
-/// `read(2)` to refuse it.
-pub(crate) fn ensure_readable(mrb: &Mrb, fd: i32) -> Result<(), Error> {
-    if !descriptors::is_stdout_or_stderr(fd) && access_of(fd).is_some_and(crate::file::mode::reads)
+/// Refuse a read of `stream`, which stands for `fd`, where it was not opened
+/// to read, as CRuby's `rb_io_check_readable` does ahead of a call that would
+/// not reach a `read(2)` to refuse it.
+pub(crate) fn ensure_readable(mrb: &Mrb, stream: Value, fd: i32) -> Result<(), Error> {
+    if !descriptors::is_stdout_or_stderr(fd)
+        && Stream::mode(mrb, stream)
+            .or_else(|| access_of(fd))
+            .is_some_and(crate::file::mode::reads)
     {
         Ok(())
     } else {
