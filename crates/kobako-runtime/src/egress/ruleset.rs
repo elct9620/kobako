@@ -1041,6 +1041,7 @@ mod tests {
                     deny("/admin*"),
                     deny("/files/*.key"),
                     deny("/a*b*c"),
+                    deny("/keys/*"),
                 ])])
             .unwrap();
         let host = Host::parse("api.example.com").unwrap();
@@ -1058,8 +1059,12 @@ mod tests {
             "/files/a.key.KEY",
             "/abc",
             "/a-b-b-c",
+            "/keys/a/",
+            "/keys/",
+            "/KEYS/",
         ];
         let passed = [
+            "/keys",
             "/admin/users",
             "/my-admin",
             "/files/a.key2",
@@ -1071,8 +1076,9 @@ mod tests {
         assert_eq!(
             (admitted(&refused), admitted(&passed)),
             (vec![], passed.to_vec()),
-            "a denial on /admin*, /files/*.key, and /a*b*c must refuse each path whose segment \
-             holds those texts in turn, and no other nor any a segment deeper"
+            "a denial on /admin*, /files/*.key, /a*b*c, and /keys/* must refuse each path whose \
+             segment holds those texts in turn, an empty last one too, and no other nor any a \
+             segment deeper"
         );
     }
 
@@ -1112,13 +1118,15 @@ mod tests {
                 compiles(None, "/admin?all=1"),
                 compiles(None, "/admin#top"),
                 compiles(None, "*admin"),
+                compiles(None, "*"),
+                compiles(None, "*/admin"),
                 compiles(None, "/admin**"),
                 compiles(None, "/***"),
             ],
-            [false; 10],
+            [false; 12],
             "an endpoint's rule whose method is * or no HTTP token, or whose path starts with \
-             neither / nor a wildcard segment, holds a query or a fragment, or a ** amid a \
-             segment, must be refused"
+             neither / nor a ** segment, holds a query or a fragment, or a ** amid a segment, \
+             must be refused"
         );
         assert_eq!(
             [

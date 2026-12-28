@@ -44,12 +44,13 @@ the host app's to cover.
 | Pattern | Matches | Leaves out |
 |---|---|---|
 | `/admin` | `/admin` | `/admin/users` |
-| `/admin/*` | `/admin/users` | `/admin/users/1` |
+| `/admin/*` | `/admin/`, `/admin/users` | `/admin`, `/admin/users/1` |
 | `/admin/**` | `/admin` and every path beneath | `/admin2` |
 | `/admin*` | `/admin`, `/admin2` | `/admin/users` |
 | `/files/*.key` | `/files/a.key` | `/files/a/b.key` |
 
-A denial wins over every allow. Write `%2A` for the `*` character.
+A denial wins over every allow. Write `%2A` for the `*` character. No allow
+reaches a path holding an encoded slash, `%2F`, since servers read it apart.
 
 ## Test Networks
 

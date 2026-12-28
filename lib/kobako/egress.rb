@@ -58,7 +58,7 @@ module Kobako
     # class raises TypeError.
     #
     # A rule that would match nothing it was written for raises ArgumentError:
-    # a path starting with neither <tt>/</tt> nor a wildcard segment, holding a
+    # a path starting with neither <tt>/</tt> nor a <tt>**</tt> segment, holding a
     # query, a fragment, or a <tt>**</tt> amid a segment, or a method that is
     # <tt>*</tt> or no HTTP token.
     class HttpRule
