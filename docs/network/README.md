@@ -72,6 +72,8 @@ The filter, the nameserver, and the L7 proxy share one ruleset, so each judgment
 
 Cilium hooks its judgments into Linux and hands L7 to Envoy, the split kobako keeps. Allows join across entries, and a denial wins over every allow, as Cilium's deny does. Cilium's deny reaches no L7 rule, so an HTTP denial follows Envoy's RBAC, where DENY runs before ALLOW.
 
+Allows join whole, never part by part. One endpoint allows both the request and the address it dials, as Cilium binds an L7 rule to its own peers. A credential goes only where its own endpoint leads.
+
 ### Replaceable Parts
 
 A Host App replaces a part only where the rules above it still hold, whatever the part does. The engine's `Config` takes a network stack and a resolver for each Sandbox, as gVisor takes one network stack. The Rust SDK's `Options` and the gem's `Sandbox.new(network:)` hand them on.

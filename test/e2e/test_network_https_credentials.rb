@@ -35,6 +35,27 @@ class TestE2ENetworkHttpsCredentials < Minitest::Test
                  "must reach the server with the credential's value in place of its placeholder"
   end
 
+  # A Sandbox through +mock+ whose one entry binds a bearer credential to
+  # SERVER_NAME at private addresses, and whose other leads it to public ones.
+  def private_credential_sandbox(mock)
+    sandbox = mock_sandbox(mock) do |net|
+      net.endpoint(SERVER_NAME, port: 443, addresses: [:private])
+      bearer(net)
+    end
+    sandbox.egress(:open) { |net| net.endpoint SERVER_NAME, port: 443 }
+  end
+
+  # @behavior NW-325
+  def test_a_credential_goes_only_where_its_own_endpoint_leads
+    codes = [{ "Authorization" => "Bearer kobako-token" }, {}].map do |headers|
+      sent_through("/", headers) { |mock| private_credential_sandbox(mock) }.first
+    end
+
+    assert_equal ["Errno::EACCES", "200"], codes,
+                 "an HTTPS request carrying a credential's placeholder must be refused where its host resolves " \
+                 "to a public address only another entry opens, and pass there without the placeholder"
+  end
+
   # @behavior NW-051
   def test_a_credentials_header_leaves_every_other_header_as_the_script_set_it
     headers = { "Authorization" => "Bearer kobako-token", "X-Echo" => "kobako-token" }

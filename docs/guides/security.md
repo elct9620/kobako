@@ -123,6 +123,8 @@ A name an endpoint names goes to the host's resolver, so each lookup is egress a
 
 A wildcard leads only to `:public` addresses or a CIDR you write, so a name under it never reaches your own network. It holds no literal address: a denial on it does not cover one another endpoint opens.
 
+Endpoints widen reach only one at a time. A request passes when one endpoint allows it and leads to its address, so two never combine into more than either opens. A credential goes only where its own endpoint leads.
+
 An endpoint on port 53 or 853 lets the guest ask a DNS server directly, past every endpoint. The addresses it learns there still meet the endpoints when it connects. The server still sees every name the guest asks, so name only a server you trust.
 
 ### Socket Options

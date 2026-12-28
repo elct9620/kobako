@@ -4090,3 +4090,29 @@ endpoint "api.example.com", port: 443
 | Given | an `http` endpoint allowing `/**`, and denying `/admin*`, `/files/*.key`, `/a*b*c`, and `/keys/*` |
 | When | the guest sends paths that begin, end, or run as each does, and some a segment deeper |
 | Then | the first are refused, in another case or percent-encoded too. A star takes no text or some, and never reaches a deeper segment |
+
+## `NW-324` A request dials only where an endpoint allowing it leads
+
+| Attribute | Value |
+| --- | --- |
+| refines | `NW-044` |
+| relates | `NW-025`, `NW-272` |
+
+| Step | Statement |
+| --- | --- |
+| Given | an `http` endpoint leading a name to `private` and allowing GET on `/health`. Another of its host, or of `*`, leads to `public` with no rules |
+| When | the name resolves to a private address, and the guest sends GET `/health` and POST `/admin` |
+| Then | the first passes, and the second is refused with nothing dialed, whether one entry holds both endpoints or two do. Cilium binds a request rule to the peers its own entry selects |
+
+## `NW-325` A credential goes only where its own endpoint leads
+
+| Attribute | Value |
+| --- | --- |
+| refines | `NW-050` |
+| relates | `NW-324` |
+
+| Step | Statement |
+| --- | --- |
+| Given | an entry binding a credential to an exact host leading to `private`, and another entry leading that host to `public` |
+| When | the host resolves to a public address, and the guest sends HTTPS with the placeholder and without it |
+| Then | the first is refused with nothing dialed, since the secret would leave for an address its endpoint never opened. The second passes |

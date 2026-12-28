@@ -113,11 +113,13 @@ impl L7Proxy {
     /// Once the policies admit it, each bound header rewrite reads the
     /// request as the guest sent it, and each bound credential reads it as
     /// the rewrites left it. A TRACE takes no credential, as a request in
-    /// clear takes none, since the server echoes what it reads. Each answers
-    /// here, on the guest thread, so its time counts against the deadline.
-    /// Any refusal answers `Denied`, and
-    /// nothing is sent. The request is charged to `open_connections`
-    /// while open and spends one of `budget` before it first leaves.
+    /// clear takes none, since the server echoes what it reads. The request
+    /// then dials only where one endpoint allowing it leads, and one binding
+    /// each credential it carries. Each rewrite and credential answers here,
+    /// on the guest thread, so its time counts against the deadline. Any
+    /// refusal answers `Denied`, and nothing is sent. The request is charged
+    /// to `open_connections` while open and spends one of `budget` before it
+    /// first leaves.
     ///
     /// A recorded run traces the request as `net:http_request` from here
     /// until the guest lets the exchange go; one that never starts closes at
@@ -224,18 +226,21 @@ impl L7Proxy {
             .with_query(query.as_deref())
             .with_body(body.as_deref());
         let sent = view_of(&request.headers);
-        let admitted = reachable
-            && self
-                .net
-                .ruleset()
-                .admits_request(&destination, port, &method, &path)
-            && self.admits(&Request {
-                headers: &sent,
-                ..base
-            });
-        if !admitted {
+        let allowing = self
+            .net
+            .ruleset()
+            .narrow_to_request(&destination, port, &method, &path)
+            .filter(|_| reachable)
+            .ok_or(HttpError::Denied)?;
+        if !self.admits(&Request {
+            headers: &sent,
+            ..base
+        }) {
             return Err(HttpError::Denied);
         }
+        // Each must lead to the address dialed: the endpoints allowing the
+        // request, and those binding each credential it carries.
+        let mut rulesets = vec![allowing];
         let mut edits = Edits::default();
         for bound in &self.bindings {
             if !bound.rules.rewrites(&destination, port, &method, &path) {
@@ -255,12 +260,14 @@ impl L7Proxy {
         if request.scheme == Scheme::Https && !is_trace {
             let rewritten = view_of(&request.headers);
             for bound in &self.bindings {
-                if !bound
-                    .rules
-                    .binds(request.scheme, &host, port, &method, &path)
-                {
+                let Some(binding) =
+                    bound
+                        .rules
+                        .narrow_to_credential(request.scheme, &host, port, &method, &path)
+                else {
                     continue;
-                }
+                };
+                let written = edits.credentials.len();
                 for credential in &bound.credentials {
                     let answer = credential
                         .call(&Request {
@@ -269,6 +276,9 @@ impl L7Proxy {
                         })
                         .map_err(|_| HttpError::Denied)?;
                     edits.credential(answer.unwrap_or_default())?;
+                }
+                if edits.credentials.len() > written {
+                    rulesets.push(binding);
                 }
             }
         }
@@ -281,7 +291,17 @@ impl L7Proxy {
         Exchange::start(
             &*self.outbound,
             request,
-            |charge| Connector::new(&self.net, &self.resolver, budget, destination, port, charge),
+            |charge| {
+                Connector::new(
+                    &self.net,
+                    rulesets,
+                    &self.resolver,
+                    budget,
+                    destination,
+                    port,
+                    charge,
+                )
+            },
             open_connections,
         )
     }

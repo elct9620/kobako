@@ -331,6 +331,7 @@ fn is_within_net(ip: IpAddr, net: IpAddr, prefix: u8) -> bool {
     }
 }
 
+#[derive(Clone)]
 struct Rule {
     host: Pattern,
     port: u16,
@@ -510,19 +511,39 @@ impl Ruleset {
         self.rules.iter().any(|rule| rule.names(name))
     }
 
-    /// Whether a credential of these endpoints' entry is bound to a request
-    /// over `scheme` to `host` at `port` by `method` on `path`: one over
-    /// `https` only, since a request in clear takes none, to which an `http`
-    /// endpoint names that exact host, never through a wildcard or an
-    /// address, and allows the request, on a path every server reads alike.
-    pub fn binds(&self, scheme: Scheme, host: &str, port: u16, method: &str, path: &str) -> bool {
-        scheme == Scheme::Https
-            && is_unambiguous(path)
-            && self.rules.iter().any(|rule| {
-                rule.serves(port, Protocol::Http)
-                    && matches!(&rule.host, Pattern::Name(name) if name == host)
-                    && rule.allows_request(method, path)
-            })
+    /// The endpoints that bind a credential of their entry to a request over
+    /// `scheme` to `host` at `port` by `method` on `path`, so the secret
+    /// leaves only for where they lead; `None` when none does. A request in
+    /// clear takes none. An `http` endpoint binds one by naming that exact
+    /// host, never through a wildcard or an address, and allowing the
+    /// request, on a path every server reads alike.
+    pub(crate) fn narrow_to_credential(
+        &self,
+        scheme: Scheme,
+        host: &str,
+        port: u16,
+        method: &str,
+        path: &str,
+    ) -> Option<Self> {
+        if scheme != Scheme::Https || !is_unambiguous(path) {
+            return None;
+        }
+        self.narrow_to(|rule| {
+            rule.serves(port, Protocol::Http)
+                && matches!(&rule.host, Pattern::Name(name) if name == host)
+                && rule.allows_request(method, path)
+        })
+    }
+
+    /// The endpoints `keep` picks; `None` when it picks none.
+    fn narrow_to(&self, keep: impl Fn(&Rule) -> bool) -> Option<Self> {
+        let rules: Vec<_> = self
+            .rules
+            .iter()
+            .filter(|rule| keep(rule))
+            .cloned()
+            .collect();
+        (!rules.is_empty()).then_some(Self { rules })
     }
 
     /// Whether a header rewrite of these endpoints' entry is bound to a
@@ -537,17 +558,27 @@ impl Ruleset {
         })
     }
 
-    /// Whether the `http` endpoints holding `host` at `port` admit `method` on
-    /// `path`, the path with no query: a denial by any of them refuses it,
-    /// whatever entry gave it, and otherwise any one allowing it admits it.
-    pub(crate) fn admits_request(&self, host: &Host, port: u16, method: &str, path: &str) -> bool {
-        let holders = || {
-            self.rules
-                .iter()
-                .filter(|rule| rule.serves(port, Protocol::Http) && rule.holds(host))
-        };
-        !holders().any(|rule| rule.denies_request(method, path))
-            && holders().any(|rule| rule.allows_request(method, path))
+    /// The `http` endpoints allowing `method` on `path`, the path with no
+    /// query, to `host` at `port`, so the request dials only where they lead,
+    /// as Cilium binds a request rule to its own entry's peers; `None` when
+    /// it is refused. A denial by any endpoint holding `host` refuses it,
+    /// whatever entry gave it and wherever it leads.
+    pub(crate) fn narrow_to_request(
+        &self,
+        host: &Host,
+        port: u16,
+        method: &str,
+        path: &str,
+    ) -> Option<Self> {
+        let holds = |rule: &Rule| rule.serves(port, Protocol::Http) && rule.holds(host);
+        if self
+            .rules
+            .iter()
+            .any(|rule| holds(rule) && rule.denies_request(method, path))
+        {
+            return None;
+        }
+        self.narrow_to(|rule| holds(rule) && rule.allows_request(method, path))
     }
 
     /// The addresses at `port`, of `real` that the name the guest looked up
@@ -606,6 +637,10 @@ impl Ruleset {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn admits_request(rules: &Ruleset, host: &Host, port: u16, method: &str, path: &str) -> bool {
+        rules.narrow_to_request(host, port, method, path).is_some()
+    }
 
     // @behavior NW-012
     #[test]
@@ -964,7 +999,7 @@ mod tests {
         ])
         .unwrap();
         let admit = |host, method, path| {
-            rules.admits_request(&Host::parse(host).unwrap(), 443, method, path)
+            admits_request(&rules, &Host::parse(host).unwrap(), 443, method, path)
         };
         assert_eq!(
             [
@@ -987,12 +1022,12 @@ mod tests {
                 true, false, true, false, false, false, false, false, false, true, false, false,
                 false, true
             ],
-            "Ruleset::admits_request must pass only what an http endpoint's rules allow and none \
-             denies, refuse a path servers may split or normalize differently (a . segment, an \
-             empty one, an encoded unreserved character) while passing an encoded space and a \
-             trailing slash, refuse a denied path however a lenient server spells it (a trailing \
-             slash, another case) while an allow matches exactly, and pass any request to an \
-             endpoint with no rules"
+            "http endpoints must pass only a request their rules allow and none denies, refuse a \
+             path servers may split or normalize differently (a . segment, an empty one, an \
+             encoded unreserved character) while passing an encoded space and a trailing slash, \
+             refuse a denied path however a lenient server spells it (a trailing slash, another \
+             case) while an allow matches exactly, and pass any request to an endpoint with no \
+             rules"
         );
     }
 
@@ -1010,8 +1045,15 @@ mod tests {
                     HttpRule::new(Action::Deny, None, "/%2A"),
                 ])])
             .unwrap();
-        let admit =
-            |path| rules.admits_request(&Host::parse("api.example.com").unwrap(), 443, "GET", path);
+        let admit = |path| {
+            admits_request(
+                &rules,
+                &Host::parse("api.example.com").unwrap(),
+                443,
+                "GET",
+                path,
+            )
+        };
         assert_eq!(
             [
                 admit("/admin:keys"),
@@ -1046,7 +1088,7 @@ mod tests {
             .unwrap();
         let host = Host::parse("api.example.com").unwrap();
         let admitted = |paths: &[&'static str]| -> Vec<&'static str> {
-            let admits = |path: &&&str| rules.admits_request(&host, 443, "GET", path);
+            let admits = |path: &&&str| admits_request(&rules, &host, 443, "GET", path);
             paths.iter().filter(admits).copied().collect()
         };
         let refused = [
@@ -1092,7 +1134,7 @@ mod tests {
         let host = Host::parse("api.example.com").unwrap();
         assert_eq!(
             ["/v1/items", "/v/items", "/V1/items", "/v1/x/items"]
-                .map(|path| rules.admits_request(&host, 443, "GET", path)),
+                .map(|path| admits_request(&rules, &host, 443, "GET", path)),
             [true, true, false, false],
             "an allow of /v*/items must pass any version of that path in its own case, and no \
              path a segment deeper"
@@ -1171,8 +1213,11 @@ mod tests {
             .unwrap()
             .with_rules(vec![HttpRule::new(Action::Allow, Some("get"), "/repos/**")])])
         .unwrap();
-        let binds =
-            |scheme, method, path| rules.binds(scheme, "api.example.com", 443, method, path);
+        let binds = |scheme, method, path| {
+            rules
+                .narrow_to_credential(scheme, "api.example.com", 443, method, path)
+                .is_some()
+        };
         assert_eq!(
             [
                 binds(Scheme::Https, "GET", "/repos/a"),
@@ -1180,8 +1225,8 @@ mod tests {
                 binds(Scheme::Https, "POST", "/repos/a"),
             ],
             [true, false, false],
-            "Ruleset::binds must bind a credential to an https request its exact-host endpoint \
-             allows, and never to the same request in clear or by a method the rules refuse"
+            "a credential must bind to an https request its exact-host endpoint allows, and never \
+             to the same request in clear or by a method the rules refuse"
         );
     }
 
@@ -1198,8 +1243,15 @@ mod tests {
             Endpoint::new("api.example.com", 443).unwrap(),
         ])
         .unwrap();
-        let admit =
-            |path| rules.admits_request(&Host::parse("api.example.com").unwrap(), 443, "GET", path);
+        let admit = |path| {
+            admits_request(
+                &rules,
+                &Host::parse("api.example.com").unwrap(),
+                443,
+                "GET",
+                path,
+            )
+        };
         assert_eq!(
             [admit("/admin"), admit("/%61dmin"), admit("/status")],
             [false, false, true],
