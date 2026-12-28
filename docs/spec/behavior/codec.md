@@ -574,3 +574,15 @@ The table is specified with the wire format, and its scenarios are the payload e
 | Given | a String past mruby's length limit, passed to a run, a block, or a Service's caller |
 | When | the guest reads it |
 | Then | the host reads mruby's own error, naming the length and the limit |
+
+## `CD-065` A Symbol longer than a guest name arrives as its String
+
+| Attribute | Value |
+| --- | --- |
+| relates | `CD-064`, `WP-038` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Service answering Symbols of 65,534 and 65,535 bytes |
+| When | the guest reads each |
+| Then | the first is a Symbol. The second, past what mruby names, is a String of the same text |

@@ -36,7 +36,7 @@ feature that specifies it.
 |---|---|
 | a bound object exposes only what it defines itself | [transport-boundary](../spec/behavior/transport-boundary.md) |
 | reflection, eval, and methods mixed into every object never cross, whatever an object permits | [transport-boundary](../spec/behavior/transport-boundary.md) |
-| the guest cannot forge or dereference a handle | [transport-boundary](../spec/behavior/transport-boundary.md) |
+| a handle reaches only an object its own invocation was given | [runtime](../spec/behavior/runtime.md) |
 | each invocation starts from the same boot state | [sandbox](../spec/behavior/sandbox.md) |
 | a binding belongs to its own sandbox | [services](../spec/behavior/services.md) |
 | no ambient filesystem, environment, or socket | [runtime](../spec/behavior/runtime.md) |

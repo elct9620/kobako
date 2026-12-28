@@ -54,6 +54,17 @@ class TestE2EValueOutOfRoom < Minitest::Test
     end
   end
 
+  # @behavior CD-065
+  def test_a_symbol_longer_than_a_guest_name_arrives_as_its_string
+    kinds = [65_534, 65_535].map do |length|
+      sandbox_giving(("a" * length).to_sym, 32 << 20).eval("v = Echo.get; [v.class.to_s, v.size]").value
+    end
+
+    assert_equal [["Symbol", 65_534], ["String", 65_535]], kinds,
+                 "a Service's Symbol must reach the guest as one up to 65,534 bytes, and past it as a String " \
+                 "of the same text"
+  end
+
   private
 
   def sandbox_giving(value, memory_limit = 2 << 20)
