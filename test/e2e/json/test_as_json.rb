@@ -21,6 +21,15 @@ class TestJsonAsJson < Minitest::Test
                  "JSON.generate must encode the structure an object's as_json returns"
   end
 
+  # @behavior JS-070
+  def test_generating_ends_where_an_array_its_hook_shortened_does
+    code = "list = []; first = Object.new; first.define_singleton_method(:as_json) { list.clear; 1 }; " \
+           "list.push(first, 2, 3); JSON.generate(list)"
+
+    assert_equal "[1]", eval_json(code),
+                 "JSON.generate must write nothing past the end of an Array an element's as_json emptied"
+  end
+
   # An object that has not overridden as_json hits the raising default.
   # @behavior JS-035
   def test_un_opted_object_raises_generator_error

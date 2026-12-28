@@ -3,6 +3,7 @@
 //! receiving and sending, and the calls that reach them past the buffer.
 
 use std::cell::{Cell, RefCell};
+use std::collections::VecDeque;
 use std::net::{Ipv4Addr, Shutdown};
 use std::os::fd::RawFd;
 use std::task::Poll;
@@ -55,7 +56,7 @@ pub(crate) enum Readiness {
 /// `close_read` and `close_write` closed.
 pub(super) struct IoState {
     /// What a read took past what it answered.
-    pub(super) rbuf: RefCell<Vec<u8>>,
+    pub(super) rbuf: RefCell<VecDeque<u8>>,
     /// Whether a write is sent at once, as `IO#sync` reads; a socket's is.
     pub(super) sync: Cell<bool>,
     /// `close_read` closed the reading side, as CRuby's IO clears
@@ -75,7 +76,7 @@ pub(super) struct IoState {
 impl IoState {
     pub(super) fn new() -> IoState {
         IoState {
-            rbuf: RefCell::new(Vec::new()),
+            rbuf: RefCell::new(VecDeque::new()),
             sync: Cell::new(true),
             read_closed: Cell::new(false),
             write_closed: Cell::new(false),

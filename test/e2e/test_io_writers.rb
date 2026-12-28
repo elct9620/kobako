@@ -72,6 +72,15 @@ class TestE2EIoWriters < Minitest::Test
                  "its own to_ary answers again"
   end
 
+  # @behavior IO-092
+  def test_puts_ends_where_an_array_its_element_shortened_does
+    source = 'list = []; first = Object.new; first.define_singleton_method(:to_s) { list.clear; "one" }; ' \
+             "list.push(first, 2, 3); puts list"
+
+    assert_equal "one\n", Kobako::Sandbox.new(wasm_path: REAL_WASM).eval(source).stdout,
+                 "puts through Sandbox#eval must write no line past the end of an Array its element emptied"
+  end
+
   # @behavior IO-050
   def test_printf_and_warn_take_their_arguments_as_crubys_do
     source = 'printf; warn; printf($stderr, "%s", "e"); warn("w", uplevel: 0); 1'

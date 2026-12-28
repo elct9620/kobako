@@ -7,6 +7,37 @@ use beni::{Error, Float, Integer, IntoValue, Mrb, RArray, RString, Symbol, TryCo
 
 use crate::errno;
 
+/// An Array's elements, its length asked at each step as CRuby's C loops ask
+/// `RARRAY_LEN`, so one an element's own conversion shortens ends there.
+pub(crate) struct LiveElements<'a> {
+    mrb: &'a Mrb,
+    array: RArray,
+    index: usize,
+}
+
+impl<'a> LiveElements<'a> {
+    pub(crate) fn new(mrb: &'a Mrb, array: RArray) -> Self {
+        Self {
+            mrb,
+            array,
+            index: 0,
+        }
+    }
+}
+
+impl Iterator for LiveElements<'_> {
+    type Item = Value;
+
+    fn next(&mut self) -> Option<Value> {
+        if self.index >= self.array.len() {
+            return None;
+        }
+        let element = self.array.entry(self.mrb, self.index.cast_signed()).ok()?;
+        self.index += 1;
+        Some(element)
+    }
+}
+
 /// Whether `value` answers `method`, as `respond_to?` does.
 pub(crate) fn responds_to(mrb: &Mrb, value: Value, method: &str) -> Result<bool, Error> {
     let name = Symbol::new(mrb, method)?.as_value();

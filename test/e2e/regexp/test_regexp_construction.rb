@@ -33,6 +33,17 @@ class TestRegexpConstruction < Minitest::Test
                  "a truthy non-Integer, non-String option through Regexp.new must make the pattern case-insensitive"
   end
 
+  # @behavior RX-369
+  def test_a_keyword_is_refused_by_its_name
+    code = '[-> { Regexp.new("a", timeout: 1) }, -> { Regexp.new("a", 1, timeout: 1) }, ' \
+           '-> { Regexp.new("a", foo: 1) }].' \
+           "map { |build| begin; build.call; rescue ArgumentError => e; e.message; end }"
+
+    assert_equal ["unknown keyword: :timeout", "unknown keyword: :timeout", "unknown keyword: :foo"],
+                 eval_regexp(code),
+                 "Regexp.new given a keyword must raise ArgumentError naming it, never read it as an option"
+  end
+
   # @behavior RX-243
   def test_a_false_or_nil_option_leaves_no_option
     assert_equal [0, 0], eval_regexp('[false, nil].map { |o| Regexp.new("a", o).options }'),

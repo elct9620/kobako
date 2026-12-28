@@ -619,3 +619,15 @@ The depth bound is witnessed on both directions at the same depth. A reader and 
 | Given | a Sandbox over the JSON-capable Guest Binary whose memory cap is 4 MiB |
 | When | guest code parses one document over and over, keeping every Array or Hash |
 | Then | each holds every element, until the run is refused more memory |
+
+## `JS-070` Generating ends where an Array its hook shortened does
+
+| Attribute | Value |
+| --- | --- |
+| refines | `JS-034` |
+
+| Step | Statement |
+| --- | --- |
+| Given | an Array of three whose first element's opt-in hook empties it |
+| When | guest code generates from it |
+| Then | the document holds what that hook answered, and nothing after it |

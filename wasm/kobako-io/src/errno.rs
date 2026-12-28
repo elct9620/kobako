@@ -301,6 +301,12 @@ pub(crate) fn io_error(mrb: &Mrb, message: &str) -> Error {
     to_error(mrb, mrb.exc_get(c"IOError"), message)
 }
 
+/// The error for memory this gem asked for itself and did not get, worded as
+/// mruby words its own.
+pub(crate) fn no_memory_error(mrb: &Mrb) -> Error {
+    to_error(mrb, mrb.exc_get(c"NoMemoryError"), "Out of memory")
+}
+
 pub(crate) fn not_implemented(mrb: &Mrb, message: &str) -> Error {
     to_error(mrb, mrb.exception_not_imp_error(), message)
 }
@@ -364,6 +370,7 @@ pub(crate) fn error_in(mrb: &Mrb, name: &core::ffi::CStr, call: Option<&str>) ->
 pub(crate) fn from_io(mrb: &Mrb, err: &io::Error, path: &str) -> Error {
     match code_of(err) {
         Some(code) => error_by_name(mrb, code.name, path),
+        None if err.kind() == io::ErrorKind::OutOfMemory => no_memory_error(mrb),
         None => io_error(mrb, &format!("{err} - {path}")),
     }
 }
@@ -374,6 +381,7 @@ pub(crate) fn from_io_in(mrb: &Mrb, err: &io::Error, call: Option<&str>) -> Erro
     match (call, code_of(err)) {
         (Some(call), _) => from_io(mrb, err, call),
         (None, Some(code)) => error_alone(mrb, code.name),
+        (None, None) if err.kind() == io::ErrorKind::OutOfMemory => no_memory_error(mrb),
         (None, None) => io_error(mrb, &err.to_string()),
     }
 }

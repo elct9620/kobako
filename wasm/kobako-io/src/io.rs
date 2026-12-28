@@ -39,7 +39,7 @@ use beni::{
     RTypedData, Symbol, TryConvert, TypedData, Value,
 };
 
-use crate::convert::{check_array_type, num2int, obj_as_string, to_int};
+use crate::convert::{LiveElements, check_array_type, num2int, obj_as_string, to_int};
 use crate::descriptors::SharedFd;
 use crate::errno::argument_error;
 use crate::gc::in_arena_scope;
@@ -477,7 +477,7 @@ fn puts_one(
                 }
                 // The C-level slots, never a Ruby `#each`, which an Array
                 // subclass may override to go past the real elements.
-                Some(ary) => within.push((id, ary.iter(mrb))),
+                Some(ary) => within.push((id, LiveElements::new(mrb, ary))),
                 None => in_arena_scope(mrb, || {
                     line_of(mrb, obj_as_string(mrb, val)?.as_value(), emit)
                 })?,

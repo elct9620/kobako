@@ -52,6 +52,16 @@ class TestRegexpMatchDataReaders < Minitest::Test
                  "MatchData#== must hold for the same pattern, text, and offsets, and for nothing else (MRI)"
   end
 
+  # @behavior RX-366
+  def test_equal_matches_are_one_hash_key
+    code = 'm = /(x)(y)?/.match("xzx"); ' \
+           '[/(x)(y)?/.match("xzx"), /(x)(y)?/.match("xz"), /(x)(y)?/.match("xzx", 1)].' \
+           "map { |other| [m.eql?(other), { m => 1 }[other]] }"
+
+    assert_equal [[true, 1], [false, nil], [false, nil]], eval_regexp(code),
+                 "a Hash keyed by a MatchData must answer for an equal one, and MatchData#eql? as #== does (MRI)"
+  end
+
   # @behavior RX-205
   def test_clone_carries_the_same_snapshot_as_dup
     assert_equal true, eval_regexp("#{MATCH}; c = m.clone; d = m.dup; c.to_a == d.to_a && c.offset(1) == d.offset(1)"),

@@ -2466,3 +2466,15 @@ Memoizing a compiled pattern is meant to be invisible, so its scenarios assert r
 | When | guest code matches more than 8 KiB up to a line start after the text's final newline |
 | Then | the match stands as found without backtracking, rather than exhaust the memory. A shorter one starts no line there, as CRuby's does |
 
+## `RX-369` A pattern takes no keyword
+
+| Attribute | Value |
+| --- | --- |
+| relates | `RX-230` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox over the regexp-capable Guest Binary |
+| When | guest code builds a pattern with `timeout:`, or a keyword CRuby lacks too |
+| Then | it raises `ArgumentError` naming the keyword. CRuby takes `timeout:`; here the invocation's own limits bound a match |
+
