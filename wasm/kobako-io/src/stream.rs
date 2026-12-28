@@ -553,9 +553,10 @@ fn io_advise(mrb: &Mrb, self_: Value, _args: &[Value]) -> Result<Value, Error> {
 }
 
 /// Closing a file this guest opened releases its descriptor, raising what
-/// the Filesystem reported if releasing it failed; closing one already
-/// closed, or a copy whose descriptor another closed, only marks it
-/// closed, as CRuby's close answers `nil`. A standard stream only marks
+/// `close(2)` reports. A close its Filesystem refuses is no such report, as
+/// WASI 0.2 drops a file with no result. Closing one already closed, or a
+/// copy whose descriptor another closed, only marks it closed, as CRuby's
+/// close answers `nil`. A standard stream only marks
 /// its IO closed and keeps its descriptor, as CRuby's
 /// `fptr_finalize_flush` keeps 0 to 2, so no later file takes its number.
 fn io_close(mrb: &Mrb, self_: Value) -> Result<Value, Error> {

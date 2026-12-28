@@ -47,8 +47,8 @@ impl OpenDescriptors {
 }
 
 unsafe extern "C" {
-    /// wasi-libc `close(2)`: dropping an `OwnedFd` closes it but discards the
-    /// failure a Filesystem reports.
+    /// wasi-libc `close(2)`: dropping an `OwnedFd` closes it but discards what
+    /// this reports.
     fn close(fd: core::ffi::c_int) -> core::ffi::c_int;
 }
 
@@ -71,12 +71,14 @@ pub(crate) fn remember(fd: RawFd) {
     open.openings.insert(fd, Opening { id, holders: 0 });
 }
 
-/// Whether this guest holds any descriptor it opened, past the standard three.
-pub(crate) fn holds_opened() -> bool {
+/// How many descriptors this guest opened and still holds, past the standard
+/// three.
+pub(crate) fn count_opened() -> usize {
     open_descriptors()
         .openings
         .keys()
-        .any(|&fd| !is_standard(fd))
+        .filter(|&&fd| !is_standard(fd))
+        .count()
 }
 
 /// A descriptor held in common by every value standing for it: a file or a
@@ -112,9 +114,8 @@ impl SharedFd {
         open_descriptors().opening_of(self).is_some()
     }
 
-    /// Closes the descriptor for every holder, answering what the Filesystem
-    /// reported if that failed. One closed already, or a standard stream's,
-    /// stays as it is.
+    /// Closes the descriptor for every holder, answering what `close(2)`
+    /// reports. One closed already, or a standard stream's, stays as it is.
     pub(crate) fn close(&self) -> io::Result<()> {
         if is_standard(self.fd) || !self.is_open() {
             return Ok(());

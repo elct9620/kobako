@@ -216,7 +216,8 @@ impl Stream {
     /// Write all of `buf`, which `room` promised. A socket takes it whole or
     /// fails with none of it written; a file is written again past each
     /// short write, as `io.wit`'s write answers no count, and a write taking
-    /// nothing fails, as Rust's `write_all` fails on one.
+    /// nothing fails, as Rust's `write_all` fails on one. A run that is to
+    /// stop ends between two of them, however short the file makes each.
     pub(crate) fn write_whole(&self, mut buf: &[u8]) -> Result<(), Errno> {
         if let Stream::Socket(socket) = self {
             return socket.sock.send_whole(buf);
@@ -225,6 +226,9 @@ impl Stream {
             match self.write(buf)? {
                 0 => return Err(took_none()),
                 written => buf = &buf[written..],
+            }
+            if !buf.is_empty() {
+                stop_if_fatal()?;
             }
         }
         Ok(())
@@ -589,12 +593,13 @@ impl Invocation {
                 match stream.write(rest) {
                     Ok(0) if !rest.is_empty() => return Err(took_none().into()),
                     Ok(n) => rest = &rest[n..],
-                    Err(Errno::WouldBlock) => trap_if_fatal()?,
+                    Err(Errno::WouldBlock) => {}
                     Err(err) => return Err(err.into()),
                 }
                 if rest.is_empty() {
                     break;
                 }
+                trap_if_fatal()?;
             }
             host.drain(&stream)
         })

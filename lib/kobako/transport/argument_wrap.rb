@@ -44,12 +44,15 @@ module Kobako
         # author's own, so what it holds stays with the host. The codec takes
         # no String of a subclass or with a method of its own. An Array or a
         # Hash is walked whatever its class, unless it narrows itself. Kernel's
-        # own methods ask, since the value could answer for itself.
+        # own methods ask, since the value could answer for itself; the cheap
+        # +respond_to?+ only spares most values the method tables, as a
+        # catch-all +respond_to_missing?+ passes it.
         def authored?(value)
           case value
           when ::String
             Reflection::CLASS_OF.bind_call(value) != ::String || Reflection::SINGLETON_METHODS.bind_call(value).any?
-          when ::Array, ::Hash then Reflection::RESPOND_TO.bind_call(value, :respond_to_guest?, true)
+          when ::Array, ::Hash
+            Reflection::RESPOND_TO.bind_call(value, :respond_to_guest?, true) && Exposure.narrows_itself?(value)
           else false
           end
         end

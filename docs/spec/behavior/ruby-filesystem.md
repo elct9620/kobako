@@ -627,3 +627,15 @@ A StandardError belongs to the guest, which may raise it further. Anything else,
 | Given | an exclusive Ruby Filesystem that makes an entry, then fails the one `stat` that would find it |
 | When | the script makes a directory or a file and asks after it again |
 | Then | the entry stands from then on, whether or not making it raised |
+
+## `RF-049` A Ruby Filesystem that fails a call is asked once
+
+| Attribute | Value |
+| --- | --- |
+| relates | `S-340`, `RF-040` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Ruby Filesystem whose `open` or `children` raises `Errno::EIO`, and a script that let go of no file |
+| When | the script opens a file there, or lists a directory |
+| Then | the call raises `Errno::EIO`, and the Filesystem was asked that once |

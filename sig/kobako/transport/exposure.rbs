@@ -15,6 +15,8 @@ module Kobako
 
       def self.refused_class_of: (untyped object) -> Module?
 
+      def self.narrows_itself?: (untyped object, ?Module klass) -> bool
+
       def initialize: (object: untyped, names: Set[Symbol]?) -> void
 
       def with: (?object: untyped, ?names: Set[Symbol]?) -> Exposure
@@ -26,8 +28,6 @@ module Kobako
       def exposes?: (Symbol name) -> bool
 
       private
-
-      def self.narrows_itself?: (untyped object, Module klass) -> bool
 
       def self.resolve_default_names: (untyped object, Module klass, Hash[Module, Set[Symbol]] surfaces) -> Set[Symbol]
 

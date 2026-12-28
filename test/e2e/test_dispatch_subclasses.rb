@@ -17,6 +17,15 @@ class TestE2EDispatchSubclasses < Minitest::Test
   class Table < Hash
   end
 
+  # Answers for any name, as ActiveSupport::OrderedOptions does, and can be
+  # emptied by whoever holds it.
+  module Dynamic
+    def respond_to_missing?(*) = true
+    def empty_out = clear
+  end
+  DynamicList = Class.new(Array) { include Dynamic }
+  DynamicTable = Class.new(Hash) { include Dynamic }
+
   # The same types, each saying the guest may call nothing on it.
   module Sealed
     private
@@ -46,7 +55,9 @@ class TestE2EDispatchSubclasses < Minitest::Test
 
   COLLECTIONS = {
     "an Array of a subclass" => [List.new([1]), ["Array", [1]]],
-    "a Hash of a subclass" => [Table.new.merge!("a" => 1), ["Hash", { "a" => 1 }]]
+    "a Hash of a subclass" => [Table.new.merge!("a" => 1), ["Hash", { "a" => 1 }]],
+    "an Array answering for any name" => [DynamicList.new([1]), ["Array", [1]]],
+    "a Hash answering for any name" => [DynamicTable.new.merge!("a" => 1), ["Hash", { "a" => 1 }]]
   }.freeze
 
   EXTENDED = TEXTS.merge(COLLECTIONS.transform_values(&:first)).freeze

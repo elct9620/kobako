@@ -82,28 +82,34 @@ pub(crate) fn in_arena_scope<T>(
 /// What `open` answers, asked once more after a collection when it failed for
 /// want of a descriptor, as CRuby opens again after `rb_gc_for_fd`: the files
 /// and sockets a script let go of close as they are collected. A second
-/// failure answers the first one's error.
+/// failure answers the first one's error. A collection that closed none leaves
+/// nothing to ask again for, and `EIO` may be a Filesystem's own failure,
+/// which a second call would repeat to the host.
 pub(crate) fn retry_after_gc<T, E>(
     mrb: &Mrb,
     is_out_of_descriptors: impl FnOnce(&E) -> bool,
     mut open: impl FnMut() -> Result<T, E>,
 ) -> Result<T, E> {
     open().or_else(|err| {
-        if !is_out_of_descriptors(&err) {
-            return Err(err);
+        if is_out_of_descriptors(&err) && collect_descriptors(mrb) {
+            open().map_err(|_| err)
+        } else {
+            Err(err)
         }
-        mrb.gc_start();
-        open().map_err(|_| err)
     })
 }
 
-/// Collects the files and sockets a script let go of, if it may have any,
-/// before a call that traps for want of a descriptor and so leaves no failure
-/// for `retry_after_gc` to see.
-pub(crate) fn collect_descriptors(mrb: &Mrb) {
-    if descriptors::holds_opened() {
-        mrb.gc_start();
+/// Collects the files and sockets a script let go of, if it may have any, and
+/// answers whether that closed one. A call that traps for want of a
+/// descriptor leaves no failure for `retry_after_gc` to see, so it collects
+/// first.
+pub(crate) fn collect_descriptors(mrb: &Mrb) -> bool {
+    let held = descriptors::count_opened();
+    if held == 0 {
+        return false;
     }
+    mrb.gc_start();
+    descriptors::count_opened() < held
 }
 
 /// Whether an open failed for want of a descriptor: `EMFILE` and `ENFILE` as
