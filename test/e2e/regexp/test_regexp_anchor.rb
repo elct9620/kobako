@@ -35,6 +35,17 @@ class TestRegexpAnchor < Minitest::Test
                  "a repeated line over 150 KB of lines must match them all within the default memory_limit"
   end
 
+  # CRuby answers 79,998 to the last.
+  # @behavior RX-367
+  def test_a_long_match_up_to_a_final_newline_stands_as_found
+    {
+      '("l\n" * 40_000)[/(?:^.*\n?)+/].size' => 80_000,
+      '[3, 40_000].map { |lines| ("l\n" * lines)[/(?:l\n)*^/].size }' => [4, 80_000]
+    }.each do |code, expected|
+      assert_equal expected, eval_regexp(code), "#{code} must answer within the default memory_limit"
+    end
+  end
+
   # @behavior RX-335
   def test_the_end_anchor_passes_over_one_final_newline
     assert_equal [0, 0, nil, 2],

@@ -182,27 +182,27 @@ fn substitute_all(
     require_replacement(mrb, replacement)?;
     let re = regexp::literal_regexp(mrb, pattern)?;
     let subject = Subject::new(mrb, regexp::obj_as_string(mrb, self_)?)?;
-    let out = mrb.str_buf_new(subject.len())?;
+    let mut out = StrBuf::new(mrb, subject.len())?;
     let mut last: Option<regexp::MatchSpan> = None;
     let end_of = |span: &Option<regexp::MatchSpan>| span.as_ref().map_or(0, |span| span.whole.1);
     for span in regexp::matches(mrb, re, &subject) {
         let span = span?;
-        let mut part = String::from(&subject[end_of(&last)..span.whole.0]);
-        part.push_str(&in_arena_scope(mrb, || {
+        out.push(mrb, &subject[end_of(&last)..span.whole.0])?;
+        let part = in_arena_scope(mrb, || {
             if block.is_some() {
                 regexp::set_span_globals(mrb, re, &subject, &span)?;
             }
             replace_span(mrb, re, &subject, &span, block, replacement)
-        })?);
-        out.cat(mrb, part.as_bytes())?;
+        })?;
+        out.push(mrb, &part)?;
         last = Some(span);
     }
     regexp::settle_span_globals(mrb, re, &subject, last.as_ref())?;
     if last.is_none() {
         return Ok(None);
     }
-    out.cat(mrb, &subject.as_bytes()[end_of(&last)..])?;
-    Ok(Some(out.as_value()))
+    out.push(mrb, &subject[end_of(&last)..])?;
+    Ok(Some(out.string.as_value()))
 }
 
 fn str_sub(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
@@ -240,14 +240,45 @@ fn substitute_first(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Option<Va
     let (start, end) = span.whole;
     let part = replace_span(mrb, re, &subject, span, block, replacement)?;
     let pieces = [&subject[..start], &part, &subject[end..]];
-    let len: usize = pieces.iter().map(|piece| piece.len()).sum();
-    // One byte more than the text, or mruby doubles a buffer left no room
-    // past its end.
-    let out = mrb.str_buf_new(len + 1)?;
+    let mut out = StrBuf::new(mrb, pieces.iter().map(|piece| piece.len()).sum())?;
     for piece in pieces {
-        out.cat(mrb, piece.as_bytes())?;
+        out.push(mrb, piece)?;
     }
-    Ok(Some(out.as_value()))
+    Ok(Some(out.string.as_value()))
+}
+
+/// The largest buffer mruby gives a String, one less than
+/// `MRB_STR_LENGTH_MAX`.
+const MAX_STR_CAPACITY: usize = 1024 * 1024 - 1;
+
+/// A String built piece by piece up to the longest mruby holds. mruby doubles
+/// a buffer with no room left, and refuses one doubled past its bound though
+/// the text would fit.
+struct StrBuf {
+    string: RString,
+    capacity: usize,
+}
+
+impl StrBuf {
+    /// Holds `len` bytes before it grows, and the one mruby keeps past them.
+    fn new(mrb: &Mrb, len: usize) -> Result<Self, Error> {
+        let capacity = len + 1;
+        Ok(Self {
+            string: mrb.str_buf_new(capacity)?,
+            capacity,
+        })
+    }
+
+    fn push(&mut self, mrb: &Mrb, text: &str) -> Result<(), Error> {
+        let len = self.string.len() + text.len();
+        if len >= self.capacity && len < MAX_STR_CAPACITY {
+            self.capacity = (self.capacity * 2).clamp(len + 1, MAX_STR_CAPACITY);
+            let grown = mrb.str_buf_new(self.capacity)?;
+            grown.buf_append(mrb, self.string)?;
+            self.string = grown;
+        }
+        self.string.cat(mrb, text.as_bytes())
+    }
 }
 
 /// A replacement is a Hash or a String; anything else is refused before

@@ -11,7 +11,6 @@
 
 mod calls;
 mod classes;
-mod emptiness;
 mod fold;
 mod pieces;
 mod repeat;
@@ -20,7 +19,6 @@ mod set;
 use std::fmt::Write as _;
 use std::ops::Range;
 
-use emptiness::Emptiness;
 use pieces::{Charset, Piece, Pieces};
 use repeat::Quantity;
 use set::FoldedSet;
@@ -58,21 +56,12 @@ pub(crate) fn parse_flag_string(flags: &str) -> Option<i64> {
 
 /// A source as the engine's pattern.
 pub(crate) struct Translated {
-    /// Matches wherever MRI does. With an `exact` beside it, it may match
-    /// where MRI does not, and never starts later.
+    /// Matches wherever MRI does. With an `exact` beside it, its `^` may also
+    /// match after a final newline, where MRI's does not.
     pub(crate) pattern: String,
-    /// `None` when `pattern` answers as MRI does.
-    pub(crate) exact: Option<Exact>,
-}
-
-/// The pattern that answers as MRI does and gives up the engine's linear
-/// matching for it: its `^` never matches after a final newline, and its
-/// repeats end at a pass that takes nothing.
-pub(crate) struct Exact {
-    pub(crate) pattern: String,
-    /// Whether any match may differ. Otherwise only one reaching the end of a
-    /// text that ends in a newline may, by a `^` there.
-    pub(crate) anywhere: bool,
+    /// The pattern whose `^` never matches there, which gives up the engine's
+    /// linear matching for it. `None` when `pattern` has no such `^`.
+    pub(crate) exact: Option<String>,
 }
 
 /// The engine's pattern, or MRI's reason for refusing the source.
@@ -82,7 +71,7 @@ pub(crate) struct Exact {
 /// the exact pattern is the only one.
 pub(crate) fn pattern(source: &str, options: i64) -> Result<Translated, String> {
     let linear = write_pattern(source, options, None)?;
-    if !linear.may_end_early && !linear.bare_line_starts.contains(&true) {
+    if !linear.bare_line_starts.contains(&true) {
         return Ok(Translated {
             pattern: linear.text,
             exact: None,
@@ -98,19 +87,17 @@ pub(crate) fn pattern(source: &str, options: i64) -> Result<Translated, String> 
         } else {
             Translated {
                 pattern: linear.text,
-                exact: Some(Exact {
-                    pattern: exact,
-                    anywhere: linear.may_end_early,
-                }),
+                exact: Some(exact),
             }
         },
     )
 }
 
 /// Whether the source holds what the linear matcher has none of: a
-/// look-around, `\Z` among them, an atomic or possessive part, a condition, a
-/// reference, `\G` or `\K`. Each but the reference also lets text outside a
-/// match decide it, so no first search could be trusted to find MRI's.
+/// look-around, `\Z` among them, an atomic or possessive part, `\R` and `\X`
+/// among them, a condition, a reference, `\G` or `\K`. Each but the reference
+/// also lets text outside a match decide it, so no first search could be
+/// trusted to find MRI's.
 fn gives_up_linear_matching(source: &str, extended: bool) -> bool {
     let mut after_repeat = false;
     Pieces::new(source, extended, 0).any(|piece| {
@@ -127,7 +114,7 @@ fn gives_up_linear_matching(source: &str, extended: bool) -> bool {
                     letter,
                     in_class: false,
                     ..
-                } => matches!(letter, 'G' | 'K' | 'Z'),
+                } => matches!(letter, 'G' | 'K' | 'R' | 'X' | 'Z'),
                 _ => false,
             }
     })
@@ -136,8 +123,6 @@ fn gives_up_linear_matching(source: &str, extended: bool) -> bool {
 /// A source written once, and where it may differ from MRI.
 struct Written {
     text: String,
-    /// Whether an empty pass may end a repeat ahead of a later choice.
-    may_end_early: bool,
     /// For each `^` in turn, whether it may match with no text after it, as
     /// one after a final newline would.
     bare_line_starts: Vec<bool>,
@@ -145,8 +130,8 @@ struct Written {
 
 /// The engine's multiline flag is always set so `^` / `$` match per line as
 /// in Ruby; Ruby's `/m` maps to the engine's `s` (DOTALL) flag. With
-/// `bare_line_starts` the text is exact, each `^` that says so and each
-/// repeat matching as MRI's.
+/// `bare_line_starts` the text is exact, each `^` that says so matching as
+/// MRI's.
 fn write_pattern(
     source: &str,
     options: i64,
@@ -221,10 +206,10 @@ struct OpenGroup {
     body_start: usize,
     owed_closes: usize,
     kind: GroupKind,
-    /// What its alternatives before the one being read may take, and what the
-    /// units of that one may.
-    earlier: Option<Emptiness>,
-    current: Emptiness,
+    /// Whether an alternative before the one being read may take no text, and
+    /// whether that one may.
+    earlier_may_be_empty: Option<bool>,
+    may_be_empty: bool,
     /// Each `^` with no text after it yet, by its turn: those of the
     /// alternatives before, and those of the one being read.
     earlier_line_starts: Vec<usize>,
@@ -238,20 +223,19 @@ impl OpenGroup {
             body_start,
             owed_closes: 0,
             kind,
-            earlier: None,
-            current: Emptiness::PLAIN,
+            earlier_may_be_empty: None,
+            may_be_empty: true,
             earlier_line_starts: Vec::new(),
             line_starts: Vec::new(),
         }
     }
 
-    fn emptiness(&self) -> Emptiness {
-        match (self.kind, self.earlier) {
-            (GroupKind::LookAround, _) => Emptiness::PLAIN,
+    /// Whether the group as read so far may take no text.
+    fn whole_may_be_empty(&self) -> bool {
+        match (self.kind, self.earlier_may_be_empty) {
             // A condition with one choice takes nothing where it fails.
-            (GroupKind::Condition, None) => self.current.or(Emptiness::PLAIN),
-            (_, None) => self.current,
-            (_, Some(earlier)) => earlier.or(self.current),
+            (GroupKind::LookAround, _) | (GroupKind::Condition, None) => true,
+            (_, earlier) => earlier.unwrap_or(false) || self.may_be_empty,
         }
     }
 
@@ -268,11 +252,13 @@ impl OpenGroup {
     /// An isolated option holds every alternative after it as a group of its
     /// own, so a condition that has one takes no more here.
     fn begin_alternative(&mut self) -> Result<(), String> {
-        if self.kind == GroupKind::Condition && self.earlier.is_some() && self.owed_closes == 0 {
+        let has_two_choices =
+            self.kind == GroupKind::Condition && self.earlier_may_be_empty.is_some();
+        if has_two_choices && self.owed_closes == 0 {
             return Err(pieces::INVALID_CONDITION.to_string());
         }
-        self.earlier = Some(self.emptiness());
-        self.current = Emptiness::PLAIN;
+        self.earlier_may_be_empty = Some(self.whole_may_be_empty());
+        self.may_be_empty = true;
         Ok(())
     }
 }
@@ -325,15 +311,14 @@ struct Rewriter<'n, 's> {
     /// For exact text, whether each `^` may match with no text after it.
     exact: Option<&'n [bool]>,
     /// What the text turned out to be, as `Written` tells it.
-    may_end_early: bool,
     bare_line_starts: Vec<bool>,
     out: String,
     /// The source itself comes first, so this is never empty.
     groups: Vec<OpenGroup>,
     /// Where the last repeatable unit starts in `out`.
     unit_start: Option<usize>,
-    /// What that unit may take, before any quantifier on it.
-    unit_emptiness: Emptiness,
+    /// Whether that unit may take no text, before any quantifier on it.
+    unit_may_be_empty: bool,
     /// Each `^` in that unit with no text after it yet.
     unit_line_starts: Vec<usize>,
     /// The engine refuses to repeat a look-around itself.
@@ -358,7 +343,7 @@ struct Rewriter<'n, 's> {
 /// The one quantified unit a group holds, as it stood before the group closed.
 struct GroupedRepeat {
     unit: String,
-    emptiness: Emptiness,
+    may_be_empty: bool,
     quantities: Vec<Quantity>,
 }
 
@@ -385,12 +370,11 @@ impl<'n, 's> Rewriter<'n, 's> {
             names,
             has_calls,
             exact,
-            may_end_early: false,
             bare_line_starts: Vec::new(),
             out,
             groups: vec![OpenGroup::new(0, 0, GroupKind::Plain)],
             unit_start: None,
-            unit_emptiness: Emptiness::PLAIN,
+            unit_may_be_empty: true,
             unit_line_starts: Vec::new(),
             unit_is_look_around: false,
             optional_look_around: None,
@@ -416,7 +400,6 @@ impl<'n, 's> Rewriter<'n, 's> {
         }
         Ok(Written {
             text: self.out,
-            may_end_early: self.may_end_early,
             bare_line_starts: self.bare_line_starts,
         })
     }
@@ -447,7 +430,7 @@ impl<'n, 's> Rewriter<'n, 's> {
         let writes_in_class = piece.writes_in_class();
         let begins_alternative = matches!(piece, Piece::Text("|"));
         let starts_line = matches!(piece, Piece::Text("^"));
-        let emptiness = Emptiness::of(&piece);
+        let may_be_empty = piece.may_be_empty();
         let role = self.push_piece(piece)?;
         if let Some(class) = self.folded_class.as_mut().filter(|_| writes_in_class) {
             class.written.push_str(&self.out[start..]);
@@ -485,10 +468,11 @@ impl<'n, 's> Rewriter<'n, 's> {
             }
             Role::Unit => {
                 self.unit_start = Some(start);
-                self.unit_emptiness = emptiness;
+                self.unit_may_be_empty = may_be_empty;
             }
             Role::LookAround => {
                 self.unit_start = Some(start);
+                self.unit_may_be_empty = true;
                 self.unit_is_look_around = true;
             }
             Role::Opening(kind) => {
@@ -514,13 +498,13 @@ impl<'n, 's> Rewriter<'n, 's> {
                 }
                 self.out.push_str(&")".repeat(owed + 1));
                 if let Some(group) = &group {
-                    self.unit_emptiness = group.emptiness();
+                    self.unit_may_be_empty = group.whole_may_be_empty();
                 }
                 self.unit_start = group.as_ref().map(|group| group.start);
                 self.unit_line_starts = group.map_or_else(Vec::new, OpenGroup::into_line_starts);
                 if let Some(repeat) = grouped_repeat {
                     self.quantified_unit = repeat.unit;
-                    self.unit_emptiness = repeat.emptiness;
+                    self.unit_may_be_empty = repeat.may_be_empty;
                     self.quantities = repeat.quantities;
                     self.repeat = Repeat::Settled;
                 }
@@ -533,22 +517,18 @@ impl<'n, 's> Rewriter<'n, 's> {
     /// stands in, and leaves none. One that always takes text follows each
     /// `^` before it, and none within it.
     fn settle_unit(&mut self) {
-        let emptiness = self
-            .quantities
-            .iter()
-            .fold(self.unit_emptiness, |emptiness, quantity| {
-                emptiness.repeated(*quantity)
-            });
+        let may_be_empty =
+            self.unit_may_be_empty || self.quantities.iter().any(|quantity| quantity.lower == 0);
         if let Some(group) = self.groups.last_mut() {
-            group.current = group.current.then(emptiness);
-            if !emptiness.possible {
+            group.may_be_empty &= may_be_empty;
+            if !may_be_empty {
                 for line_start in group.line_starts.drain(..) {
                     self.bare_line_starts[line_start] = false;
                 }
             }
             group.line_starts.append(&mut self.unit_line_starts);
         }
-        self.unit_emptiness = Emptiness::PLAIN;
+        self.unit_may_be_empty = true;
     }
 
     /// Whether the innermost group captures nothing and holds a look-around
@@ -556,7 +536,7 @@ impl<'n, 's> Rewriter<'n, 's> {
     fn holds_one_look_around(&self) -> bool {
         self.unit_is_look_around
             && self.groups.last().is_some_and(|group| {
-                group.earlier.is_none()
+                group.earlier_may_be_empty.is_none()
                     && self.unit_start == Some(group.body_start)
                     && self.out[group.start..group.body_start].ends_with(':')
             })
@@ -577,7 +557,7 @@ impl<'n, 's> Rewriter<'n, 's> {
         }
         Some(GroupedRepeat {
             unit: std::mem::take(&mut self.quantified_unit),
-            emptiness: self.unit_emptiness,
+            may_be_empty: self.unit_may_be_empty,
             quantities: std::mem::take(&mut self.quantities),
         })
     }
@@ -903,8 +883,7 @@ impl<'n, 's> Rewriter<'n, 's> {
     fn repeat_unit(&mut self, quantity: Quantity) {
         self.optional_look_around = None;
         let Some(start) = self.unit_start else {
-            self.out
-                .push_str(&repeat::write("", Emptiness::PLAIN, &[quantity], true).text);
+            self.out.push_str(&repeat::write("", &[quantity]));
             return;
         };
         if self.unit_is_look_around {
@@ -1009,14 +988,8 @@ impl<'n, 's> Rewriter<'n, 's> {
 
     fn write_quantified_unit(&mut self, start: usize) {
         self.out.truncate(start);
-        let repeated = repeat::write(
-            &self.quantified_unit,
-            self.unit_emptiness,
-            &self.quantities,
-            self.exact.is_some(),
-        );
-        self.out.push_str(&repeated.text);
-        self.may_end_early |= repeated.may_end_early;
+        self.out
+            .push_str(&repeat::write(&self.quantified_unit, &self.quantities));
     }
 }
 
@@ -1177,31 +1150,15 @@ mod tests {
     fn an_exact_pattern_stands_beside_one_the_linear_matcher_takes() {
         let exact = |source: &str| {
             let translated = pattern(source, 0).expect("the pattern is not refused");
-            let exact = translated
-                .exact
-                .map(|exact| (exact.pattern, exact.anywhere));
-            (translated.pattern, exact)
+            (translated.pattern, translated.exact)
         };
         let line_start = r"^(?:(?!\z)|\A)";
         assert_eq!(
-            exact("(?:a?|b)+"),
-            (
-                "(?m)(?:a?|b)+".to_string(),
-                Some(("(?m)(?:(?=)(?:a?|b))+".to_string(), true)),
-            )
-        );
-        assert_eq!(
             exact("a^"),
-            (
-                "(?m)a^".to_string(),
-                Some((format!("(?m)a{line_start}"), false))
-            )
+            ("(?m)a^".to_string(), Some(format!("(?m)a{line_start}")))
         );
         assert_eq!(exact("(?=a)a^"), (format!("(?m)(?=a)a{line_start}"), None));
-        assert_eq!(
-            exact(r"(?:a?|b)+\Z"),
-            (r"(?m)(?:(?=)(?:a?|b))+(?=\n?\z)".to_string(), None)
-        );
+        assert_eq!(exact("(?:a?|b)+"), ("(?m)(?:a?|b)+".to_string(), None));
     }
 
     // @behavior RX-169

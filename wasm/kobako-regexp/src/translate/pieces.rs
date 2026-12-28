@@ -104,6 +104,21 @@ impl<'a> Piece<'a> {
             _ => false,
         }
     }
+
+    /// Whether the piece, as a unit of its own, may match no text.
+    pub(super) fn may_be_empty(&self) -> bool {
+        matches!(
+            self,
+            Self::Text("^" | "$")
+                | Self::NumberedReference(_)
+                | Self::NamedReference { .. }
+                | Self::Escape {
+                    letter: 'A' | 'b' | 'B' | 'z' | 'Z' | 'G' | 'K',
+                    in_class: false,
+                    ..
+                }
+        )
+    }
 }
 
 /// The character set option (`d`, `a` or `u`) that decides what `\w`, `\d`,

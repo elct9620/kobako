@@ -105,6 +105,20 @@ class TestRegexpStringSubstitution < Minitest::Test
                  "a doubled backslash in a String#sub replacement must write one literal backslash"
   end
 
+  # mruby holds 1,048,574 bytes at most.
+  # @behavior RX-368
+  def test_a_substitution_answers_up_to_the_longest_string
+    {
+      '("a" * 1_048_573 + "x").gsub(/x/, "b")' => 1_048_574, '("a" * 1_048_573 + "x").sub(/x/, "b")' => 1_048_574,
+      '("a" * 300_000).gsub(/a/, "bb")' => 600_000
+    }.each do |code, size|
+      assert_equal size, eval_regexp("#{code}.size"), "#{code} must answer all #{size} bytes"
+    end
+    error = assert_raises(Kobako::SandboxError) { eval_regexp('("a" * 600_000).gsub(/a/, "bb")') }
+    assert_match(/string too long/, error.message,
+                 "a String#gsub answer of 1,200,000 bytes must be refused as too long")
+  end
+
   # CRuby falls back to the object's default description when #to_s answers
   # something other than a String, rather than refusing the substitution.
   UNRENDERABLE_REPLACEMENT = <<~RUBY

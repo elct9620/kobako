@@ -10,9 +10,11 @@ A pattern and a match never cross to the host. What crosses is a result: a subst
 
 ### CRuby fidelity
 
-The surface is a chosen subset of CRuby's `Regexp` and `MatchData` and the `String` methods around them. It follows CRuby as closely as the guest can. Within it, behavior is CRuby's unless a scenario states otherwise.
+The surface is a chosen subset of CRuby's `Regexp` and `MatchData` and the `String` methods around them. It aims to answer common patterns as CRuby does. Within it, behavior is CRuby's unless a scenario states otherwise.
 
 Security, mruby or the matching engine can force a difference. Such a difference stays, and a scenario states it. The matching engine itself stays outside this contract.
+
+The matching engine's own answer stands where only an unusual pattern tells it from CRuby's. Two things matter more than closing that gap. A match finishes in proportion to its text, and the translation stays small enough to trust.
 
 mruby stores the match global as a plain variable. Assigning it cannot refresh the globals that read through it. `Regexp.last_match=` stands in for that assignment, as the mruby regexp gems provide it.
 
@@ -2316,7 +2318,7 @@ Memoizing a compiled pattern is meant to be invisible, so its scenarios assert r
 | When | guest code matches hex or octal escapes that spell a UTF-8 character, in and out of a class |
 | Then | they read as that character, and a quantifier repeats it whole. Bytes that spell none raise `RegexpError` |
 
-## `RX-351` A repeat ends at a pass that takes nothing
+## `RX-351` A repeat may go on past a pass that takes nothing, where CRuby ends it
 
 | Attribute | Value |
 | --- | --- |
@@ -2327,7 +2329,7 @@ Memoizing a compiled pattern is meant to be invisible, so its scenarios assert r
 | --- | --- |
 | Given | a Sandbox over the regexp-capable Guest Binary |
 | When | guest code repeats a group whose earlier choice may take nothing, as `(?:a?\|b)+` |
-| Then | the repeat ends there and never tries the later choice, as CRuby's does |
+| Then | the repeat takes the later choice where it matches, so the match may hold more text than CRuby's. A pattern that backtracks may end as CRuby's does |
 
 ## `RX-352` An open interval counts its passes where CRuby may not
 
@@ -2339,7 +2341,7 @@ Memoizing a compiled pattern is meant to be invisible, so its scenarios assert r
 | --- | --- |
 | Given | a Sandbox over the regexp-capable Guest Binary |
 | When | guest code matches a group whose first choice takes nothing, repeated `{2,}` |
-| Then | the count is met before the repeat ends. CRuby drops the count at an empty pass once the group is long |
+| Then | the count is met. CRuby drops the count at an empty pass once the group is long |
 
 ## `RX-353` A bracket right after an intersection closes the class
 
@@ -2425,7 +2427,7 @@ Memoizing a compiled pattern is meant to be invisible, so its scenarios assert r
 | When | guest code matches `[A[x]-Z]` against `-` and against `B` |
 | Then | the hyphen alone matches, where CRuby ranges from the character before the nested class |
 
-## `RX-363` A repeat over what may take nothing fails without backtracking
+## `RX-363` A repeat over what may take nothing is matched without backtracking
 
 | Attribute | Value |
 | --- | --- |
@@ -2435,8 +2437,8 @@ Memoizing a compiled pattern is meant to be invisible, so its scenarios assert r
 | Step | Statement |
 | --- | --- |
 | Given | a Sandbox over the regexp-capable Guest Binary |
-| When | guest code repeats a group whose earlier choice may take nothing, over text that has no match |
-| Then | it answers no match and never reaches the engine's bound, unless the pattern holds what always backtracks |
+| When | guest code repeats a group whose earlier choice may take nothing, over text it matches or does not |
+| Then | it never reaches the engine's bound, unless the pattern holds what always backtracks |
 
 ## `RX-364` Lines matched to a final newline are matched without backtracking
 
@@ -2450,3 +2452,17 @@ Memoizing a compiled pattern is meant to be invisible, so its scenarios assert r
 | Given | a regexp-capable guest under the default `memory_limit`, and 150 KB of lines ending in a newline |
 | When | guest code matches them all by a repeated line, each a line start with text after it |
 | Then | the match holds every line and fits the memory |
+
+## `RX-367` A long match may start a line after the final newline
+
+| Attribute | Value |
+| --- | --- |
+| refines | `RX-334` |
+| relates | `RX-364` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a regexp-capable guest under the default `memory_limit` |
+| When | guest code matches more than 8 KiB up to a line start after the text's final newline |
+| Then | the match stands as found without backtracking, rather than exhaust the memory. A shorter one starts no line there, as CRuby's does |
+

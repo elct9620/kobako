@@ -25,15 +25,13 @@ class TestRegexpRepeat < Minitest::Test
                  "a repeated group through a match must capture the last text it took"
   end
 
+  # CRuby answers "a", "1", and "a".
   # @behavior RX-351
-  def test_a_repeat_ends_at_a_pass_that_takes_nothing
-    {
-      '"ab"[/(?:a?|b)+/]' => "a", '"1,2;"[/(?:\d*|,)*/]' => "1", '"ab"[/(?:a??)+/]' => "",
-      '"ab"[/(a?|b)+/]' => "a", '"ab"[/(?:b|a?)+/]' => "ab", '"aab"[/(?:(?:a|\b)|b)+b/]' => "aab"
-    }.each do |code, expected|
-      assert_equal expected, eval_regexp(code),
-                   "#{code} must end its repeat at the first pass that takes nothing, as CRuby does"
-    end
+  def test_a_repeat_goes_on_past_a_pass_that_takes_nothing
+    { '"ab"[/(?:a?|b)+/]' => "ab", '"1,2;"[/(?:\d*|,)*/]' => "1,2", '"ab"[/(a?|b)+/]' => "ab" }
+      .each do |code, expected|
+        assert_equal expected, eval_regexp(code), "#{code} must take the later choice where the earlier takes nothing"
+      end
   end
 
   # @behavior RX-363
@@ -43,6 +41,16 @@ class TestRegexpRepeat < Minitest::Test
       '("foo-bar-" * 500 + "!").match?(/\A(?:\w*|-)*\z/) || nil'
     ].each do |code|
       assert_nil eval_regexp(code), "#{code} must answer no match, as CRuby does, rather than raise RegexpError"
+    end
+  end
+
+  # @behavior RX-363
+  def test_a_repeat_over_what_may_take_nothing_matches_without_backtracking
+    {
+      '(%(") + "a" * 5_000)[/"(?:[^"]*|\\\\.)*"|\S+/].size' => 5_001,
+      '(%(") + "a" * 900_000 + %("))[/"(?:[^"]*|\\\\.)*"/].size' => 900_002
+    }.each do |code, size|
+      assert_equal size, eval_regexp(code), "#{code} must match as CRuby does, rather than raise or pass the memory"
     end
   end
 
