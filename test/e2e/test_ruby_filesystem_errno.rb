@@ -98,6 +98,42 @@ class TestE2ERubyFilesystemErrno < Minitest::Test
                  "spells must raise Errno::EILSEQ in the script"
   end
 
+  # A Ruby Filesystem whose open and children raise Errno::EIO, each call kept.
+  class FailsEachCall
+    Stat = Data.define(:directory?, :size, :ino)
+
+    attr_reader :asked
+
+    def initialize = @asked = []
+    def open(*) = refuse(:open)
+    def children(*) = refuse(:children)
+    def stat(path) = Stat.new(path.empty?, 0, path.empty? ? 1 : 2)
+
+    private
+
+    def refuse(call)
+      @asked << call
+      raise Errno::EIO
+    end
+  end
+
+  HOLDS_ONE_OPEN = 'held = File.open("/held/a"); begin; %s; rescue Errno::EIO; held.closed?; end'
+
+  # A failure for want of a descriptor reads as EIO too, which the guest asks
+  # past once a file it let go of closed.
+  # @behavior RF-049
+  def test_a_ruby_filesystem_that_fails_a_call_is_asked_once
+    { 'File.open("/data/note")' => :open, 'Dir.children("/data")' => :children }.each do |script, call|
+      filesystem = FailsEachCall.new
+      box = Kobako::Sandbox.new(wasm_path: REAL_WASM).mount("/data", filesystem)
+                           .mount("/held", Kobako::Filesystem::Tmpfs.new("a" => ""))
+      rescued = box.eval(format(HOLDS_ONE_OPEN, script)).value
+
+      assert_equal [false, [call]], [rescued, filesystem.asked],
+                   "#{script} on a Ruby Filesystem whose #{call} raises Errno::EIO must raise it, asking that once"
+    end
+  end
+
   private
 
   def rescued_class(error) = read_class(RaisesOnOpen.new(error))

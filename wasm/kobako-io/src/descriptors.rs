@@ -71,12 +71,14 @@ pub(crate) fn remember(fd: RawFd) {
     open.openings.insert(fd, Opening { id, holders: 0 });
 }
 
-/// Whether this guest holds any descriptor it opened, past the standard three.
-pub(crate) fn holds_opened() -> bool {
+/// How many descriptors this guest opened and still holds, past the standard
+/// three.
+pub(crate) fn count_opened() -> usize {
     open_descriptors()
         .openings
         .keys()
-        .any(|&fd| !is_standard(fd))
+        .filter(|&&fd| !is_standard(fd))
+        .count()
 }
 
 /// A descriptor held in common by every value standing for it: a file or a
