@@ -153,6 +153,7 @@ Each check stops a release that would otherwise publish a wrong set of gems whil
 | Check | Guards against |
 |---|---|
 | a pinned RubyGems packages the gems | a new RubyGems changing the gems on release day |
+| the pinned Rust builds the ext | a new stable Rust the build image cannot link |
 | each platform builds one gem per Ruby plus one | a RubyGems before 4.1 building the multi-ABI gem alone |
 | each kind of gem runs one Invocation on its host | an ext that fails to load, or a missing Guest Binary |
 
