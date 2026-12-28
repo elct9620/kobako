@@ -44,6 +44,7 @@ fn call_entrypoint<G: crate::MrbGuest>(
 ) -> Result<Outcome<OkMessage>, Panic> {
     use super::{boot, panic};
     use crate::codec::PayloadCodec;
+    use crate::refusal::Position;
     use beni::{Module, ReprValue};
 
     boot::enter::<G>(kobako, preamble)?;
@@ -52,12 +53,8 @@ fn call_entrypoint<G: crate::MrbGuest>(
     // A payload the codec cannot read rejects here, before entrypoint
     // resolution: a request that is both unreadable and aimed at a
     // missing entrypoint reports the payload, not the entrypoint miss.
-    let arguments = G::Codec::decode_run_arguments(kobako, run.payload).map_err(|err| {
-        panic::to_panic(&crate::refusal::at(
-            crate::refusal::Position::RunArguments,
-            err,
-        ))
-    })?;
+    let arguments = G::Codec::decode_run_arguments(kobako, run.payload)
+        .map_err(|err| panic::codec_panic(kobako, Position::RunArguments, err))?;
 
     // Resolve entrypoint Symbol against top-level `Object`. The whole
     // dispatch — const lookup, `respond_to?(:call)` gate,

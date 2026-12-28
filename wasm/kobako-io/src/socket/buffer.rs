@@ -71,7 +71,7 @@ fn refill(mrb: &Mrb, source: &dyn SocketIo, wait: Wait) -> Result<Poll<bool>, Er
     }
     Ok(match source.receive(mrb, MAX_READ, wait)? {
         Poll::Ready(Some(bytes)) => {
-            *source.io().rbuf.borrow_mut() = bytes;
+            *source.io().rbuf.borrow_mut() = bytes.into();
             Poll::Ready(true)
         }
         Poll::Ready(None) => Poll::Ready(false),
@@ -217,7 +217,7 @@ impl LineSource for SocketLines {
             return Ok(false);
         }
         let mut held = source.io().rbuf.borrow_mut();
-        let taken = take(&held);
+        let taken = take(held.make_contiguous());
         held.drain(..taken);
         Ok(true)
     }
@@ -238,19 +238,10 @@ fn socket_readline(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Err
     }
 }
 
-/// The next byte, waiting for one, without taking it; `None` at the end.
-fn peek_byte(mrb: &Mrb, source: &dyn SocketIo) -> Result<Option<u8>, Error> {
-    ready_of(refill(mrb, source, Wait::Blocking)?);
-    Ok(source.io().rbuf.borrow().first().copied())
-}
-
-/// The next byte, taking it; `None` at the end.
+/// The next byte, waiting for one; `None` at the end.
 fn take_byte(mrb: &Mrb, source: &dyn SocketIo) -> Result<Option<u8>, Error> {
-    let byte = peek_byte(mrb, source)?;
-    if byte.is_some() {
-        source.io().rbuf.borrow_mut().remove(0);
-    }
-    Ok(byte)
+    ready_of(refill(mrb, source, Wait::Blocking)?);
+    Ok(source.io().rbuf.borrow_mut().pop_front())
 }
 
 /// The next character, one byte, as a socket reads in binary mode, which
@@ -315,11 +306,8 @@ fn socket_each_byte(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
 /// Put `bytes` back before what the buffer holds, for the next read to take
 /// first.
 fn push_back(source: &dyn SocketIo, bytes: &[u8]) {
-    source
-        .io()
-        .rbuf
-        .borrow_mut()
-        .splice(0..0, bytes.iter().copied());
+    let mut held = source.io().rbuf.borrow_mut();
+    bytes.iter().rev().for_each(|&byte| held.push_front(byte));
 }
 
 /// `ungetc(string)` puts `string`, or the byte an Integer numbers, back for

@@ -33,7 +33,8 @@ module Kobako
 
     UNMATCHABLE_RULES = [
       { method: :any, path: "admin" }, { method: :any, path: "" }, { method: "GET ", path: "/admin" },
-      { method: "*", path: "/admin" }, { method: :any, path: "/admin?all=1" }, { method: :any, path: "/admin**" }
+      { method: "*", path: "/admin" }, { method: :any, path: "/admin?all=1" }, { method: :any, path: "/admin**" },
+      { method: :any, path: "*" }
     ].freeze
 
     # @behavior NW-313

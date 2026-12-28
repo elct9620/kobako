@@ -4,8 +4,6 @@
 
 use std::fmt::Write as _;
 
-use super::emptiness::Emptiness;
-
 /// One quantifier: how often it repeats, and how. `upper` is `None` without a
 /// bound.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -98,21 +96,8 @@ const FOLDS: [[Fold; 6]; 6] = {
 /// A possessive quantifier is a quantifier MRI folds like any other, then
 /// makes atomic, so the stack under it folds first and the atomic group is
 /// a new unit.
-///
-/// `ends_early` says whether a repeat is to end at a pass that takes nothing
-/// ahead of a later choice, which keeps it from the linear matcher.
-pub(super) fn write(
-    unit: &str,
-    emptiness: Emptiness,
-    quantities: &[Quantity],
-    ends_early: bool,
-) -> Repeated {
-    let mut text = Repeated {
-        text: unit.to_string(),
-        emptiness,
-        ends_early,
-        may_end_early: false,
-    };
+pub(super) fn write(unit: &str, quantities: &[Quantity]) -> String {
+    let mut text = unit.to_string();
     let mut current: Option<Quantity> = None;
     for &quantity in quantities {
         let outer = Quantity {
@@ -125,49 +110,20 @@ pub(super) fn write(
         });
         if quantity.possessive {
             if let Some(folded) = current.take() {
-                text.repeat(folded);
+                folded.write(&mut text);
             }
-            text.wrap("(?>");
+            text = format!("(?>{text})");
         }
     }
     if let Some(quantity) = current {
-        text.repeat(quantity);
+        quantity.write(&mut text);
     }
     text
 }
 
-/// A unit's text as quantifiers are written after it.
-pub(super) struct Repeated {
-    pub(super) text: String,
-    emptiness: Emptiness,
-    ends_early: bool,
-    /// Whether a repeat written is one an empty pass may end early.
-    pub(super) may_end_early: bool,
-}
-
-impl Repeated {
-    /// Writes `quantity` after the text. A repeat to end at an empty pass
-    /// holds an empty look-ahead, which keeps it from the linear matcher.
-    fn repeat(&mut self, quantity: Quantity) {
-        if quantity.upper.is_none() && self.emptiness.comes_early() {
-            self.may_end_early = true;
-            if self.ends_early {
-                self.wrap("(?:(?=)");
-            }
-        }
-        quantity.write(&mut self.text);
-        self.emptiness = self.emptiness.repeated(quantity);
-    }
-
-    fn wrap(&mut self, opener: &str) {
-        self.text.insert_str(0, opener);
-        self.text.push(')');
-    }
-}
-
 /// Folds `outer` over `text` already repeated by `inner`, leaving in `text`
 /// the unit the answer repeats.
-fn fold(text: &mut Repeated, inner: Quantity, outer: Quantity) -> Quantity {
+fn fold(text: &mut String, inner: Quantity, outer: Quantity) -> Quantity {
     let outer = bound_by_inner_star(inner, outer);
     let folded = match (inner.popular(), outer.popular()) {
         (Some(row), Some(column)) => FOLDS[row][column],
@@ -179,13 +135,12 @@ fn fold(text: &mut Repeated, inner: Quantity, outer: Quantity) -> Quantity {
         Fold::LazyStar => Quantity::lazy(0, None),
         Fold::LazyOptional => Quantity::lazy(0, Some(1)),
         Fold::LazyOptionalPlus => {
-            text.repeat(Quantity::greedy(1, None));
-            text.wrap("(?:");
+            *text = format!("(?:{text}+)");
             Quantity::lazy(0, Some(1))
         }
         Fold::AsIs => {
-            text.repeat(inner);
-            text.wrap("(?:");
+            inner.write(text);
+            *text = format!("(?:{text})");
             outer
         }
     }
@@ -211,43 +166,6 @@ mod tests {
     const STAR: Quantity = Quantity::greedy(0, None);
     const OPTIONAL: Quantity = Quantity::greedy(0, Some(1));
     const LAZY_PLUS: Quantity = Quantity::lazy(1, None);
-
-    /// `unit` as one that always takes text.
-    fn write(unit: &str, quantities: &[Quantity]) -> String {
-        super::write(unit, Emptiness::default(), quantities, true).text
-    }
-
-    #[test]
-    fn keeps_a_repeat_to_end_early_from_the_linear_matcher() {
-        let optional_first = Emptiness::PLAIN.or(Emptiness::default());
-        for (unit, emptiness, quantity, ending, matching, may_end_early) in [
-            (
-                "(?:|a)",
-                optional_first,
-                STAR,
-                "(?:(?=)(?:|a))*",
-                "(?:|a)*",
-                true,
-            ),
-            (
-                "(?:|a)",
-                optional_first,
-                OPTIONAL,
-                "(?:|a)?",
-                "(?:|a)?",
-                false,
-            ),
-            (r"\b", Emptiness::PLAIN, STAR, r"\b*", r"\b*", false),
-        ] {
-            for (ends_early, text) in [(true, ending), (false, matching)] {
-                let written = super::write(unit, emptiness, &[quantity], ends_early);
-                assert_eq!(
-                    (written.text.as_str(), written.may_end_early),
-                    (text, may_end_early)
-                );
-            }
-        }
-    }
 
     #[test]
     fn folds_a_quantifier_over_another_as_onigmo_does() {

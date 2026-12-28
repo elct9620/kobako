@@ -223,6 +223,8 @@ struct Activation {
     /// How many errors `pending_error` was left with, so a callback knows
     /// whether it left one.
     errors_left: AtomicUsize,
+    /// What a guest block of the run handed its service as it ended the run.
+    ended_by: PendingErrorSlot,
     /// The guest thread the run took, until its guest starts.
     guest: Mutex<Option<GuestThread>>,
     /// The mailboxes the run shares with its guest, once its caller serves it.
@@ -240,6 +242,7 @@ impl Activation {
             pending_error: PendingErrorSlot::default(),
             pending: Arc::default(),
             errors_left: AtomicUsize::new(0),
+            ended_by: PendingErrorSlot::default(),
             mailboxes: OnceLock::new(),
         }
     }
@@ -285,6 +288,7 @@ impl RunState {
                 }
             });
         }
+        drop(activation.ended_by.take());
         activation.take()
     }
 
@@ -799,8 +803,19 @@ impl BlockRun {
     /// the service does with it.
     pub(super) fn end(&self) -> Option<PendingError> {
         let pending_error = self.0.take()?;
+        self.0.ended_by.replace(pending_error.error().clone());
         self.0.task.interrupt();
         Some(pending_error)
+    }
+
+    /// The exception that ended the block's run, for the block to raise where a
+    /// service calls it again, so an `ensure` doing so does not lose it. `None`
+    /// for a `throw` or a `Thread`'s end, as Ruby starts neither a second time.
+    pub(super) fn ended_by(&self) -> Option<MagnusError> {
+        self.0
+            .ended_by
+            .error()
+            .filter(|error| error.value().is_some())
     }
 }
 
@@ -891,26 +906,33 @@ pub(super) fn set_pending_unless_standard(
     Ok(())
 }
 
-/// What `result` answers, as `Result::ok`, for a question whose failure the
+/// What `question` answers, as `Result::ok`, for one whose failure the
 /// callback reads as no answer: an interrupt that landed as Ruby was asked is
 /// no such failure, and is left pending.
-pub(super) fn ok_or_set_pending<T>(ruby: &Ruby, result: Result<T, MagnusError>) -> Option<T> {
-    ok_unless_interrupted(ruby, result, &mut set_pending)
+pub(super) fn ok_or_set_pending<T>(
+    ruby: &Ruby,
+    question: impl FnOnce() -> Result<T, MagnusError>,
+) -> Option<T> {
+    ok_unless_interrupted(ruby, question, &mut set_pending)
 }
 
-/// What `ok_or_set_pending` answers, the interrupt handed to `interrupted`.
+/// What `ok_or_set_pending` answers, the interrupt handed to `interrupted`. A
+/// jump an earlier question was interrupted by keeps its target while this
+/// one runs.
 pub(super) fn ok_unless_interrupted<T>(
     ruby: &Ruby,
-    result: Result<T, MagnusError>,
+    question: impl FnOnce() -> Result<T, MagnusError>,
     interrupted: &mut dyn FnMut(MagnusError),
 ) -> Option<T> {
-    result
-        .map_err(|error| {
-            if !error.is_kind_of(ruby.exception_standard_error()) {
-                interrupted(error);
-            }
-        })
-        .ok()
+    let interrupt_of = |answer: &Result<T, MagnusError>| {
+        let error = answer.as_ref().err()?;
+        (!error.is_kind_of(ruby.exception_standard_error())).then(|| error.clone())
+    };
+    let answer = gvl::keep_jump_unless(question, interrupt_of);
+    if let Some(interrupt) = interrupt_of(&answer) {
+        interrupted(interrupt);
+    }
+    answer.ok()
 }
 
 /// Take the interrupts this `Thread` has, as `rb_thread_check_ints` does,
@@ -937,19 +959,17 @@ pub(super) fn set_pending(error: MagnusError) {
     activation.pending.store(true, Ordering::SeqCst);
 }
 
-/// How many errors the innermost run was left with, for `jump_left_since`.
+/// How many errors the innermost run was left with, for `error_left_since`.
 pub(super) fn errors_left() -> usize {
     innermost_activation().map_or(0, |activation| {
         activation.errors_left.load(Ordering::SeqCst)
     })
 }
 
-/// The jump the innermost run holds, where it was left with it since
+/// The error the innermost run holds, where it was left with it since
 /// `errors_left` answered `before`.
-pub(super) fn jump_left_since(before: usize) -> Option<MagnusError> {
-    (errors_left() != before)
-        .then(|| gvl::jump_of(&held_error()?))
-        .flatten()
+pub(super) fn error_left_since(before: usize) -> Option<MagnusError> {
+    (errors_left() != before).then(held_error).flatten()
 }
 
 /// Whether the run has an error pending for the host, asked on the run's caller or

@@ -1233,3 +1233,28 @@ disable_file flag -> no File constant
 | Given | a file whose lines end in `\r\n` |
 | When | the script opens it `rt` and reads it |
 | Then | each `\r` comes with its line, where CRuby reads `\r\n` as `\n` |
+
+## `FL-127` A path joins an Array nested to any depth
+
+| Attribute | Value |
+| --- | --- |
+| refines | `FL-083` |
+| relates | `IO-090` |
+
+| Step | Statement |
+| --- | --- |
+| Given | an Array nested 20,000 levels deep, and one that holds itself |
+| When | the script hands each to `File.join` |
+| Then | the first answers the joined path. The second raises `ArgumentError`, as CRuby's does |
+
+## `FL-128` A file read whole past the memory is the memory's refusal
+
+| Attribute | Value |
+| --- | --- |
+| relates | `CD-063`, `S-339` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a file larger than the invocation's `memory_limit` |
+| When | the script reads it whole |
+| Then | the script meets `NoMemoryError`, and left alone it ends the run as `Kobako::MemoryLimitError` |

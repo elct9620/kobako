@@ -130,8 +130,6 @@ pub struct Decoder<'a> {
     input: &'a [u8],
     cursor: &'a [u8],
     budget: Option<usize>,
-    /// How many values were read, whatever the budget charged for them.
-    values_read: usize,
 }
 
 impl<'a> Decoder<'a> {
@@ -140,15 +138,13 @@ impl<'a> Decoder<'a> {
             input,
             cursor: input,
             budget: None,
-            values_read: 0,
         }
     }
 
     /// Refuse to read more than `budget` values in all, each array, map,
-    /// key, and element counting as one, and what a map key holds once more,
-    /// each 64 of its bytes counting as a value, as a host hashes it. A key
-    /// holding a NaN counts whole once more for
-    /// each such key the map already holds. `None` reads without a budget.
+    /// key, and element counting as one. `None` reads without a budget. What
+    /// a visitor's own objects cost beyond that, as a hash table comparing
+    /// its keys, is the visitor's to bound.
     pub fn with_value_budget(mut self, budget: Option<usize>) -> Self {
         self.budget = budget;
         self
@@ -164,7 +160,7 @@ impl<'a> Decoder<'a> {
 
     /// Read the next value, handing it to `visitor`.
     pub fn read<V: Visitor>(&mut self, visitor: V) -> Result<V::Value, Error> {
-        self.read_any(visitor, 0).map(|(value, _)| value)
+        self.read_any(visitor, 0)
     }
 
     /// Refuse any bytes left. Every payload is exactly one msgpack value, so
@@ -179,23 +175,22 @@ impl<'a> Decoder<'a> {
         Ok(())
     }
 
-    /// Read one value and whether it is a NaN or holds one anywhere inside.
+    /// Read one value.
     ///
     /// Recursing past `MAX_NESTING_DEPTH` is refused as a clean error, so a
     /// deeply nested payload cannot overflow the wasm stack. Each value read
     /// spends one of the budget, so a payload cannot build more than it allows.
-    fn read_any<V: Visitor>(
-        &mut self,
-        visitor: V,
-        depth: usize,
-    ) -> Result<(V::Value, bool), Error> {
+    fn read_any<V: Visitor>(&mut self, visitor: V, depth: usize) -> Result<V::Value, Error> {
         if depth > MAX_NESTING_DEPTH {
             return Err(Error::Malformed("nesting exceeds maximum depth"));
         }
-        spend(&mut self.budget, 1)?;
-        self.values_read += 1;
+        if let Some(left) = &mut self.budget {
+            *left = left.checked_sub(1).ok_or(Error::Malformed(
+                "payload holds more values than its budget",
+            ))?;
+        }
         let marker = read_marker(&mut self.cursor).map_err(|_| Error::Truncated)?;
-        let value = match marker {
+        Ok(match marker {
             Marker::Null => visitor.visit_unit()?,
             Marker::True => visitor.visit_bool(true)?,
             Marker::False => visitor.visit_bool(false)?,
@@ -217,14 +212,8 @@ impl<'a> Decoder<'a> {
             Marker::I32 => visitor.visit_i64(i64::from(self.cursor.read_data_i32()?))?,
             Marker::I64 => visitor.visit_i64(self.cursor.read_data_i64()?)?,
 
-            Marker::F32 => {
-                let f = f64::from(self.cursor.read_data_f32()?);
-                return Ok((visitor.visit_f64(f)?, f.is_nan()));
-            }
-            Marker::F64 => {
-                let f = self.cursor.read_data_f64()?;
-                return Ok((visitor.visit_f64(f)?, f.is_nan()));
-            }
+            Marker::F32 => visitor.visit_f64(f64::from(self.cursor.read_data_f32()?))?,
+            Marker::F64 => visitor.visit_f64(self.cursor.read_data_f64()?)?,
 
             Marker::FixStr(len) => self.read_str_body(visitor, len as usize)?,
             Marker::Str8 => {
@@ -253,24 +242,24 @@ impl<'a> Decoder<'a> {
                 visitor.visit_bytes(self.take(len)?)?
             }
 
-            Marker::FixArray(len) => return self.read_seq(visitor, len as usize, depth),
+            Marker::FixArray(len) => self.read_seq(visitor, len as usize, depth)?,
             Marker::Array16 => {
                 let len = self.cursor.read_data_u16()? as usize;
-                return self.read_seq(visitor, len, depth);
+                self.read_seq(visitor, len, depth)?
             }
             Marker::Array32 => {
                 let len = self.cursor.read_data_u32()? as usize;
-                return self.read_seq(visitor, len, depth);
+                self.read_seq(visitor, len, depth)?
             }
 
-            Marker::FixMap(len) => return self.read_map(visitor, len as usize, depth),
+            Marker::FixMap(len) => self.read_map(visitor, len as usize, depth)?,
             Marker::Map16 => {
                 let len = self.cursor.read_data_u16()? as usize;
-                return self.read_map(visitor, len, depth);
+                self.read_map(visitor, len, depth)?
             }
             Marker::Map32 => {
                 let len = self.cursor.read_data_u32()? as usize;
-                return self.read_map(visitor, len, depth);
+                self.read_map(visitor, len, depth)?
             }
 
             Marker::FixExt1 => self.read_ext(visitor, 1)?,
@@ -292,8 +281,7 @@ impl<'a> Decoder<'a> {
             }
 
             Marker::Reserved => return Err(Error::InvalidType),
-        };
-        Ok((value, false))
+        })
     }
 
     fn take(&mut self, n: usize) -> Result<&'a [u8], Error> {
@@ -315,18 +303,17 @@ impl<'a> Decoder<'a> {
         visitor: V,
         len: usize,
         depth: usize,
-    ) -> Result<(V::Value, bool), Error> {
+    ) -> Result<V::Value, Error> {
         let mut elements = Elements {
             decoder: self,
             left: len,
             depth,
-            holds_nan: false,
         };
         let value = visitor.visit_seq(&mut elements)?;
         if elements.left > 0 {
             return Err(Error::Malformed("an array's visitor left elements unread"));
         }
-        Ok((value, elements.holds_nan))
+        Ok(value)
     }
 
     fn read_map<V: Visitor>(
@@ -334,20 +321,18 @@ impl<'a> Decoder<'a> {
         visitor: V,
         len: usize,
         depth: usize,
-    ) -> Result<(V::Value, bool), Error> {
+    ) -> Result<V::Value, Error> {
         let mut entries = Entries {
             decoder: self,
             left: len,
             depth,
-            holds_nan: false,
-            nan_keys: 0,
             value_due: false,
         };
         let value = visitor.visit_map(&mut entries)?;
         if entries.left > 0 || entries.value_due {
             return Err(Error::Malformed("a map's visitor left entries unread"));
         }
-        Ok((value, entries.holds_nan))
+        Ok(value)
     }
 
     fn read_ext<V: Visitor>(&mut self, visitor: V, len: usize) -> Result<V::Value, Error> {
@@ -377,7 +362,6 @@ struct Elements<'d, 'a> {
     decoder: &'d mut Decoder<'a>,
     left: usize,
     depth: usize,
-    holds_nan: bool,
 }
 
 impl SeqAccess for Elements<'_, '_> {
@@ -386,9 +370,7 @@ impl SeqAccess for Elements<'_, '_> {
             return Ok(None);
         }
         self.left -= 1;
-        let (value, nan) = self.decoder.read_any(visitor, self.depth + 1)?;
-        self.holds_nan |= nan;
-        Ok(Some(value))
+        self.decoder.read_any(visitor, self.depth + 1).map(Some)
     }
 
     // Every msgpack value is at least one byte, so the element count cannot
@@ -404,8 +386,6 @@ struct Entries<'d, 'a> {
     decoder: &'d mut Decoder<'a>,
     left: usize,
     depth: usize,
-    holds_nan: bool,
-    nan_keys: usize,
     /// A key has been read and its value has not.
     value_due: bool,
 }
@@ -421,27 +401,7 @@ impl MapAccess for Entries<'_, '_> {
             return Ok(None);
         }
         self.left -= 1;
-        let (read_before, starts_at) = (self.decoder.values_read, self.decoder.position());
-        let (key, nan) = self.decoder.read_any(visitor, self.depth + 1)?;
-        let key_values = self.decoder.values_read - read_before;
-        // A key holding no other is hashed once, as its bytes were read once.
-        let key_bytes = match key_values {
-            1 => 0,
-            _ => self.decoder.position() - starts_at,
-        };
-        let key_cost = key_values + key_bytes / KEY_BYTES_PER_VALUE;
-        // A host keeping the map in a hash table hashes each value a key
-        // holds, at every map that key is nested through.
-        spend(&mut self.decoder.budget, key_cost - 1)?;
-        // It compares each NaN-holding key with every one before it, as all
-        // NaNs hash alike and none equals another, and one comparison may walk
-        // the whole key.
-        if nan {
-            let compared = key_cost.saturating_mul(self.nan_keys);
-            spend(&mut self.decoder.budget, compared)?;
-            self.nan_keys += 1;
-        }
-        self.holds_nan |= nan;
+        let key = self.decoder.read_any(visitor, self.depth + 1)?;
         self.value_due = true;
         Ok(Some(key))
     }
@@ -451,9 +411,7 @@ impl MapAccess for Entries<'_, '_> {
             return Err(Error::Malformed("a map's visitor read a value with no key"));
         }
         self.value_due = false;
-        let (value, nan) = self.decoder.read_any(visitor, self.depth + 1)?;
-        self.holds_nan |= nan;
-        Ok(value)
+        self.decoder.read_any(visitor, self.depth + 1)
     }
 
     // A pair is at least two bytes, a key byte and a value byte, so half the
@@ -461,21 +419,6 @@ impl MapAccess for Entries<'_, '_> {
     fn size_hint(&self) -> Option<usize> {
         Some(self.left.min(self.decoder.cursor.len() / 2))
     }
-}
-
-/// How many bytes of a key that holds others cost as much as one value, so
-/// hashing them again spends `MAX_PAYLOAD_VALUES` over 16 MiB, the bytes of
-/// one message at its largest.
-const KEY_BYTES_PER_VALUE: usize = 64;
-
-/// Take `values` from `budget`, or refuse once it has fewer left.
-fn spend(budget: &mut Option<usize>, values: usize) -> Result<(), Error> {
-    if let Some(left) = budget {
-        *left = left.checked_sub(values).ok_or(Error::Malformed(
-            "payload holds more values than its budget",
-        ))?;
-    }
-    Ok(())
 }
 
 /// The decode half of `Encode`: read a payload document from a `Decoder`,
@@ -947,91 +890,14 @@ mod tests {
             .is_err()
     }
 
-    const NAN64: [u8; 9] = [0xcb, 0x7f, 0xf8, 0, 0, 0, 0, 0, 0];
-    const NAN32: [u8; 5] = [0xca, 0x7f, 0xc0, 0, 0];
-
     #[test]
-    fn each_nan_key_costs_one_value_for_each_nan_key_before_it() {
-        // {NaN => 0, NaN => 0, NaN => 0}: seven values, and the keys after
-        // the first cost 1 and 2 more.
-        let map = [&[0x83][..], &NAN64, &[0], &NAN32, &[0], &NAN64, &[0]].concat();
+    fn every_value_costs_one_whether_a_key_or_an_element() {
+        // {[1, 2] => 0, "ab" => 0}: seven values.
+        let map = [0x82, 0x92, 0x01, 0x02, 0x00, 0xa2, b'a', b'b', 0x00];
         assert_eq!(
-            (refused_within(&map, 10), refused_within(&map, 9)),
-            (false, true),
-            "a map's third NaN key must cost the two NaN keys before it as well as itself"
-        );
-    }
-
-    #[test]
-    fn a_key_holding_a_nan_inside_costs_as_a_nan_key() {
-        // {[NaN] => 0, [1, NaN] => 0}: eight values, three more for hashing
-        // what the keys hold, and three for comparing the second key whole.
-        let map = [&[0x82, 0x91][..], &NAN64, &[0, 0x92, 0x01], &NAN64, &[0]].concat();
-        assert_eq!(
-            (refused_within(&map, 14), refused_within(&map, 13)),
-            (false, true),
-            "a key holding a NaN inside an array must cost all it holds for the NaN key before it"
-        );
-    }
-
-    #[test]
-    fn a_key_costs_what_it_holds_again_at_each_map_it_is_nested_through() {
-        // {[1, 2] => 0}: five values and the two the key holds.
-        let once = [0x81, 0x92, 0x01, 0x02, 0x00];
-        // {{[1, 2] => 0} => 0}: seven values, the two the inner key holds,
-        // and the four the outer one does.
-        let twice = [0x81, 0x81, 0x92, 0x01, 0x02, 0x00, 0x00];
-        assert_eq!(
-            (
-                [7, 6].map(|budget| refused_within(&once, budget)),
-                [13, 12].map(|budget| refused_within(&twice, budget)),
-            ),
-            ([false, true], [false, true]),
-            "a map key must cost the values it holds once more for each map it is a key of, \
-             directly or inside another key"
-        );
-    }
-
-    #[test]
-    fn a_key_costs_its_bytes_at_each_map_it_is_nested_through() {
-        // [a str of 125 bytes], 128 bytes in all, so two values more.
-        let inner = [&[0x91, 0xd9, 125][..], &[b'x'; 125]].concat();
-        // {inner => 0}: four values, and the one and the two the key costs.
-        let once = [&[0x81][..], &inner, &[0]].concat();
-        // {{inner => 0} => 0}: six values, three for the inner key, and for
-        // the outer one the three it holds and the two its 130 bytes cost.
-        let twice = [&[0x81][..], &once, &[0]].concat();
-        assert_eq!(
-            (
-                [7, 6].map(|budget| refused_within(&once, budget)),
-                [14, 13].map(|budget| refused_within(&twice, budget)),
-            ),
-            ([false, true], [false, true]),
-            "a map key holding others must cost one value for each 64 of its bytes at each map \
-             it is a key of"
-        );
-    }
-
-    #[test]
-    fn a_str_key_costs_one_value() {
-        // {"ab" => [1, 2]}: five values.
-        let map = [0x81, 0xa2, b'a', b'b', 0x92, 0x01, 0x02];
-        assert_eq!(
-            [5, 4].map(|budget| refused_within(&map, budget)),
+            [7, 6].map(|budget| refused_within(&map, budget)),
             [false, true],
-            "a key holding no other value, and what a map's value holds, must cost no more than \
-             one value each"
-        );
-    }
-
-    #[test]
-    fn a_nan_as_a_value_or_in_another_map_costs_nothing_more() {
-        // [{NaN => NaN}, {NaN => 0}]: seven values, each map holding one NaN key.
-        let payload = [&[0x92, 0x81][..], &NAN64, &NAN64, &[0x81], &NAN64, &[0]].concat();
-        assert_eq!(
-            (refused_within(&payload, 7), refused_within(&payload, 6)),
-            (false, true),
-            "a NaN value, or a NaN key in another map, must cost no more than one value"
+            "an array, a map, and each key and element they hold must cost one value apiece"
         );
     }
 

@@ -150,7 +150,7 @@ fn ask_or<T>(
     let ask = || {
         let ruby = Ruby::get().expect("Ruby handle unavailable in a Filesystem call");
         let object: Value = ruby.get_inner(object);
-        if !run::ok_or_set_pending(&ruby, object.respond_to(name, false)).unwrap_or(false) {
+        if !run::ok_or_set_pending(&ruby, || object.respond_to(name, false)).unwrap_or(false) {
             return fallback;
         }
         answer(&ruby, object).map_err(|err| match run::set_pending_unless_standard(&ruby, err) {
@@ -193,7 +193,9 @@ fn change_if_answered(object: Opaque<Value>, name: &str) -> Result<(), Errno> {
 /// run's trace names one, for the host app alone.
 fn to_error(ruby: &Ruby, err: &MagnusError) -> Errno {
     err.value()
-        .and_then(|exception| run::ok_or_set_pending(ruby, errno_of(exception.class())).flatten())
+        .and_then(|exception| {
+            run::ok_or_set_pending(ruby, || errno_of(exception.class())).flatten()
+        })
         .unwrap_or_else(|| {
             Errno::Other(
                 exception_of(ruby, err)

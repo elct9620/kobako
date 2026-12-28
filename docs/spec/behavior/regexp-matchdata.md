@@ -346,5 +346,5 @@ context   pre_match, post_match, string, regexp, to_a, to_s, inspect, ==, dup, c
 | Step | Statement |
 | --- | --- |
 | Given | a Sandbox over the regexp-capable Guest Binary |
-| When | guest code compares two matches |
-| Then | they are equal when their patterns, texts and offsets are |
+| When | guest code compares two matches, or looks one up in a Hash keyed by the other |
+| Then | they are equal, and one Hash key, when their patterns, texts and offsets are |

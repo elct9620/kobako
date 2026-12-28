@@ -421,14 +421,15 @@ impl HttpRule {
 
     /// Refuse a rule that matches nothing its writer meant, since a denial of
     /// nothing would let through what it was written to refuse: a path that
-    /// starts with neither `/` nor a segment of `*` or `**`, holds a `?` or a
-    /// `#`, which no path does, or a `**` amid a segment, which reaches past
-    /// none; or a method that is `*` or no HTTP token.
+    /// starts with neither `/` nor a segment of `**`, holds a `?` or a `#`,
+    /// which no path does, or a `**` amid a segment, which reaches past none; or
+    /// a method that is `*` or no HTTP token. A path of `*` would take only the
+    /// empty text before a request's first `/`.
     pub fn validate(&self) -> Result<(), EntryError> {
         let path = &self.path;
-        if !path.starts_with('/') && !matches!(path.split('/').next(), Some("*" | "**")) {
+        if !path.starts_with('/') && path.split('/').next() != Some("**") {
             return Err(EntryError(format!(
-                "a rule's path must start with /, or with * or ** as a segment, got {path:?}"
+                "a rule's path must start with /, or with ** as a segment, got {path:?}"
             )));
         }
         if path.contains(['?', '#']) {
@@ -467,7 +468,8 @@ impl HttpRule {
     /// Whether this rule speaks to `method` on `path` as a lenient server
     /// routes it, each segment percent-decoded, ignoring case and a trailing
     /// slash, so that a deny refuses every spelling such a server serves as
-    /// the denied method and path.
+    /// the denied method and path. The slash is read as written too, since a
+    /// `*` takes the empty segment after it.
     pub(crate) fn matches_leniently(&self, method: &str, path: &str) -> bool {
         fn untrailed(path: &str) -> &str {
             match path.strip_suffix('/') {
@@ -478,10 +480,12 @@ impl HttpRule {
         self.method
             .as_deref()
             .is_none_or(|own| own.eq_ignore_ascii_case(method))
-            && glob_matches(untrailed(&self.path), untrailed(path), |segment| {
-                percent_encoding::percent_decode_str(segment)
-                    .map(|byte| byte.to_ascii_lowercase())
-                    .collect()
+            && [path, untrailed(path)].iter().any(|path| {
+                glob_matches(untrailed(&self.path), path, |segment| {
+                    percent_encoding::percent_decode_str(segment)
+                        .map(|byte| byte.to_ascii_lowercase())
+                        .collect()
+                })
             })
     }
 }
@@ -631,6 +635,16 @@ pub enum Protocol {
 pub enum Scheme {
     Http,
     Https,
+}
+
+impl Scheme {
+    /// The scheme as a URL spells it.
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::Http => "http",
+            Self::Https => "https",
+        }
+    }
 }
 
 /// Where an endpoint's name may lead: an address set, or a CIDR.

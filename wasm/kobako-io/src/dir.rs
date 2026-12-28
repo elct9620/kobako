@@ -304,8 +304,7 @@ fn dir_s_chdir(mrb: &Mrb, _self: Value, _args: &[Value]) -> Result<Value, Error>
     let answer = mrb
         .str_new(path.as_bytes())
         .and_then(|path| block.call(mrb, [path.as_value()]));
-    name_cwd(&previous);
-    answer
+    name_cwd(mrb, &previous).and(answer)
 }
 
 /// Change into `path`, the host judging it as Linux's `chdir(2)` does, then
@@ -325,15 +324,14 @@ fn change_dir(mrb: &Mrb, path: &str) -> Result<(), Error> {
             name => names.push(name),
         }
     }
-    name_cwd(&[b"/".as_slice(), &names.join(&b'/')].concat());
-    Ok(())
+    name_cwd(mrb, &[b"/".as_slice(), &names.join(&b'/')].concat())
 }
 
 /// Name the working directory `name` without asking the host again: it
 /// names a directory a change already reached, and the starting `/` is one
 /// no preopen covers, so a `chdir` could not return to it.
 #[cfg(target_os = "wasi")]
-fn name_cwd(name: &[u8]) {
+fn name_cwd(mrb: &Mrb, name: &[u8]) -> Result<(), Error> {
     use core::ffi::{c_char, c_void};
 
     unsafe extern "C" {
@@ -344,9 +342,7 @@ fn name_cwd(name: &[u8]) {
         fn strdup(name: *const c_char) -> *mut c_char;
         fn free(name: *mut c_void);
     }
-    let Ok(name) = std::ffi::CString::new(name) else {
-        return;
-    };
+    let name = std::ffi::CString::new(name).expect("a directory's name carries no NUL");
     // SAFETY: the guest runs one thread, so nothing reads the global while it
     // changes. Only a change reaches here, so the name it replaces is one
     // `chdir` allocated, and `strdup` allocates the next with the same
@@ -354,20 +350,21 @@ fn name_cwd(name: &[u8]) {
     unsafe {
         let next = strdup(name.as_ptr());
         if next.is_null() {
-            return;
+            return Err(errno::no_memory_error(mrb));
         }
         let previous = __wasilibc_cwd;
         __wasilibc_cwd = next;
         free(previous.cast());
     }
+    Ok(())
 }
 
 #[cfg(not(target_os = "wasi"))]
-fn name_cwd(name: &[u8]) {
+fn name_cwd(mrb: &Mrb, name: &[u8]) -> Result<(), Error> {
     // SAFETY: `name` is spliced from the bytes `current_dir` answered at
     // separators, which keeps each name's encoding whole.
     let name = unsafe { std::ffi::OsStr::from_encoded_bytes_unchecked(name) };
-    let _ = std::env::set_current_dir(name);
+    std::env::set_current_dir(name).map_err(|err| errno::from_io(mrb, &err, "."))
 }
 
 fn dir_s_children(mrb: &Mrb, _self: Value, path: Value) -> Result<Value, Error> {

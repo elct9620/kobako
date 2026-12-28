@@ -14,32 +14,58 @@ struct MergedEntries {
     upper_whiteouts: bool,
 }
 
+/// The names the Layers already listed hold, to tell which name below one of
+/// them may answer for under another spelling.
+#[derive(Default)]
+struct ListedNames {
+    folded: HashSet<String>,
+    beyond_ascii: bool,
+}
+
+impl ListedNames {
+    fn insert(&mut self, name: &str) {
+        self.beyond_ascii |= !name.is_ascii();
+        self.folded.insert(name.to_lowercase());
+    }
+
+    /// Whether a Layer folding names may take `name` for one listed. Between
+    /// ASCII names only case can differ. Beyond them each filesystem has its own
+    /// rules, as two Unicode forms of one letter, so any two may be one.
+    fn may_answer_for(&self, name: &str) -> bool {
+        let beyond_ascii = self.beyond_ascii || !name.is_ascii();
+        !self.folded.is_empty() && (beyond_ascii || self.folded.contains(&name.to_lowercase()))
+    }
+}
+
 impl OverlayFs {
     /// Each Layer's entries topmost first, a name a Layer above shows or whites
-    /// out taken once. A name differing only in case from one taken is looked up,
-    /// since a Layer above that folds case answers for it.
+    /// out taken once. A name a lower Layer above may answer for under another
+    /// spelling is looked up; the upper is a Tmpfs, which answers for none.
     fn read_merged(&self, level: &Level) -> Result<MergedEntries, Errno> {
         let mut merged = MergedEntries {
             entries: Vec::new(),
             upper_whiteouts: false,
         };
         let mut taken: HashSet<String> = HashSet::new();
-        let mut folded: HashSet<String> = HashSet::new();
+        let mut above = ListedNames::default();
         for (index, dir) in level.iter().enumerate() {
             let Some(dir) = dir else { continue };
-            for entry in dir.entries()? {
+            let entries = dir.entries()?;
+            let names: Vec<String> = entries.iter().map(|entry| entry.name.clone()).collect();
+            for entry in entries {
                 // A whiteout lists as a device, as overlayfs's `ovl_fill_merge`
                 // reads `DT_CHR` before asking.
                 let whiteout = entry.file_type == FileType::Chrdev && dir.is_whiteout(&entry.name);
                 merged.upper_whiteouts |= whiteout && index == UPPER;
-                let taken = !taken.insert(entry.name.clone());
-                let in_another_case = !folded.insert(entry.name.to_lowercase()) && !taken;
-                if taken || whiteout {
+                if !taken.insert(entry.name.clone()) || whiteout {
                     continue;
                 }
-                if !in_another_case || self.shows(level, index, &entry.name)? {
+                if !above.may_answer_for(&entry.name) || self.shows(level, index, &entry.name)? {
                     merged.entries.push(entry);
                 }
+            }
+            if index != UPPER {
+                names.iter().for_each(|name| above.insert(name));
             }
         }
         Ok(merged)

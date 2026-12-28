@@ -1643,5 +1643,5 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 | Step | Statement |
 | --- | --- |
 | Given | a run a Service ended by an `Interrupt` or a `throw` |
-| When | a subscriber throws, raises an `Interrupt`, or kills its `Thread`, or an interrupt lands as the exception's message is read |
+| When | a subscriber throws, raises an `Interrupt`, or kills its `Thread`. Or an interrupt lands as the exception is read, or as the guest's files close |
 | Then | the later one goes on in place of the first, as one leaving a Ruby `ensure` does |

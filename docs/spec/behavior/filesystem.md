@@ -2746,7 +2746,7 @@ both live in the upper and never show, so no name is reserved
 | When | the directory is made again in another case |
 | Then | it is empty, through any Overlay on the same Layers |
 
-## `FS-253` An Overlay lists a name held in two cases as it opens it
+## `FS-253` An Overlay lists a name held in two spellings as it opens it
 
 | Attribute | Value |
 | --- | --- |
@@ -2754,7 +2754,7 @@ both live in the upper and never show, so no name is reserved
 
 | Step | Statement |
 | --- | --- |
-| Given | an Overlay with a lower Layer that folds case, above one holding a name of it in another case |
+| Given | an Overlay with a lower Layer that folds names, above one spelling a name of it another way |
 | When | the directory is listed |
 | Then | it shows only the name the Overlay opens. Once that is removed it shows neither |
 
@@ -2770,3 +2770,16 @@ both live in the upper and never show, so no name is reserved
 | Given | an Overlay of a Layer written in Ruby, and a run copying its file up to append |
 | When | another run asks about the file while the copy goes on |
 | Then | the append lands, and every run through the Overlay reads it back |
+
+## `FS-255` Directories an exact and a folding Layer spell apart stay apart
+
+| Attribute | Value |
+| --- | --- |
+| refines | `FS-251` |
+| relates | `FS-253` |
+
+| Step | Statement |
+| --- | --- |
+| Given | an Overlay with a lower Layer holding `Config`, above one that folds case and holds `config` |
+| When | a guest lists both names, and writes and removes files in `config` |
+| Then | each shows its own Layer's files, and the changes made in `config` stand |

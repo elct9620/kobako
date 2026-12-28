@@ -27,6 +27,16 @@ fn topmost_presence(
     Ok(None)
 }
 
+/// Whether a Layer below the upper shows `name` in `level`, as
+/// `ovl_lower_positive` finds out whether a removal must leave a whiteout. A Layer
+/// that cannot answer is taken to hold something, so nothing below shows through.
+pub(super) fn ovl_lower_positive(level: &Level, name: &str) -> bool {
+    matches!(
+        topmost_presence(&level[UPPER + 1..], name),
+        Ok(Some((_, Presence::Entry(_)))) | Err(_)
+    )
+}
+
 impl OverlayFs {
     /// The topmost Layer holding an entry at `name` in the directory `level`, and
     /// that entry, as `ovl_lookup_layers` walks them. A Layer storing it under
@@ -58,7 +68,8 @@ impl OverlayFs {
     /// The directory `name` in `level`, from the directory `top` a Layer at `at`
     /// showed: each Layer's own directory there, merged downward until a Layer
     /// holds something else there, hides it, or marks its directory opaque, as
-    /// overlayfs merges only directories.
+    /// overlayfs merges only directories. One a Layer stores under another
+    /// spelling is a directory of its own, which the view shows by that name.
     fn lookup_layers(
         &self,
         level: &Level,
@@ -77,6 +88,7 @@ impl OverlayFs {
                 continue;
             };
             match presence_of(dir, name)? {
+                Presence::Entry(entry) if entry.stored_name() != name => {}
                 Presence::Entry(entry) if entry.file_type() == Ok(FileType::Dir) => {
                     let inner = dir.beneath(entry.dentry);
                     let opaque = inner.is_opaque();

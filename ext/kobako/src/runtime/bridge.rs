@@ -187,6 +187,9 @@ impl GuestYielder {
                 "guest block called from a thread or fiber other than its invocation's",
             ));
         }
+        if let Some(error) = self.block_run.ended_by() {
+            return Err(error);
+        }
         let request =
             DowncallMessage::yield_to(self.frame, |message| crate::append_to(args, message));
         if let Err(reason) = refuse_oversized(&request) {

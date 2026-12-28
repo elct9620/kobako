@@ -187,7 +187,7 @@ pub struct Arguments {}
 ## `CodecError`
 
 Why a Codec could not do its part. Causes: a value with no form, bytes it cannot
-read, or a position it does not serve.
+read, or a position it does not serve. One mruby raised is kept as it was.
 
 ```rust
 pub enum CodecError {}

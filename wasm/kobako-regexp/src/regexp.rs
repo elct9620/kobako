@@ -30,7 +30,7 @@ use beni::typed_data::Obj;
 use beni::value::Lazy;
 use beni::value::qnil;
 use beni::{
-    DataType, Error, Integer, IntoValue, Mrb, Proc, Qfalse, Qtrue, RClass, RString, Symbol,
+    DataType, Error, Integer, IntoValue, Mrb, Proc, Qfalse, Qtrue, RClass, RHash, RString, Symbol,
     TryConvert, TypedData, Value,
 };
 use lru::LruCache;
@@ -145,6 +145,7 @@ pub(crate) fn init(mrb: &Mrb) -> Result<(), beni::Error> {
 }
 
 fn rx_compile(mrb: &Mrb, _self: Value, args: &[Value]) -> Result<Value, Error> {
+    refuse_keywords(mrb, args)?;
     let (pattern, options) = crate::args::one_and_optional(mrb, args)?;
     // A pattern keeps its own source and options; MRI ignores any given
     // alongside.
@@ -154,6 +155,19 @@ fn rx_compile(mrb: &Mrb, _self: Value, args: &[Value]) -> Result<Value, Error> {
     let source = to_chars(mrb, RString::try_convert(pattern, mrb)?)?;
     let options = parse_options(mrb, options)?;
     compile(mrb, source, options)
+}
+
+/// Keywords reach a method of any arity as a Hash trailing its arguments, and
+/// none is known here: a pattern keeps no `timeout:` of its own.
+fn refuse_keywords(mrb: &Mrb, args: &[Value]) -> Result<(), Error> {
+    let keywords = args.last().and_then(|last| RHash::from_value(*last));
+    let Some(keywords) = keywords.filter(|keywords| !keywords.is_empty()) else {
+        return Ok(());
+    };
+    let name: Value = keywords.keys(mrb)?.entry(mrb, 0)?;
+    let name: RString = name.funcall(mrb, c"inspect", ())?;
+    let name = name.to_string(mrb)?;
+    Err(argument_error(mrb, &format!("unknown keyword: {name}")))
 }
 
 /// The one construction path, so every pattern goes through the

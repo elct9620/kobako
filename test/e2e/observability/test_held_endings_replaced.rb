@@ -26,11 +26,35 @@ class TestObservabilityHeldEndingsReplaced < Minitest::Test
       Kobako::Sandbox.new(wasm_path: ENV.fetch("KOBAKO_WASM"), gvl: ARGV[0].to_sym, sample_rate: 1.0,
                           subscribers: [Emits.new(&emit)]).bind("Host::Stop", ending).eval("Host::Stop.call")
     end
-    def raised
+    # Raises an Interrupt of class +late+ as the run closes the file it left
+    # open, after a Service ended the run by +ending+.
+    def end_by_then_close(ending, late, &emit)
+      stat = Data.define(:directory?, :size, :ino)
+      file = Class.new { define_method(:close) { raise late, "late" } }
+      filesystem = Class.new do
+        define_method(:stat) { |path| path.empty? ? stat.new(true, 0, 1) : stat.new(false, 3, 2) }
+        define_method(:open) { |_path, _flags| file.new }
+      end
+      Kobako::Sandbox.new(wasm_path: ENV.fetch("KOBAKO_WASM"), gvl: ARGV[0].to_sym, sample_rate: 1.0,
+                          subscribers: [Emits.new(&emit)])
+                     .mount("/m", filesystem.new).bind("Host::Stop", ending)
+                     .eval("$f = File.open('/m/a'); Host::Stop.call")
+    end
+    # An exception whose message cannot be read.
+    class Unreadable < Interrupt
+      def message = raise("no message")
+    end
+    # A class whose name waits for a kill, and whose message rescues.
+    class Killed < RuntimeError
+      def self.name = ($named = true) && sleep
+      def message = (Integer("x") rescue "rescued")
+    end
+    def raised_by
       yield
     rescue Exception => e
-      [e.class, e.message]
+      e
     end
+    def raised(&) = raised_by(&).then { |error| [error.class, error.message] }
   RUBY
 
   SCENARIOS = {
@@ -51,6 +75,30 @@ class TestObservabilityHeldEndingsReplaced < Minitest::Test
        Thread.new { catch(:first) { end_by(-> { throw :first }) { Thread.current.kill } }; ran_past = true }.join
        print ran_past",
       "false", "a Thread killed in a subscriber after a Service's throw must run nothing past the catch"
+    ],
+    "an_interrupt_after_a_throw_is_raised_though_a_subscriber_fails" => [
+      'print raised { catch(:first) { end_by_then_close(-> { throw :first }, Interrupt) { raise "down" } } }.inspect',
+      '[Interrupt, "late"]',
+      "an Interrupt raised as a file closes after a Service's throw must reach the caller, though a subscriber raises"
+    ],
+    "an_interrupt_after_a_throw_is_raised_though_its_message_cannot_be_read" => [
+      "late = raised_by { catch(:first) { end_by_then_close(-> { throw :first }, Unreadable) {} } }; print late.class",
+      "Unreadable", "an Interrupt whose message raises must take the place of a Service's throw"
+    ],
+    "a_thread_killed_as_a_class_is_named_ends_though_the_message_rescues" => [
+      "ran = []
+       sandbox = Kobako::Sandbox.new(wasm_path: ENV.fetch('KOBAKO_WASM'), gvl: ARGV[0].to_sym)
+       sandbox.bind('Host::Stop', -> { raise Killed })
+       thread = Thread.new do
+         sandbox.eval('Host::Stop.call')
+         ran << :past
+       ensure
+         ran << :ensure
+       end
+       Thread.pass until $named && thread.stop?
+       thread.kill.join
+       print ran",
+      "[:ensure]", "a Thread killed as a Service's exception is named must end, though the exception's message rescues"
     ],
     "an_interrupt_landing_as_a_message_is_read_reaches_the_caller" => [
       "print [1, 2].map { |nth| raised { end_by(-> { raise Slow.new(nth) }) {} } }.inspect",

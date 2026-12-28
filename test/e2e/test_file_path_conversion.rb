@@ -55,6 +55,19 @@ class TestE2EFilePathConversion < Minitest::Test
                  "and must raise TypeError for a String, making no file"
   end
 
+  JOINS = <<~RUBY
+    deep = ["core"]; 20_000.times { deep = [deep] }
+    own = []; own << own
+    [File.join("a", deep), begin; File.join(own); rescue ArgumentError => e; e.message; end]
+  RUBY
+
+  # @behavior FL-127
+  def test_a_path_joins_an_array_nested_to_any_depth
+    assert_equal ["a/core", "recursive array"], Kobako::Sandbox.new(wasm_path: REAL_WASM).eval(JOINS).value,
+                 "File.join through Sandbox#eval must join what an Array 20,000 deep holds, and raise " \
+                 "ArgumentError for an Array that holds itself, as CRuby does"
+  end
+
   # @behavior FL-101
   def test_a_path_call_takes_what_answers_to_path_or_to_str
     filesystem = Kobako::Filesystem::Tmpfs.new("f" => "hello", "d/x" => "1")

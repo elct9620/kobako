@@ -909,3 +909,15 @@ A script may close a standard stream, as CRuby lets it. Its descriptor stays ope
 | Given | a script that bound `$stdout` to an object whose `write` takes any number of arguments |
 | When | it calls `puts` and `p` |
 | Then | the text and the newline each come in a call of their own, where CRuby hands both to one |
+
+## `IO-092` puts ends where an Array its element shortened does
+
+| Attribute | Value |
+| --- | --- |
+| refines | `IO-053` |
+
+| Step | Statement |
+| --- | --- |
+| Given | an Array of three whose first element's `to_s` empties it |
+| When | guest code puts it |
+| Then | that element's line is the only one written |

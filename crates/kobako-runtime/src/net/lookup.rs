@@ -39,12 +39,12 @@ pub type Resolving = Pin<Box<dyn Future<Output = Result<Vec<IpAddr>, LookupError
 pub trait Resolver: Send + Sync {
     /// The addresses `name`, a fully qualified name, resolves to. It is
     /// called on the thread that asks, never the reactor, so starting a query
-    /// may wait briefly as a system call does; the future runs on kobako's
-    /// reactor, so polling it never blocks, and dropping it cancels the
-    /// query, so no query outlives the lookup that asked. A failure names
-    /// its kind as an NSS module reports `h_errno` to `getaddrinfo`: no
-    /// address answers `NoName` or an empty list, a resolver it cannot reach
-    /// now `Again`, and one that cannot answer the name at all `Fail`.
+    /// may wait briefly as a system call does. That thread polls the future
+    /// too, so polling it must never block, and dropping it cancels the
+    /// query, so no query outlives the lookup that asked. A failure names its
+    /// kind as an NSS module reports `h_errno` to `getaddrinfo`: no address
+    /// answers `NoName` or an empty list, a resolver it cannot reach now
+    /// `Again`, and one that cannot answer the name at all `Fail`.
     fn resolve(&self, name: &str) -> Resolving;
 }
 

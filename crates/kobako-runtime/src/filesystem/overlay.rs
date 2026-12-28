@@ -687,6 +687,14 @@ mod tests {
             .expect("an upper over a lower Layer must make a view")
     }
 
+    /// An empty upper over the lower Layers `top` over `bottom`.
+    fn over_two(top: Arc<dyn FileSystemType>, bottom: Arc<dyn FileSystemType>) -> Overlay {
+        let instance = |fs| Filesystem::new(fs).expect("the instance must stand");
+        let layers = vec![instance(top), instance(bottom)];
+        Overlay::new(layers, Some(instance(Arc::new(Tmpfs::new()))))
+            .expect("an upper over two lower Layers must make a view")
+    }
+
     /// The lower Layers `top` over `bottom`, with no upper.
     fn lowers(top: Arc<dyn FileSystemType>, bottom: Arc<dyn FileSystemType>) -> Overlay {
         let instance = |fs| Filesystem::new(fs).expect("the instance must stand");
@@ -2417,9 +2425,15 @@ mod tests {
         }
     }
 
+    /// `name` as a `FoldsCase` stores it, with a long s read as an s, as APFS
+    /// folds more than case.
+    fn fold(name: &str) -> String {
+        name.to_lowercase().replace('ſ', "s")
+    }
+
     /// The path `dentry` stands at beneath the root, folded.
     fn folded_path_of(dentry: &Dentry) -> String {
-        dentry.path_raw()[1..].to_lowercase()
+        fold(&dentry.path_raw()[1..])
     }
 
     /// A directory of a `FoldsCase`, open.
@@ -2457,10 +2471,10 @@ mod tests {
 
         fn lookup(&self, dentry: &Dentry) -> Result<Lookup, Errno> {
             let name = dentry.name();
-            let lower = name.to_lowercase();
+            let folded = fold(&name);
             match self.root.vfs_lstat(&folded_path_of(dentry)) {
-                Ok(found) if lower != name => Ok(Lookup::Spelled {
-                    name: lower,
+                Ok(found) if folded != name => Ok(Lookup::Spelled {
+                    name: folded,
                     inode: Inode::new(&found, Arc::new(self.clone())),
                 }),
                 Ok(found) => Ok(Lookup::Found(Inode::new(&found, Arc::new(self.clone())))),
@@ -3417,20 +3431,51 @@ mod tests {
 
     // @behavior FS-253
     #[test]
-    fn an_overlay_lists_a_name_held_in_two_cases_as_it_opens_it() {
-        let instance = |fs| Filesystem::new(fs).expect("the instance must stand");
-        let folding: Arc<dyn FileSystemType> =
-            Arc::new(FoldsCase::new([("file", "folding")].into_iter().collect()));
-        let layers = vec![instance(folding), instance(tmpfs_with("File", "beneath"))];
-        let overlay = at(Overlay::new(layers, Some(instance(Arc::new(Tmpfs::new()))))
-            .expect("an upper over two lower Layers must make a view"));
-        let shown = (names(&overlay, ""), read(&overlay, "File"));
-        overlay.vfs_unlink("file").expect("a file is removed");
+    fn an_overlay_lists_a_name_held_in_two_spellings_as_it_opens_it() {
+        for (stored, beneath) in [("file", "File"), ("s", "ſ")] {
+            let overlay = at(over_two(
+                Arc::new(FoldsCase::new([(stored, "folding")].into_iter().collect())),
+                tmpfs_with(beneath, "beneath"),
+            ));
+            let shown = (names(&overlay, ""), read(&overlay, beneath));
+            overlay.vfs_unlink(stored).expect("a file is removed");
+            assert_eq!(
+                (shown, names(&overlay, "")),
+                ((vec![stored.to_string()], b"folding".to_vec()), Vec::new()),
+                "an Overlay whose first lower Layer folds names and holds {stored:?}, above one \
+                 holding {beneath:?}, must list only the name it opens, and none once that is removed"
+            );
+        }
+    }
+
+    // @behavior FS-255
+    #[test]
+    fn directories_an_exact_and_a_folding_layer_spell_apart_stay_apart() {
+        let overlay = at(over_two(
+            tmpfs_with("Config/a", "exact"),
+            Arc::new(FoldsCase::new(
+                [("config/b", "folding"), ("config/c", "folding")]
+                    .into_iter()
+                    .collect(),
+            )),
+        ));
+        write(&overlay, "config/b", b"new").expect("a file is written");
+        overlay.vfs_unlink("config/c").expect("a file is removed");
         assert_eq!(
-            (shown, names(&overlay, "")),
-            ((vec!["file".to_string()], b"folding".to_vec()), Vec::new()),
-            "an Overlay whose first lower Layer folds case, above one holding the name in another \
-             case, must list only the name it opens, and none once that is removed"
+            (
+                names(&overlay, ""),
+                names(&overlay, "Config"),
+                names(&overlay, "config"),
+                read(&overlay, "config/b"),
+            ),
+            (
+                vec!["Config".to_string(), "config".to_string()],
+                vec!["a".to_string()],
+                vec!["b".to_string()],
+                b"new".to_vec(),
+            ),
+            "an Overlay whose first lower Layer holds Config, above one that folds case and holds \
+             config, must show each as a directory of its own, with what was changed in it"
         );
     }
 

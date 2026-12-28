@@ -37,6 +37,19 @@ class TestE2EFileStreams < Minitest::Test
     end
   end
 
+  # @behavior FL-128
+  def test_a_file_read_whole_past_the_memory_limit_is_the_memory_limits_refusal
+    sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM, memory_limit: 2 << 20)
+                             .mount("/data", Kobako::Filesystem::Tmpfs.new("big" => "x" * (8 << 20)))
+    rescued = 'begin; File.read("/data/big"); rescue NoMemoryError => e; e.class.to_s; end'
+
+    assert_equal "NoMemoryError", sandbox.eval(rescued).value,
+                 "File.read of 8 MiB under a 2 MiB memory_limit must raise NoMemoryError in the guest"
+    assert_raises(Kobako::MemoryLimitError, "File.read of 8 MiB under a 2 MiB memory_limit must end the run so") do
+      sandbox.eval('File.read("/data/big")')
+    end
+  end
+
   GROWS_BY_ITS_OWN_HAND = <<~RUBY
     File.write("/data/note", "ab")
     file = File.open("/data/note", "r+")

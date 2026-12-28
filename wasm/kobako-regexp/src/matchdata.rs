@@ -88,6 +88,8 @@ pub(crate) fn init(mrb: &Mrb) -> Result<(), beni::Error> {
     cls.define_method(mrb, c"to_s", beni::method!(md_to_s, 0))?;
     cls.define_method(mrb, c"inspect", beni::method!(md_inspect, 0))?;
     cls.define_method(mrb, c"==", beni::method!(md_eq, 1))?;
+    cls.define_method(mrb, c"eql?", beni::method!(md_eq, 1))?;
+    cls.define_method(mrb, c"hash", beni::method!(md_hash, 0))?;
     // A copy carries a clone of the match snapshot; a carrier's payload
     // cannot be replaced after the fact, so the copy is made where it is
     // allocated. `dup` carries the ivars across itself, since a fresh
@@ -365,4 +367,20 @@ fn md_eq(mrb: &Mrb, md: Obj<MatchState>, other: Value) -> Result<bool, Error> {
     }
     let same_text = subject_of(mrb, md)?.funcall(mrb, c"==", (subject,))?;
     Ok(same_text && md_regexp(mrb, md)?.funcall(mrb, c"==", (md_regexp(mrb, other)?,))?)
+}
+
+/// Equal for two matches `==` calls equal, so either finds the other's entry
+/// in a Hash.
+fn md_hash(mrb: &Mrb, md: Obj<MatchState>) -> Result<Value, Error> {
+    let identity = mrb.ary_new();
+    identity.push(mrb, subject_of(mrb, md)?.as_value())?;
+    identity.push(mrb, md_regexp(mrb, md)?)?;
+    for group in &md.groups {
+        let (begin, end) = group.map_or((-1, -1), |(begin, end)| {
+            (begin.cast_signed(), end.cast_signed())
+        });
+        identity.push(mrb, begin.into_value(mrb))?;
+        identity.push(mrb, end.into_value(mrb))?;
+    }
+    identity.as_value().funcall(mrb, c"hash", ())
 }

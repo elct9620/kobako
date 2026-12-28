@@ -1,10 +1,10 @@
 //! An HTTP request the guest sends, as a userspace proxy forwards one: the
-//! L7 proxy judges what the guest named on the guest thread, then a task on
-//! the reactor hands the request to the outbound seam, whose only dialer is
-//! kobako's connector. The request's body streams through a buffer the guest
-//! writes into, and the response's body fills a buffer the guest reads
-//! through the wait queue, so a full buffer either way stops its side and the
-//! TCP window pushes back.
+//! L7 proxy judges what the guest named, then hands the request to the
+//! outbound seam, whose only dialer is kobako's connector and whose send the
+//! guest's thread polls as it waits for the response. The request's body
+//! streams through a buffer the guest writes into, and the response's body
+//! fills a buffer the guest reads through the wait queue, so a full buffer
+//! either way stops its side and the TCP window pushes back.
 
 use std::future::{Future, poll_fn};
 use std::io;
@@ -742,8 +742,8 @@ pub type ResponseFuture = Pin<Box<dyn Future<Output = Result<Response, HttpError
 
 /// The HTTP sender, as wasmtime's `send_request`. It dials only through the
 /// connector it is handed, so every rule judges where it goes; one dialing
-/// any other way would skip them, so no Host App hands one in. The future
-/// runs on kobako's reactor, so it must never block.
+/// any other way would skip them, so no Host App hands one in. The guest's
+/// thread polls the future between its other waits, so it must never block.
 pub(crate) trait Outbound: Send + Sync {
     /// Send `request` through `connector`.
     fn send_request(&self, request: OutgoingRequest, connector: Connector) -> ResponseFuture;

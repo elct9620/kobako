@@ -725,3 +725,15 @@ scanning, substituting   reads a String as literal characters
 | Given | a Sandbox over the regexp-capable Guest Binary |
 | When | guest code assigns to, then cuts, the group a negative number counts back to |
 | Then | that group is overwritten, then removed. A number reaching the whole match or past it raises `IndexError` |
+
+## `RX-368` A substitution answers up to the longest String
+
+| Attribute | Value |
+| --- | --- |
+| relates | `RX-237` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox over the regexp-capable Guest Binary, under the default `memory_limit` |
+| When | guest code calls `gsub` or `sub` for an answer longer than half of what mruby lets a String hold |
+| Then | it answers the String. One past the longest raises mruby's `ArgumentError` |

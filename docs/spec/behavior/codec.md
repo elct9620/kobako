@@ -36,6 +36,7 @@ The table is specified with the wire format, and its scenarios are the payload e
 - `test/e2e/test_byte_fidelity.rb`
 - `test/e2e/test_integer_range.rb`
 - `test/e2e/test_answer_value_refusal.rb`
+- `test/e2e/test_value_out_of_room.rb`
 - `test/e2e/test_unconvertible_string.rb`
 - `test/e2e/test_container_forgery.rb`
 - `test/e2e/test_guest_value_refusal.rb`
@@ -547,3 +548,29 @@ The table is specified with the wire format, and its scenarios are the payload e
 | Given | a Sandbox with a bound Service |
 | When | guest code passes an argument nested 126 deep, then one nested 127, by position and by keyword |
 | Then | the first reaches the Service. The second is refused at its call, as the frame takes two of the 128 levels |
+
+## `CD-063` A run out of memory as it carries a value ends as its memory limit
+
+| Attribute | Value |
+| --- | --- |
+| refines | `CD-030` |
+| relates | `S-113` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox whose memory limit a value does not fit |
+| When | a run, a block, or a Service's caller in the guest reads it |
+| Then | the host raises `MemoryLimitError`. Guest code calling the Service may rescue `NoMemoryError` |
+
+## `CD-064` A String longer than the guest holds is refused by its length
+
+| Attribute | Value |
+| --- | --- |
+| refines | `CD-030` |
+| relates | `CD-063` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a String past mruby's length limit, passed to a run, a block, or a Service's caller |
+| When | the guest reads it |
+| Then | the host reads mruby's own error, naming the length and the limit |

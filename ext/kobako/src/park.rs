@@ -68,7 +68,10 @@ impl RubyParker {
             #[cfg(unix)]
             Self::Pipe(pipe) => pipe.wait(until).map(drop),
             Self::Own(parker) => {
-                gvl::without_gvl(None, parker.as_ref(), true, || parker.park(until))
+                // A `Fiber` scheduler may run Ruby for the sleep.
+                gvl::keep_pending_jump(|| {
+                    gvl::without_gvl(None, parker.as_ref(), true, || parker.park(until))
+                })
             }
         }
     }

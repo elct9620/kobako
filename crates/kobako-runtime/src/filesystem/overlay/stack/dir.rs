@@ -8,10 +8,16 @@ use super::super::super::{Errno, FileOperations, FileType, OpenHow};
 use super::super::file::ovl_file;
 use super::super::inode::{OverlayDirInode, OverlayFileInode};
 use super::super::path::OverlayPath;
-use super::{
-    Level, OverlayFs, UPPER, ViewDir, layer_dir, ovl_cleanup, ovl_lower_positive, presence_of,
-};
+use super::namei::ovl_lower_positive;
+use super::{Level, OverlayFs, UPPER, ViewDir, layer_dir, ovl_cleanup, presence_of};
 use crate::vfs::{Dentry, RenameFlag};
+
+/// Make `temp` in the workdir `work`, a directory marked opaque, so none lands
+/// in the view without its mark.
+fn mkdir_opaque(work: &OverlayPath, temp: &str) -> Result<(), Errno> {
+    work.do_mkdir(temp)?;
+    work.open_dir(temp)?.set_opaque()
+}
 
 /// Whether a lower Layer holds the directory `level`, as `ovl_dentry_lower`
 /// answers.
@@ -69,10 +75,7 @@ impl OverlayFs {
     /// throughout. A dentry naming a directory there no longer matches, so the next
     /// walk finds the one exchanged in, should what follows fail.
     pub(in super::super) fn clear_empty(&self, dir: &OverlayPath, name: &str) -> Result<(), Errno> {
-        self.exchange_in(dir, name, |work, temp| {
-            work.do_mkdir(temp)?;
-            work.open_dir(temp)?.set_opaque()
-        })
+        self.exchange_in(dir, name, mkdir_opaque)
     }
 
     /// Whether the upper holds what `dentry` names, read from what its entry
@@ -160,11 +163,8 @@ impl OverlayFs {
             return upper_dir.do_mkdir(name);
         }
         let (work, temp) = self.tempname()?;
-        work.do_mkdir(&temp)
-            .and_then(|()| {
-                work.open_dir(&temp)?.set_opaque()?;
-                work.do_rename(&temp, &upper_dir, name, Some(RenameFlag::NoReplace))
-            })
+        mkdir_opaque(work, &temp)
+            .and_then(|()| work.do_rename(&temp, &upper_dir, name, Some(RenameFlag::NoReplace)))
             .inspect_err(|_| self.cleanup_temp(work, &temp))
     }
 

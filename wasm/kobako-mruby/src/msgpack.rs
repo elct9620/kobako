@@ -10,10 +10,10 @@
 
 mod convert;
 
-use convert::ElementsVisitor;
+use convert::{ElementsVisitor, MrbVisitor, Raised};
 
 use beni::{ForEach, FromValue, RArray, RHash, Symbol, Value};
-use kobako_codec::msgpack::{Decoder, Visitor};
+use kobako_codec::msgpack::{Decoder, Error, Visitor};
 
 use crate::codec::{Arguments, CodecError, PayloadCodec};
 use crate::runtime::Kobako;
@@ -35,24 +35,21 @@ impl PayloadCodec for MsgpackCodec {
     /// names all Symbols.
     fn decode_run_arguments(kobako: &Kobako, bytes: &[u8]) -> Result<Arguments, CodecError> {
         let mrb = kobako.mrb();
-        let frame = RArray::from_value(read_sole(bytes, kobako.mrb_visitor())?)
-            .ok_or(CodecError::Malformed)?;
+        let frame = RArray::from_value(read_value(kobako, bytes)?).ok_or(CodecError::Malformed)?;
         let [args, kwargs] = frame
             .to_array::<Value, 2>(mrb)
             .map_err(|_| CodecError::Malformed)?;
         let args = RArray::from_value(args).ok_or(CodecError::Malformed)?;
         let kwargs = RHash::from_value(kwargs).ok_or(CodecError::Malformed)?;
         let mut symbol_keys = true;
-        kwargs
-            .foreach(mrb, |key: Value, _: Value| {
-                symbol_keys = Symbol::from_value(key).is_some();
-                Ok(if symbol_keys {
-                    ForEach::Continue
-                } else {
-                    ForEach::Stop
-                })
+        kwargs.foreach(mrb, |key: Value, _: Value| {
+            symbol_keys = Symbol::from_value(key).is_some();
+            Ok(if symbol_keys {
+                ForEach::Continue
+            } else {
+                ForEach::Stop
             })
-            .map_err(|_| CodecError::Malformed)?;
+        })?;
         if !symbol_keys {
             return Err(CodecError::Malformed);
         }
@@ -73,19 +70,26 @@ impl PayloadCodec for MsgpackCodec {
     }
 
     fn decode_reply_value(kobako: &Kobako, bytes: &[u8]) -> Result<Value, CodecError> {
-        read_sole(bytes, kobako.mrb_visitor())
+        read_value(kobako, bytes)
     }
 
     fn decode_yield_arguments(kobako: &Kobako, bytes: &[u8]) -> Result<Vec<Value>, CodecError> {
-        read_sole(bytes, ElementsVisitor(kobako.mrb_visitor()))
+        let raised = Raised::default();
+        let elements = ElementsVisitor(MrbVisitor::new(kobako, &raised));
+        read_sole(bytes, elements).map_err(|_| raised.into_codec_error())
     }
+}
+
+fn read_value(kobako: &Kobako, bytes: &[u8]) -> Result<Value, CodecError> {
+    let raised = Raised::default();
+    read_sole(bytes, MrbVisitor::new(kobako, &raised)).map_err(|_| raised.into_codec_error())
 }
 
 /// Read a payload's one value as `visitor` makes it, refusing any bytes
 /// after it.
-fn read_sole<V: Visitor>(bytes: &[u8], visitor: V) -> Result<V::Value, CodecError> {
+fn read_sole<V: Visitor>(bytes: &[u8], visitor: V) -> Result<V::Value, Error> {
     let mut decoder = Decoder::new(bytes);
-    let value = decoder.read(visitor).map_err(|_| CodecError::Malformed)?;
-    decoder.end().map_err(|_| CodecError::Malformed)?;
+    let value = decoder.read(visitor)?;
+    decoder.end()?;
     Ok(value)
 }

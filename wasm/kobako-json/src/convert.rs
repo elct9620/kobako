@@ -158,9 +158,11 @@ fn encode_array(mrb: &Mrb, ary: RArray, depth: usize) -> Result<JsonValue, Error
     if depth >= MAX_NESTING_DEPTH {
         return Err(too_deep(mrb));
     }
-    let entries = ary.iter(mrb);
-    let mut items = Vec::with_capacity(entries.len());
-    for elem in entries {
+    // A value's opt-in hook may change the Array mid-walk, so its length is
+    // asked at each step, as CRuby's `generate_json_array` asks it.
+    let mut items = Vec::with_capacity(ary.len());
+    while items.len() < ary.len() {
+        let elem: Value = ary.entry(mrb, items.len().cast_signed())?;
         items.push(encode(mrb, elem, depth + 1)?);
     }
     Ok(JsonValue::Array(items))

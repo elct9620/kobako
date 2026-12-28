@@ -18,7 +18,7 @@ use beni::scan_args::scan_args;
 use beni::value::qnil;
 use beni::{Error, IntoValue, Mrb, Object, RArray, RClass, RString, Value};
 
-use crate::convert::{check_funcall, string_value_of};
+use crate::convert::{LiveElements, check_funcall, string_value_of};
 use crate::descriptors::SharedFd;
 use crate::errno::argument_error;
 use crate::gc::{is_out_of_descriptors, retry_after_gc};
@@ -350,39 +350,76 @@ fn path_bytes_of(mrb: &Mrb, value: Value) -> Result<Vec<u8>, Error> {
 /// joined path ends in, and one without is set after a single `/` unless
 /// the path already ends in one.
 fn file_s_join(mrb: &Mrb, _self: Value, args: &[Value]) -> Result<Value, Error> {
-    let mut within = Vec::new();
-    let joined = join_parts(mrb, args, &mut within)?;
-    Ok(mrb.str_new(&joined)?.as_value())
+    let mut joined = JoinedPath::default();
+    for &part in args {
+        joined.push(&join_part(mrb, part)?);
+    }
+    Ok(mrb.str_new(&joined.bytes().unwrap_or_default())?.as_value())
 }
 
-fn join_parts(mrb: &Mrb, parts: &[Value], within: &mut Vec<i64>) -> Result<Vec<u8>, Error> {
-    let mut joined = Vec::new();
-    for (index, &part) in parts.iter().enumerate() {
-        let part = match RArray::from_value(part) {
-            Some(nested) => {
-                let id = part.object_id();
-                if within.contains(&id) {
-                    return Err(argument_error(mrb, "recursive array"));
-                }
-                within.push(id);
-                let nested: Vec<Value> = nested.iter(mrb).collect();
-                let part = join_parts(mrb, &nested, within)?;
-                within.pop();
-                part
-            }
-            None => path_bytes_of(mrb, part)?,
-        };
-        if index > 0 {
-            let tail = trimmed_path_of(&joined).len();
-            if part.first() == Some(&b'/') {
-                joined.truncate(tail);
-            } else if tail == joined.len() {
-                joined.push(b'/');
-            }
-        }
-        joined.extend_from_slice(&part);
+/// The path of `part`, an Array's elements joined in turn. The Arrays being
+/// joined are held here rather than on the guest's stack, so no depth of
+/// nesting uses it up.
+fn join_part(mrb: &Mrb, part: Value) -> Result<Vec<u8>, Error> {
+    struct Frame<'a> {
+        id: i64,
+        elements: LiveElements<'a>,
+        joined: JoinedPath,
     }
-    Ok(joined)
+    let mut frames: Vec<Frame> = Vec::new();
+    let mut next = Some(part);
+    loop {
+        let path = match next {
+            Some(part) => match RArray::from_value(part) {
+                Some(nested) => {
+                    let id = part.object_id();
+                    if frames.iter().any(|outer| outer.id == id) {
+                        return Err(argument_error(mrb, "recursive array"));
+                    }
+                    frames.push(Frame {
+                        id,
+                        elements: LiveElements::new(mrb, nested),
+                        joined: JoinedPath::default(),
+                    });
+                    None
+                }
+                None => Some(path_bytes_of(mrb, part)?),
+            },
+            None => frames
+                .pop()
+                .map(|frame| frame.joined.bytes().unwrap_or_default()),
+        };
+        match (frames.last_mut(), path) {
+            (None, path) => return Ok(path.unwrap_or_default()),
+            (Some(frame), Some(path)) => frame.joined.push(&path),
+            (Some(_), None) => {}
+        }
+        next = frames.last_mut().and_then(|frame| frame.elements.next());
+    }
+}
+
+/// A path joined part by part, `None` until its first.
+#[derive(Default)]
+struct JoinedPath(Option<Vec<u8>>);
+
+impl JoinedPath {
+    fn push(&mut self, part: &[u8]) {
+        let Some(joined) = &mut self.0 else {
+            self.0 = Some(part.to_vec());
+            return;
+        };
+        let tail = trimmed_path_of(joined).len();
+        if part.first() == Some(&b'/') {
+            joined.truncate(tail);
+        } else if tail == joined.len() {
+            joined.push(b'/');
+        }
+        joined.extend_from_slice(part);
+    }
+
+    fn bytes(self) -> Option<Vec<u8>> {
+        self.0
+    }
 }
 
 /// `path` without the separators it ends in, as CRuby's `chompdirsep` finds

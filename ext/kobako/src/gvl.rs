@@ -216,11 +216,11 @@ where
         return Some(f());
     }
     let before = run::errors_left();
-    Some(keep_jump_unless(f, |_| run::jump_left_since(before)))
+    Some(keep_jump_unless(f, |_| run::error_left_since(before)))
 }
 
 /// Run `f`, which calls Ruby, so the run's pending `throw` keeps its target
-/// unless `f` ends in a later one, as `keep_jump` has it.
+/// unless `f` ends in an error, as `keep_jump` has it.
 pub(super) fn keep_pending_jump<F, T>(f: F) -> Result<T, MagnusError>
 where
     F: FnOnce() -> Result<T, MagnusError>,
@@ -232,27 +232,26 @@ where
 }
 
 /// Run `f`, which calls Ruby, so a `throw` under way keeps its target, unless
-/// `f` ends in a jump of its own, which takes its place as one leaving a Ruby
-/// `ensure` does.
+/// `f` ends in an error of its own, which takes its place as one leaving a
+/// Ruby `ensure` does.
 pub(crate) fn keep_jump<F, T>(f: F) -> Result<T, MagnusError>
 where
     F: FnOnce() -> Result<T, MagnusError>,
 {
-    keep_jump_unless(f, |outcome| jump_of(outcome.as_ref().err()?))
+    keep_jump_unless(f, |outcome| outcome.as_ref().err().cloned())
 }
 
-/// `error` where it is a jump, a `throw` or a `Thread`'s end, whose target
-/// CRuby keeps on the Fiber rather than in it.
-pub(super) fn jump_of(error: &MagnusError) -> Option<MagnusError> {
-    matches!(error.error_type(), ErrorType::Jump(_)).then(|| error.clone())
-}
-
-/// Run `f`, which calls Ruby, so a jump under way keeps its target, unless
-/// `left_by` answers the later jump `f` ended in, whose target then stands.
-/// A `catch` completing inside `f` clears the target; `rb_ensure` puts it back
-/// after running its ensure function, which is `f`, and leaves the later
-/// one's where that function jumps away itself.
-fn keep_jump_unless<F, R, L>(f: F, left_by: L) -> R
+/// Run `f`, which calls Ruby, so a jump under way, a `throw` or a `Thread`'s
+/// end, keeps its target, unless `left_by` answers the later error `f` ended
+/// in, which takes the jump's place.
+///
+/// CRuby keeps the target on the Fiber rather than in the jump, and a `catch`
+/// completing inside `f` clears it. `rb_ensure` puts it back after running its
+/// ensure function, which is `f`, and leaves the later jump's where that
+/// function jumps away itself. A later exception has no target, and the
+/// first jump's left standing would be taken for the exception Ruby is
+/// handling, so it is cleared.
+pub(super) fn keep_jump_unless<F, R, L>(f: F, left_by: L) -> R
 where
     F: FnOnce() -> R,
     L: FnOnce(&R) -> Option<MagnusError>,
@@ -260,6 +259,8 @@ where
     struct JumpCtx<F, R, L> {
         gvl: GvlCtx<F, R>,
         left_by: Option<L>,
+        /// Whether an exception took the jump's place.
+        replaced: bool,
     }
 
     /// The body `rb_ensure` runs before `f`, which does nothing.
@@ -280,11 +281,14 @@ where
         // SAFETY: the `GvlCtx` is `trampoline`'s own kind, and is run once.
         unsafe { trampoline::<F, R>(ptr::addr_of_mut!(ctx.gvl).cast::<c_void>()) };
         if let (Some(Ok(outcome)), Some(left_by)) = (&ctx.gvl.result, ctx.left_by.take())
-            && let Some(jump) = left_by(outcome)
+            && let Some(error) = left_by(outcome)
         {
-            // SAFETY: only `rb_ensure` and the `protect` around it stand
-            // between this frame and where the jump is caught.
-            unsafe { magnus::rb_sys::resume_error(jump) };
+            if matches!(error.error_type(), ErrorType::Jump(_)) {
+                // SAFETY: only `rb_ensure` and the `protect` around it stand
+                // between this frame and where the jump is caught.
+                unsafe { magnus::rb_sys::resume_error(error) };
+            }
+            ctx.replaced = true;
         }
         rb_sys::Qnil as rb_sys::VALUE
     }
@@ -295,6 +299,7 @@ where
             result: None,
         },
         left_by: Some(left_by),
+        replaced: false,
     };
     let data = ptr::addr_of_mut!(ctx);
     // What is caught is the jump `f` ended in, which its result already tells.
@@ -311,6 +316,11 @@ where
             )
         }
     });
+    if ctx.replaced {
+        // SAFETY: the caller holds the GVL, and `nil` is what Ruby keeps while
+        // it handles no exception.
+        unsafe { rb_sys::rb_set_errinfo(rb_sys::Qnil as rb_sys::VALUE) };
+    }
     match ctx.gvl.result.take() {
         Some(Ok(value)) => value,
         Some(Err(panic)) => resume_unwind(panic),

@@ -52,7 +52,9 @@ pub(crate) fn tell_pitchfork_past_trust(ruby: &Ruby) {
         .and_then(|pitchfork| defined_under(ruby, pitchfork, "Info"));
     if let Some(info) = info {
         TOLD.store(true, Ordering::Relaxed);
-        let _: Result<Value, _> = info.funcall("no_longer_fork_safe!", ());
+        run::ok_or_set_pending(ruby, || {
+            info.funcall::<_, _, Value>("no_longer_fork_safe!", ())
+        });
     }
 }
 
