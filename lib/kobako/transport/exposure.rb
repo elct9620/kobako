@@ -47,6 +47,15 @@ module Kobako
         end
       end
 
+      # Whether +object+ defines the narrowing predicate itself — read off
+      # the method tables, so a forwarder's target or a catch-all
+      # +respond_to_missing?+ cannot answer for it.
+      def self.narrows_itself?(object, klass = Reflection::CLASS_OF.bind_call(object))
+        klass.method_defined?(PREDICATE) || klass.private_method_defined?(PREDICATE) ||
+          Reflection::PRIVATE_METHODS.bind_call(object, false).include?(PREDICATE) ||
+          Reflection::SINGLETON_METHODS.bind_call(object, false).include?(PREDICATE)
+      end
+
       # Whether the guest may call +name+ through this reference. The
       # object's own predicate is consulted with the private surface
       # included, so the guest's +public_send+ can never reach it.
@@ -58,15 +67,6 @@ module Kobako
 
       class << self
         private
-
-        # Whether +object+ defines the narrowing predicate itself — read off
-        # the method tables, so a forwarder's target or a catch-all
-        # +respond_to_missing?+ cannot answer for it.
-        def narrows_itself?(object, klass)
-          klass.method_defined?(PREDICATE) || klass.private_method_defined?(PREDICATE) ||
-            Reflection::PRIVATE_METHODS.bind_call(object, false).include?(PREDICATE) ||
-            Reflection::SINGLETON_METHODS.bind_call(object, false).include?(PREDICATE)
-        end
 
         # A callable keeps its callable names; a class-level surface or a
         # forwarder has no surface of its own to expose.
