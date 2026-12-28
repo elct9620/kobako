@@ -225,8 +225,8 @@ fn file_s_truncate(mrb: &Mrb, _self: Value, path: Value, length: i64) -> Result<
     Ok(0.into_value(mrb))
 }
 
-/// The whole of the file `path` names, closed before it answers, so a close its
-/// Filesystem refuses raises, as CRuby's `rb_io_s_read` ensures.
+/// The whole of the file `path` names, closed before it answers, as CRuby's
+/// `rb_io_s_read` ensures.
 fn file_s_read(mrb: &Mrb, file: Value, path: Value) -> Result<Value, Error> {
     require_mount(mrb, "File.read")?;
     with_opened(mrb, file, path, |opened| opened.funcall(mrb, c"read", ()))
@@ -276,8 +276,7 @@ fn with_opened(
 }
 
 /// `data` written over the file `path` names, closed before it answers how many
-/// bytes it wrote, so a close its Filesystem refuses raises, as CRuby's
-/// `rb_io_s_write` ensures.
+/// bytes it wrote, as CRuby's `rb_io_s_write` ensures.
 fn file_s_write(mrb: &Mrb, file: Value, path: Value, data: Value) -> Result<Value, Error> {
     require_mount(mrb, "File.write")?;
     let mode = mrb.str_new_static(b"w").as_value();

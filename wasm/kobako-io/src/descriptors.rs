@@ -47,8 +47,8 @@ impl OpenDescriptors {
 }
 
 unsafe extern "C" {
-    /// wasi-libc `close(2)`: dropping an `OwnedFd` closes it but discards the
-    /// failure a Filesystem reports.
+    /// wasi-libc `close(2)`: dropping an `OwnedFd` closes it but discards what
+    /// this reports.
     fn close(fd: core::ffi::c_int) -> core::ffi::c_int;
 }
 
@@ -114,9 +114,8 @@ impl SharedFd {
         open_descriptors().opening_of(self).is_some()
     }
 
-    /// Closes the descriptor for every holder, answering what the Filesystem
-    /// reported if that failed. One closed already, or a standard stream's,
-    /// stays as it is.
+    /// Closes the descriptor for every holder, answering what `close(2)`
+    /// reports. One closed already, or a standard stream's, stays as it is.
     pub(crate) fn close(&self) -> io::Result<()> {
         if is_standard(self.fd) || !self.is_open() {
             return Ok(());

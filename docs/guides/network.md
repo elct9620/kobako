@@ -87,8 +87,9 @@ sandbox.egress_with("api", |egress| {
     let rules = vec![HttpRule::new(Action::Allow, Some("GET"), "/v1/**")];
     let endpoint = Endpoint::new("api.example.com", 443).expect("a host and a port stand");
     egress.endpoint(endpoint.with_rules(rules));
-    egress.credential(Arc::new(replace(Placement::Bearer, "API_TOKEN", |_| {
+    let credential = replace(Placement::Bearer, "API_TOKEN", |_| {
         Ok(std::env::var("API_TOKEN").ok().map(Secret::new))
-    })));
+    });
+    egress.credential(Arc::new(credential.expect("a placeholder and a header stand")));
 })?;
 ```

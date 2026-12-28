@@ -30,7 +30,7 @@ Each handle a guest holds indexes one table, so an open file counts once toward 
 | A file's read stream reads on once the file grows | Linux's `read` does, and a libc keeps one stream |
 | A metadata hash and `is-same-object` read the inode and device the guest sees | they already name one identity |
 | An entry just listed answers its first metadata hash from the listing | `getdents64` hands `d_ino`, which `directory-entry` leaves out |
-| An open asks only its own flags, never what its directory may mutate | Linux holds no rights on a descriptor; the Mount and the Policy judge |
+| A call asks only its own flags, never what its directory may mutate | Linux holds no rights on a descriptor; the Mount and the Policy judge |
 
 ## Call Mapping
 
@@ -76,7 +76,7 @@ WIT closes a stream for good once a call on it fails. wasi-libc keeps that strea
 
 ## WASI Subset
 
-kobako diverges from WASI only by refusing. These refusals are the whole of it.
+kobako diverges from WASI by refusing, with one exception. WIT has a change through a directory opened without `mutate-directory` answer `read-only`. kobako lets it through, since the Mount and the Policy judge every change. These refusals are the rest.
 
 | Refused | Answer | Owner |
 |---|---|---|
