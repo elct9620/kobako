@@ -1682,3 +1682,16 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 | Given | a subscriber that raises, and a Service that raises a frozen `Interrupt` |
 | When | the guest calls the Service |
 | Then | the caller rescues the `Interrupt`, which takes no cause, and a warning carries the subscriber's error |
+
+## `OB-141` Hash keys no inspection tells apart keep the last value
+
+| Attribute | Value |
+| --- | --- |
+| refines | `OB-139` |
+| relates | `OB-136`, `JS-068` |
+
+| Step | Statement |
+| --- | --- |
+| Given | an OpenTelemetry subscriber, and a sandbox that records content |
+| When | an evaluation answers a Hash keyed by twenty NaNs |
+| Then | `output.value` holds the first value under the text, and the last under its inspection. The run answers all twenty |

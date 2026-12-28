@@ -85,6 +85,16 @@ class TestObservabilityOpenTelemetryContent < Minitest::Test
                  "must show every value, each later key of one text by its inspection"
   end
 
+  # @behavior OB-141
+  def test_hash_keys_no_inspection_tells_apart_keep_the_last_value
+    execution = recording.eval("h = {}; 20.times { |i| h[0.0 / 0] = i }; h")
+    shown = export_span(execution, "sandbox:invocation")&.attributes&.fetch("output.value", nil)
+
+    assert_equal [20, '{"NaN":0,"\\"NaN\\"":19}'], [execution.value.size, shown],
+                 "an #eval answering a Hash keyed by 20 NaNs with trace_content: true must answer all 20, and " \
+                 "show the first under NaN and the last under its inspection, so no name grows with their number"
+  end
+
   # @behavior OB-133
   def test_a_value_nested_as_deep_as_the_wire_allows_shows_whole
     execution = recording.eval("a = 1; 101.times { a = [a] }; Host::Audit.call(a)")
