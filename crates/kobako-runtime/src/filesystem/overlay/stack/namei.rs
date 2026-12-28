@@ -58,7 +58,8 @@ impl OverlayFs {
     /// The directory `name` in `level`, from the directory `top` a Layer at `at`
     /// showed: each Layer's own directory there, merged downward until a Layer
     /// holds something else there, hides it, or marks its directory opaque, as
-    /// overlayfs merges only directories.
+    /// overlayfs merges only directories. One a Layer stores under another
+    /// spelling is a directory of its own, which the view shows by that name.
     fn lookup_layers(
         &self,
         level: &Level,
@@ -77,6 +78,7 @@ impl OverlayFs {
                 continue;
             };
             match presence_of(dir, name)? {
+                Presence::Entry(entry) if entry.stored_name() != name => {}
                 Presence::Entry(entry) if entry.file_type() == Ok(FileType::Dir) => {
                     let inner = dir.beneath(entry.dentry);
                     let opaque = inner.is_opaque();
