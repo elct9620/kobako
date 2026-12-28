@@ -1029,6 +1029,70 @@ mod tests {
         );
     }
 
+    // @behavior NW-323
+    #[test]
+    fn a_star_in_a_path_rule_stands_for_text_within_its_segment() {
+        let deny = |path| HttpRule::new(Action::Deny, None, path);
+        let rules =
+            Ruleset::new([Endpoint::new("api.example.com", 443)
+                .unwrap()
+                .with_rules(vec![
+                    HttpRule::new(Action::Allow, None, "/**"),
+                    deny("/admin*"),
+                    deny("/files/*.key"),
+                    deny("/a*b*c"),
+                ])])
+            .unwrap();
+        let host = Host::parse("api.example.com").unwrap();
+        let admitted = |paths: &[&'static str]| -> Vec<&'static str> {
+            let admits = |path: &&&str| rules.admits_request(&host, 443, "GET", path);
+            paths.iter().filter(admits).copied().collect()
+        };
+        let refused = [
+            "/admin",
+            "/admin2",
+            "/ADMIN-old/",
+            "/admin%3Akeys",
+            "/files/.key",
+            "/files/a.key",
+            "/files/a.key.KEY",
+            "/abc",
+            "/a-b-b-c",
+        ];
+        let passed = [
+            "/admin/users",
+            "/my-admin",
+            "/files/a.key2",
+            "/files/a/b.key",
+            "/files/key",
+            "/acb",
+            "/ab",
+        ];
+        assert_eq!(
+            (admitted(&refused), admitted(&passed)),
+            (vec![], passed.to_vec()),
+            "a denial on /admin*, /files/*.key, and /a*b*c must refuse each path whose segment \
+             holds those texts in turn, and no other nor any a segment deeper"
+        );
+    }
+
+    // @behavior NW-323
+    #[test]
+    fn an_allow_of_a_star_within_a_segment_matches_the_path_as_sent() {
+        let rules = Ruleset::new([Endpoint::new("api.example.com", 443)
+            .unwrap()
+            .with_rules(vec![HttpRule::new(Action::Allow, None, "/v*/items")])])
+        .unwrap();
+        let host = Host::parse("api.example.com").unwrap();
+        assert_eq!(
+            ["/v1/items", "/v/items", "/V1/items", "/v1/x/items"]
+                .map(|path| rules.admits_request(&host, 443, "GET", path)),
+            [true, true, false, false],
+            "an allow of /v*/items must pass any version of that path in its own case, and no \
+             path a segment deeper"
+        );
+    }
+
     // @behavior NW-313
     #[test]
     fn a_rule_no_request_could_match_is_refused() {
@@ -1047,12 +1111,14 @@ mod tests {
                 compiles(Some("*"), "/admin"),
                 compiles(None, "/admin?all=1"),
                 compiles(None, "/admin#top"),
-                compiles(None, "/admin*"),
+                compiles(None, "*admin"),
+                compiles(None, "/admin**"),
                 compiles(None, "/***"),
             ],
-            [false; 9],
+            [false; 10],
             "an endpoint's rule whose method is * or no HTTP token, or whose path starts with \
-             neither / nor *, holds a query or a fragment, or a * amid a segment, must be refused"
+             neither / nor a wildcard segment, holds a query or a fragment, or a ** amid a \
+             segment, must be refused"
         );
         assert_eq!(
             [

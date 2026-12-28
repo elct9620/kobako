@@ -36,6 +36,21 @@ RUBY
 | `protocol:` | `:http`; `:tcp` or `:udp` only when written |
 | `addresses:` | `[:public]`; `:private`, `:local`, or a CIDR only when written |
 
+## Path Patterns
+
+Each rule reaches as far as its path pattern, so what a pattern leaves out is
+the host app's to cover.
+
+| Pattern | Matches | Leaves out |
+|---|---|---|
+| `/admin` | `/admin` | `/admin/users` |
+| `/admin/*` | `/admin/users` | `/admin/users/1` |
+| `/admin/**` | `/admin` and every path beneath | `/admin2` |
+| `/admin*` | `/admin`, `/admin2` | `/admin/users` |
+| `/files/*.key` | `/files/a.key` | `/files/a/b.key` |
+
+A denial wins over every allow. Write `%2A` for the `*` character.
+
 ## Test Networks
 
 A test hands `Sandbox.new` a `Kobako::Network::Mock` as `network:`, so names

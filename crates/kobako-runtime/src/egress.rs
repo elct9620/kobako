@@ -6,6 +6,7 @@
 mod builder;
 mod ruleset;
 
+use std::borrow::Cow;
 use std::fmt;
 use std::net::IpAddr;
 use std::sync::Arc;
@@ -389,7 +390,8 @@ pub struct Endpoint {
 }
 
 /// One rule an `http` endpoint judges a request by: a method, or any, and a
-/// path pattern, where `*` stands for one segment and `**` for any number.
+/// path pattern, where `*` stands for any text within one segment and `**`
+/// for any number of segments. The character is written `%2A`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct HttpRule {
@@ -419,14 +421,14 @@ impl HttpRule {
 
     /// Refuse a rule that matches nothing its writer meant, since a denial of
     /// nothing would let through what it was written to refuse: a path that
-    /// starts with neither `/` nor `*`, holds a `?` or a `#`, which no path
-    /// does, or a `*` amid a segment, which stands for no text and is the
-    /// character only as `%2A`; or a method that is `*` or no HTTP token.
+    /// starts with neither `/` nor a segment of `*` or `**`, holds a `?` or a
+    /// `#`, which no path does, or a `**` amid a segment, which reaches past
+    /// none; or a method that is `*` or no HTTP token.
     pub fn validate(&self) -> Result<(), EntryError> {
         let path = &self.path;
-        if !path.starts_with(['/', '*']) {
+        if !path.starts_with('/') && !matches!(path.split('/').next(), Some("*" | "**")) {
             return Err(EntryError(format!(
-                "a rule's path must start with / or *, got {path:?}"
+                "a rule's path must start with /, or with * or ** as a segment, got {path:?}"
             )));
         }
         if path.contains(['?', '#']) {
@@ -434,11 +436,12 @@ impl HttpRule {
                 "a rule's path must hold no query or fragment, got {path:?}"
             )));
         }
-        let is_whole = |segment: &str| !segment.contains('*') || matches!(segment, "*" | "**");
-        if !path.split('/').all(is_whole) {
+        if path
+            .split('/')
+            .any(|segment| segment != "**" && segment.contains("**"))
+        {
             return Err(EntryError(format!(
-                "a rule's path must hold * or ** only as a whole segment, and the character as \
-                 %2A, got {path:?}"
+                "a rule's path must hold ** only as a whole segment, got {path:?}"
             )));
         }
         match self.method.as_deref() {
@@ -458,7 +461,7 @@ impl HttpRule {
     /// case, as RFC 9110 holds a method case-sensitive.
     pub(crate) fn matches(&self, method: &str, path: &str) -> bool {
         self.method.as_deref().is_none_or(|own| own == method)
-            && glob_matches(&self.path, path, |own, segment| own == segment)
+            && glob_matches(&self.path, path, |segment| segment.as_bytes().into())
     }
 
     /// Whether this rule speaks to `method` on `path` as a lenient server
@@ -472,37 +475,82 @@ impl HttpRule {
                 _ => path,
             }
         }
-        fn decoded(segment: &str) -> impl Iterator<Item = u8> {
-            percent_encoding::percent_decode_str(segment).map(|byte| byte.to_ascii_lowercase())
-        }
         self.method
             .as_deref()
             .is_none_or(|own| own.eq_ignore_ascii_case(method))
-            && glob_matches(untrailed(&self.path), untrailed(path), |own, segment| {
-                decoded(own).eq(decoded(segment))
+            && glob_matches(untrailed(&self.path), untrailed(path), |segment| {
+                percent_encoding::percent_decode_str(segment)
+                    .map(|byte| byte.to_ascii_lowercase())
+                    .collect()
             })
     }
 }
 
-/// Whether `path` fits `pattern`, segment by segment, as a path glob does:
-/// `**` takes any number of segments, `*` one, and any other the segment
-/// `same` answers true for. It walks both once, going back only to the last
-/// `**`, as wildcard matching does, so a path the guest names costs at most
-/// its segments times the pattern's.
-fn glob_matches(pattern: &str, path: &str, same: impl Fn(&str, &str) -> bool) -> bool {
-    let pattern = pattern.split('/').collect::<Vec<_>>();
-    let path = path.split('/').collect::<Vec<_>>();
+/// One segment of a rule's path pattern.
+enum PatternSegment<'a> {
+    /// `**`, which takes any number of segments.
+    AnyNumber,
+    /// The texts a segment holds in turn, any text standing between two, so a
+    /// lone `*` is two empty ones.
+    Texts(Vec<Cow<'a, [u8]>>),
+}
+
+impl<'a> PatternSegment<'a> {
+    /// `own`, each text in it as `read` reads one. It is split before it is
+    /// read, so an encoded star stays the character.
+    fn new(own: &'a str, read: fn(&'a str) -> Cow<'a, [u8]>) -> Self {
+        match own {
+            "**" => Self::AnyNumber,
+            _ => Self::Texts(own.split('*').map(read).collect()),
+        }
+    }
+}
+
+/// Whether `segment` holds `texts` in turn, from its start to its end. Each is
+/// taken where it first stands, so it is walked once for each.
+fn holds_in_turn(texts: &[Cow<'_, [u8]>], segment: &[u8]) -> bool {
+    let (first, last, between) = match texts {
+        [first, between @ .., last] => (first, last, between),
+        [only] => return **only == *segment,
+        [] => return false,
+    };
+    let Some(mut rest) = segment
+        .strip_prefix(&**first)
+        .and_then(|rest| rest.strip_suffix(&**last))
+    else {
+        return false;
+    };
+    between.iter().all(|text| {
+        let found = (0..=rest.len()).find(|&at| rest[at..].starts_with(text));
+        found.is_some_and(|at| {
+            rest = &rest[at + text.len()..];
+            true
+        })
+    })
+}
+
+/// Whether `path` fits `pattern`, segment by segment as `read` reads each, as
+/// a path glob does: `**` takes any number of segments, and a `*` any text
+/// within one. It walks both once, going back only to the last `**`, as
+/// wildcard matching does, so a path the guest names costs at most its length
+/// times the pattern's.
+fn glob_matches<'a>(pattern: &'a str, path: &'a str, read: fn(&'a str) -> Cow<'a, [u8]>) -> bool {
+    let pattern = pattern
+        .split('/')
+        .map(|own| PatternSegment::new(own, read))
+        .collect::<Vec<_>>();
+    let path = path.split('/').map(read).collect::<Vec<_>>();
     let (mut at, mut segment) = (0, 0);
     // Where the pattern resumes past its last `**`, and the path segment
     // that `**` takes up to.
     let mut last_any: Option<(usize, usize)> = None;
     while segment < path.len() {
         match pattern.get(at) {
-            Some(&"**") => {
+            Some(PatternSegment::AnyNumber) => {
                 last_any = Some((at + 1, segment));
                 at += 1;
             }
-            Some(&own) if own == "*" || same(own, path[segment]) => {
+            Some(PatternSegment::Texts(texts)) if holds_in_turn(texts, &path[segment]) => {
                 at += 1;
                 segment += 1;
             }
@@ -516,7 +564,9 @@ fn glob_matches(pattern: &str, path: &str, same: impl Fn(&str, &str) -> bool) ->
             },
         }
     }
-    pattern[at..].iter().all(|own| *own == "**")
+    pattern[at..]
+        .iter()
+        .all(|own| matches!(own, PatternSegment::AnyNumber))
 }
 
 /// Refuse port zero, which no connection reaches.

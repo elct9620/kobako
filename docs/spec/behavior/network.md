@@ -3961,7 +3961,7 @@ endpoint "api.example.com", port: 443
 | --- | --- |
 | Given | a rule whose method is `*` or no HTTP token, or whose path is no pattern of one |
 | When | the rule is built in Ruby, or the invocation compiles it |
-| Then | it is refused as the Host App's argument error, since a denial matching nothing would deny nothing. A path starts with `/` or `*`, holds no query or fragment, and takes `*` as a whole segment. In Ruby, `any` in any case is every method |
+| Then | it is refused as the Host App's argument error, since a denial matching nothing would deny nothing. A path starts with `/` or a wildcard segment, holds no query or fragment, and takes `**` as a whole segment. In Ruby, `any` in any case is every method |
 
 ## `NW-314` A failure that comes amid a batch of datagrams answers the next read
 
@@ -4077,3 +4077,16 @@ endpoint "api.example.com", port: 443
 | Given | a placement naming a header, and a placeholder |
 | When | the host app makes a credential of an empty placeholder, or of a header the guest may not set |
 | Then | it is refused, since the placeholder would never be replaced |
+
+## `NW-323` A star in a path rule stands for text within its segment
+
+| Attribute | Value |
+| --- | --- |
+| refines | `NW-044` |
+| relates | `NW-157`, `NW-313` |
+
+| Step | Statement |
+| --- | --- |
+| Given | an `http` endpoint allowing `/**`, and denying `/admin*`, `/files/*.key`, and `/a*b*c` |
+| When | the guest sends paths that begin, end, or run as each does, and some a segment deeper |
+| Then | the first are refused, in another case or percent-encoded too. A star takes no text or some, and never reaches a deeper segment |

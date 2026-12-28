@@ -52,14 +52,15 @@ module Kobako
 
     # One rule an +:http+ endpoint judges a request by: whether it allows or
     # denies, its +method+ uppercase or +nil+ for any, and a +path+ pattern,
-    # where <tt>*</tt> stands for one segment and <tt>**</tt> for any number.
-    # Each is given as a Symbol or a String, and +:any+ is every method;
-    # another class raises TypeError.
+    # where <tt>*</tt> stands for any text within one segment and <tt>**</tt>
+    # for any number of segments. The character is written <tt>%2A</tt>. Each
+    # is given as a Symbol or a String, and +:any+ is every method; another
+    # class raises TypeError.
     #
     # A rule that would match nothing it was written for raises ArgumentError:
-    # a path starting with neither <tt>/</tt> nor <tt>*</tt>, holding a query,
-    # a fragment, or a <tt>*</tt> amid a segment, whose character is written
-    # <tt>%2A</tt>, or a method that is <tt>*</tt> or no HTTP token.
+    # a path starting with neither <tt>/</tt> nor a wildcard segment, holding a
+    # query, a fragment, or a <tt>**</tt> amid a segment, or a method that is
+    # <tt>*</tt> or no HTTP token.
     class HttpRule
       attr_reader :method, :path
 

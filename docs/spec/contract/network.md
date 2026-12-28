@@ -274,7 +274,8 @@ impl Endpoint {
 ## `HttpRule`
 
 One rule an `http` endpoint judges a request by: a method or any, and a path
-pattern. `*` stands for one segment, and `**` for any number.
+pattern. `*` stands for any text within one segment, and `**` for any number of
+segments.
 
 ```rust
 pub struct HttpRule {
