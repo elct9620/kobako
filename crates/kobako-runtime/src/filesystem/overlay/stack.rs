@@ -109,20 +109,6 @@ fn presence_of(dir: &OverlayPath, name: &str) -> Result<Presence, Errno> {
     }
 }
 
-/// Whether a Layer below the upper shows `name` in `level`, as
-/// `ovl_lower_positive` finds out whether a removal must leave a whiteout. A Layer
-/// that cannot answer is taken to hold something, so nothing below shows through.
-fn ovl_lower_positive(level: &Level, name: &str) -> bool {
-    for dir in level.iter().skip(UPPER + 1).flatten() {
-        match presence_of(dir, name) {
-            Ok(Presence::Nothing) => {}
-            Ok(Presence::Whiteout) => return false,
-            Ok(Presence::Entry(_)) | Err(_) => return true,
-        }
-    }
-    false
-}
-
 /// Copy the `len` bytes the lower file held when asked, a chunk at a time, as
 /// `ovl_copy_up_file` does: a signal is handled between chunks, a run past its
 /// deadline or interrupted stops there with EINTR, and a file that ended

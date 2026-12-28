@@ -637,6 +637,16 @@ pub enum Scheme {
     Https,
 }
 
+impl Scheme {
+    /// The scheme as a URL spells it.
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::Http => "http",
+            Self::Https => "https",
+        }
+    }
+}
+
 /// Where an endpoint's name may lead: an address set, or a CIDR.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]

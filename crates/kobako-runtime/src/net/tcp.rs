@@ -895,13 +895,12 @@ impl ProtoOps for TcpSock {
         let mut state = self.state();
         state.sendable()?;
         let copy = buf.len().min(state.stream_wspace());
-        let take = copy;
-        if take == 0 && !buf.is_empty() {
+        if copy == 0 && !buf.is_empty() {
             return Err(Errno::WouldBlock);
         }
-        state.write_queue.push(&buf[..take]);
+        state.write_queue.push(&buf[..copy]);
         self.pump_and_wake(state);
-        Ok(take)
+        Ok(copy)
     }
 
     /// As `tcp_poll` answers: hung up in `TCP_CLOSE` or with both sides shut

@@ -161,13 +161,11 @@ impl L7Proxy {
 
 /// The URL the guest asked for, as it named it.
 fn url_of(request: &OutgoingRequest) -> String {
-    let scheme = match request.scheme {
-        Scheme::Http => "http",
-        Scheme::Https => "https",
-    };
     format!(
-        "{scheme}://{}{}",
-        request.authority, request.path_with_query
+        "{}://{}{}",
+        request.scheme.as_str(),
+        request.authority,
+        request.path_with_query
     )
 }
 
@@ -220,10 +218,7 @@ impl L7Proxy {
             None => (request.path_with_query.clone(), None),
         };
         let method = request.method.clone();
-        let scheme = match request.scheme {
-            Scheme::Http => "http",
-            Scheme::Https => "https",
-        };
+        let scheme = request.scheme.as_str();
         let body = request.body.finished_bytes();
         let base = Request::new((&host, port), &method, scheme, &path, &[])
             .with_query(query.as_deref())

@@ -27,6 +27,16 @@ fn topmost_presence(
     Ok(None)
 }
 
+/// Whether a Layer below the upper shows `name` in `level`, as
+/// `ovl_lower_positive` finds out whether a removal must leave a whiteout. A Layer
+/// that cannot answer is taken to hold something, so nothing below shows through.
+pub(super) fn ovl_lower_positive(level: &Level, name: &str) -> bool {
+    matches!(
+        topmost_presence(&level[UPPER + 1..], name),
+        Ok(Some((_, Presence::Entry(_)))) | Err(_)
+    )
+}
+
 impl OverlayFs {
     /// The topmost Layer holding an entry at `name` in the directory `level`, and
     /// that entry, as `ovl_lookup_layers` walks them. A Layer storing it under
