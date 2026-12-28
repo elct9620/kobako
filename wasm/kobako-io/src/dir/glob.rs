@@ -531,10 +531,13 @@ impl Walk<'_> {
     }
 
     /// The nodes left to meet at the entry `name`, for each of `here` it meets.
+    /// One that several lead to is met once, so a path answers once however
+    /// many ways the pattern reaches it.
     fn next_nodes(&self, here: &[usize], name: &[u8], real_dir: bool) -> Vec<usize> {
         let is_match = |segment: &Vec<u8>| fnmatch(segment, name, self.options);
-        here.iter()
-            .filter_map(|&node| match &self.nodes[node] {
+        let mut next = Vec::new();
+        for &node in here {
+            let met = match &self.nodes[node] {
                 Node::Recursive => (real_dir
                     && name != b"."
                     && (self.options.dotmatch || name.first() != Some(&b'.')))
@@ -546,8 +549,10 @@ impl Walk<'_> {
                     alternatives.iter().any(is_match).then_some(node + 1)
                 }
                 Node::End | Node::DirEnd => None,
-            })
-            .collect()
+            };
+            next.extend(met.filter(|met| !next.contains(met)));
+        }
+        next
     }
 }
 

@@ -43,6 +43,8 @@ Each departure from a reference names the step that forced it, so a reader can t
 
 A departure only refuses more, never succeeds differently. Its scenario is the only record of it, so the scenario says what the reference would answer.
 
+Regexp is the exception, since it aims to come close to CRuby, not to equal it. Where only an unusual pattern shows a difference, the matching engine's answer stands. Such a difference is no finding and needs no scenario, unless it breaks security or a limit.
+
 ### Platform Values
 
 A value a host or a Host App's object hands over differs by platform. Its shape on each supported platform is read before the code that takes it.

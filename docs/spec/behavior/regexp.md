@@ -10,11 +10,11 @@ A pattern and a match never cross to the host. What crosses is a result: a subst
 
 ### CRuby fidelity
 
-The surface is a chosen subset of CRuby's `Regexp` and `MatchData` and the `String` methods around them. It aims to answer common patterns as CRuby does. Within it, behavior is CRuby's unless a scenario states otherwise.
+The surface is a chosen subset of CRuby's `Regexp` and `MatchData` and the `String` methods around them. The aim is to come close to CRuby, not to equal it. A common pattern answers as CRuby does, unless a scenario states otherwise.
 
-Security, mruby or the matching engine can force a difference. Such a difference stays, and a scenario states it. The matching engine itself stays outside this contract.
+Security, mruby or the matching engine can force a difference a common pattern shows. Such a difference stays, and a scenario states it. The matching engine itself stays outside this contract.
 
-The matching engine's own answer stands where only an unusual pattern tells it from CRuby's. Two things matter more than closing that gap. A match finishes in proportion to its text, and the translation stays small enough to trust.
+The matching engine's own answer stands where only an unusual pattern tells it from CRuby's. That difference needs no scenario. Two things matter more than closing that gap. A match finishes in proportion to its text, and the translation stays small enough to trust.
 
 mruby stores the match global as a plain variable. Assigning it cannot refresh the globals that read through it. `Regexp.last_match=` stands in for that assignment, as the mruby regexp gems provide it.
 
@@ -1089,18 +1089,6 @@ Memoizing a compiled pattern is meant to be invisible, so its scenarios assert r
 | Given | a Sandbox over the regexp-capable Guest Binary, under a deadline |
 | When | guest code runs a match that outlasts the deadline without reaching the engine's bound |
 | Then | the invocation ends as the deadline's own trap rather than a pattern error |
-
-## `RX-219` A match answers as the language does or refuses
-
-| Attribute | Value |
-| --- | --- |
-| unverifiable | it holds for every pattern the language answers, and a test reaches finitely many |
-
-| Step | Statement |
-| --- | --- |
-| Given | a Sandbox over the regexp-capable Guest Binary |
-| When | guest code runs a match the language reaches an answer for |
-| Then | it answers what the language answers, or raises the pattern error |
 
 ## `RX-221` The capability's preserved String methods are not callable from guest code
 
@@ -2225,7 +2213,7 @@ Memoizing a compiled pattern is meant to be invisible, so its scenarios assert r
 
 | Attribute | Value |
 | --- | --- |
-| relates | `RX-219`, `RX-339` |
+| relates | `RX-339` |
 
 | Step | Statement |
 | --- | --- |
@@ -2247,10 +2235,6 @@ Memoizing a compiled pattern is meant to be invisible, so its scenarios assert r
 
 ## `RX-342` A repeated group keeps its last pass that took text, where CRuby keeps an empty one
 
-| Attribute | Value |
-| --- | --- |
-| relates | `RX-219` |
-
 | Step | Statement |
 | --- | --- |
 | Given | a Sandbox over the regexp-capable Guest Binary |
@@ -2261,7 +2245,6 @@ Memoizing a compiled pattern is meant to be invisible, so its scenarios assert r
 
 | Attribute | Value |
 | --- | --- |
-| refines | `RX-219` |
 | relates | `RX-302`, `RX-311` |
 
 | Step | Statement |
@@ -2322,7 +2305,6 @@ Memoizing a compiled pattern is meant to be invisible, so its scenarios assert r
 
 | Attribute | Value |
 | --- | --- |
-| refines | `RX-219` |
 | relates | `RX-342` |
 
 | Step | Statement |
@@ -2383,7 +2365,7 @@ Memoizing a compiled pattern is meant to be invisible, so its scenarios assert r
 
 | Attribute | Value |
 | --- | --- |
-| relates | `RX-219`, `RX-272`, `RX-282` |
+| relates | `RX-272`, `RX-282` |
 
 | Step | Statement |
 | --- | --- |

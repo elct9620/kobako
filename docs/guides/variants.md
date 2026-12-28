@@ -84,6 +84,9 @@ The Regexp capability gives `Regexp`, `MatchData`, and the pattern methods on
 | `match`, `match?`, `=~`, `===`, `named_captures` | switches turning the match globals off |
 | `$~`, `$1`..`$9`, `` $` ``, `$'`, `$+` | case-insensitive patterns on the ASCII builds |
 
+Common patterns answer as CRuby does, unless the spec states otherwise. An
+unusual pattern may answer differently, as the matching engine is not CRuby's.
+
 Offsets count bytes. On `regexp` and `full`, a case-insensitive pattern raises
 `RegexpError` rather than match narrower.
 
