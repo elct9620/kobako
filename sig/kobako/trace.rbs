@@ -5,6 +5,8 @@ module Kobako
 
     def events: () -> Array[Kobako::Event]
 
+    def with_root_exception: (String class_name, String message) -> Kobako::Trace
+
     def dropped_events: () -> Integer
 
     def started_at: () -> Time

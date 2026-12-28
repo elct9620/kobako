@@ -79,13 +79,16 @@ module Kobako
     # The settle sits in the rescue so a panic or a value the wire cannot
     # carry attaches this run's +Execution+, just like a trap does.
     # +entrypoint+ is known to the host and never carried by the wire, so an
-    # unresolved one names itself on the error it raises.
+    # unresolved one names itself on the error it raises. The runtime closed
+    # the root with a panic already, but could not know that the host would
+    # refuse a value.
     def settle_outcome(entrypoint)
       payload, panic = @snapshot.outcome
       value, carried = Codec.track_handles { Outcome.reify(payload, panic, entrypoint:) }
       value = Codec::HandleWalk.deep_restore(value, @handles) if carried
       execution(value, failed: false)
     rescue Kobako::SandboxError, Kobako::ServiceError => e
+      @trace = @trace&.with_root_exception(e.class.to_s, e.message) unless panic
       raise e.with_execution(execution(nil, failed: true))
     end
   end

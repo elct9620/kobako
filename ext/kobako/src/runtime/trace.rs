@@ -8,7 +8,8 @@ use magnus::{
     prelude::*, typed_data::DataTypeFunctions, typed_data::Obj,
 };
 
-use kobako_runtime::trace::{Phase, Trace as RuntimeTrace, Value as TraceValue};
+use kobako_runtime::dispatch::Exception;
+use kobako_runtime::trace::{EXCEPTION, Phase, Trace as RuntimeTrace, Value as TraceValue};
 
 /// Where a trace keeps its events once read, so each read answers the same
 /// frozen Array.
@@ -17,6 +18,10 @@ const EVENTS_IVAR: &str = "@events";
 pub(super) fn register(ruby: &Ruby, kobako: RModule) -> Result<(), MagnusError> {
     let trace = crate::define_wrapped::<Trace>(ruby, kobako, "Trace")?;
     trace.define_method("events", method!(Trace::events, 0))?;
+    trace.define_method(
+        "with_root_exception",
+        method!(Trace::with_root_exception, 2),
+    )?;
     trace.define_method("dropped_events", method!(Trace::dropped_events, 0))?;
     trace.define_method("started_at", method!(Trace::started_at, 0))?;
     Ok(())
@@ -73,6 +78,22 @@ impl Trace {
         events.freeze();
         rb_self.ivar_set(EVENTS_IVAR, events)?;
         Ok(events)
+    }
+
+    /// This trace with its root closed by the exception `class` names, for an
+    /// answer the frontend could not read once the run had ended.
+    fn with_root_exception(
+        ruby: &Ruby,
+        rb_self: &Self,
+        class: String,
+        message: String,
+    ) -> Obj<Self> {
+        let mut trace = rb_self.0.clone();
+        if let Some(root_exit) = trace.events.last_mut() {
+            let exception = TraceValue::from(&Exception::new(class, message));
+            root_exit.payload.push((EXCEPTION, exception));
+        }
+        ruby.obj_wrap(Self(trace))
     }
 
     fn dropped_events(&self) -> usize {
