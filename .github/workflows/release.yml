@@ -157,24 +157,23 @@ jobs:
         with:
           name: kobako-wasm
           path: data/
-      # The pinned channel only matters for the wasm32-wasip2 guest's wasi-sdk
-      # lockstep (build-wasm); the host ext built here has no such tie. The file
-      # ships in the gem, so retarget its channel (don't delete it — that breaks
-      # the cross task's copy step) to rb-sys-dock's default `stable` toolchain,
-      # which already carries this platform's cross-target std.
-      - name: Build the host ext with the container's stable toolchain
-        run: sed -i 's/^channel = .*/channel = "stable"/' rust-toolchain.toml
       - uses: oxidize-rb/actions/cross-gem@ec90b4aa48795518d79be3f5cc478d1d7ccd02a8 # v1
         id: cross-gem
         with:
           platform: ${{ matrix.platform }}
           ruby-versions: ${{ env.RUBY_VERSIONS }}
+          # The ext is built with the Rust rust-toolchain.toml pins, the one CI
+          # tests. The image's `stable` floats, and its binutils 2.34 links a
+          # Windows ext that crashes from Rust 1.101 on, which needs 2.44.
+          #
           # The rb-sys image pins RubyGems 3.5, which cannot package a
           # single-ABI gem; rake-compiler then only warns and builds the
           # multi-ABI gem alone. The container user cannot write the Ruby
           # install, and sudo resets PATH to one without the image's Ruby.
-          # Drop this and RUBYGEMS_VERSION once the image ships RubyGems 4.1.
-          pre-script: sudo env "PATH=$PATH" gem update --system ${{ env.RUBYGEMS_VERSION }} --no-document
+          # Drop it and RUBYGEMS_VERSION once the image ships RubyGems 4.1.
+          pre-script: >-
+            rustup target add "$RUST_TARGET" &&
+            sudo env "PATH=$PATH" gem update --system ${{ env.RUBYGEMS_VERSION }} --no-document
       # One multi-ABI gem plus one gem per Ruby ABI. The `gem-path` output only
       # matches the multi-ABI gem's name, so collect the whole directory.
       - name: Check every gem was built
