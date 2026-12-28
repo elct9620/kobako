@@ -2,6 +2,7 @@
 //! loses its identity, and what a listing, a stat, and a file's times show.
 
 use std::sync::Mutex;
+use std::sync::atomic::Ordering;
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -12,8 +13,8 @@ use kobako_runtime::vfs::{self, PATH_MAX};
 
 use super::support::{
     AppendsMeanwhile, FailsPastTheDots, ListsNames, MovesNothing, NamesNoIdentity, NotesTwoWrites,
-    ReusesInodes, directory_with_key, file_and_directory, host_dir_with_a_file, move_and_replace,
-    overwrite, tmpfs_with,
+    ReusesInodes, TakesAByte, directory_with_key, file_and_directory, host_dir_with_a_file,
+    move_and_replace, overwrite, tmpfs_with,
 };
 use super::wrap::Wrap;
 use super::*;
@@ -21,7 +22,9 @@ use crate::preview2::bindings::wasi::clocks::wall_clock::Datetime;
 use crate::preview2::bindings::wasi::filesystem::types::{
     self, DescriptorType, HostDirectoryEntryStream,
 };
-use crate::preview2::bindings::wasi::io::streams::{HostInputStream, HostOutputStream};
+use crate::preview2::bindings::wasi::io::streams::{
+    HostInputStream, HostOutputStream, OutputStream,
+};
 use crate::run_task;
 use crate::trap::signal_of;
 use crate::waits::MAX_WAIT;
@@ -877,6 +880,47 @@ fn a_blocking_write_a_file_takes_none_of_fails() {
         Ok(false),
         "output-stream.blocking-write-and-flush to a file taking no byte of a write must fail, \
          as Rust's write_all fails on one, rather than write again until the deadline"
+    );
+}
+
+/// How many writes a file taking one byte of each is handed for one `write` of
+/// five bytes made past the run's deadline.
+fn writes_past_the_deadline(
+    write: impl FnOnce(&mut Invocation, Resource<OutputStream>, Vec<u8>),
+) -> usize {
+    let hook = TakesAByte::default();
+    let writes = hook.0.clone();
+    let shared = Wrap::new(tmpfs_with("file.txt", "granted"), Arc::new(hook));
+    let mut guest = Guest::new(&[mounted(shared, Access::ReadWrite)]);
+    let file = guest
+        .open("file.txt", OpenFlags::empty(), DescriptorFlags::WRITE)
+        .expect("file.txt must open to write")
+        .handle();
+    let host = guest.host();
+    let output = host.write_via_stream(file, 0).into_answer();
+    let output = output.unwrap().expect("the file is writable");
+    let permit = host.check_write(again(&output)).into_answer();
+    permit.unwrap().expect("a file permits a write");
+    run_task(Some(Instant::now()), || {
+        write(host, output, b"hello".to_vec());
+    });
+    writes.load(Ordering::SeqCst)
+}
+
+// @behavior RT-476
+#[test]
+fn a_write_past_the_deadline_hands_a_file_no_further_part() {
+    let written = writes_past_the_deadline(|host, output, contents| {
+        let _ = HostOutputStream::write(host, output, contents);
+    });
+    let flushed = writes_past_the_deadline(|host, output, contents| {
+        let _ = host.blocking_write_and_flush(output, contents);
+    });
+    assert_eq!(
+        (written, flushed),
+        (1, 1),
+        "output-stream.write and blocking-write-and-flush of five bytes to a file taking one at a \
+         time must hand it no second part once the run is past its deadline"
     );
 }
 

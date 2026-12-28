@@ -572,6 +572,30 @@ impl Hook for CountsChanges {
     }
 }
 
+/// A Tmpfs whose files take one byte of each write, counting the writes.
+#[derive(Default)]
+pub(super) struct TakesAByte(pub(super) Arc<AtomicUsize>);
+
+struct TakesAByteOfEach(Arc<AtomicUsize>);
+
+impl FileOperations for TakesAByteOfEach {
+    fn write_iter(&mut self, _iocb: &mut Kiocb, _buf: &[u8]) -> Result<usize, Errno> {
+        self.0.fetch_add(1, Ordering::SeqCst);
+        Ok(1)
+    }
+}
+
+impl Hook for TakesAByte {
+    fn open(
+        &self,
+        _inner: &dyn InodeOperations,
+        _dentry: &Dentry,
+        _how: &OpenHow,
+    ) -> Result<Box<dyn FileOperations>, Errno> {
+        Ok(Box::new(TakesAByteOfEach(self.0.clone())))
+    }
+}
+
 /// A Tmpfs whose files poll ready and answer every read and write as this
 /// does, never moving a byte. One still asked past `MAX_WAIT` fails the test,
 /// as nothing else ends a caller that never stops asking.

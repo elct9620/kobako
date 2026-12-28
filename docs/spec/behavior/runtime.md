@@ -4820,3 +4820,15 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 | Given | a Windows cache directory whose access list lets others write under a condition |
 | When | a runtime is built |
 | Then | the directory is neither read from nor written back into, and one that only denies others stays trusted |
+
+## `RT-476` A write a file takes in parts asks for no further part once its run is past its timeout
+
+| Attribute | Value |
+| --- | --- |
+| relates | `RT-425`, `RT-462`, `RT-463` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a file whose Filesystem takes one byte of each write, and whose first write outlasts the run's `timeout:` |
+| When | the guest writes several bytes to it at once |
+| Then | the Filesystem was handed that one write alone, and the run ends as timed out |
