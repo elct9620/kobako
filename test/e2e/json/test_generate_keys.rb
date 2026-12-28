@@ -21,6 +21,44 @@ class TestJsonGenerateKeys < Minitest::Test
                  "JSON.generate of a Hash keyed by booleans must write each key as its string form"
   end
 
+  # @behavior JS-071
+  def test_a_nan_key_is_written_with_its_value
+    assert_equal '{"NaN":1,"a":2}', eval_json("JSON.generate({ (0.0 / 0) => 1, a: 2 })"),
+                 "JSON.generate of a Hash holding a NaN key must write the member as \"NaN\", as CRuby's does"
+  end
+
+  # A Hash of many pairs looks a key up by its hash, which the change moves.
+  CHANGED_KEY = <<~RUBY
+    hash = {}
+    100.times { |n| hash[n] = n }
+    key = [1]
+    hash[key] = 1
+    key << 2
+    JSON.generate(hash)
+  RUBY
+
+  # @behavior JS-071
+  def test_an_array_key_changed_after_it_was_stored_is_refused
+    assert_guest_raises "JSON::GeneratorError", CHANGED_KEY
+  end
+
+  NAN_REMOVED = <<~RUBY
+    class Clearing
+      def initialize(hash) = @hash = hash
+      def as_json = @hash.clear && 1
+    end
+    hash = {}
+    hash[:first] = Clearing.new(hash)
+    hash[0.0 / 0] = 2
+    JSON.generate(hash)
+  RUBY
+
+  # @behavior JS-060
+  def test_a_nan_key_a_hook_removes_is_not_written
+    assert_equal '{"first":1}', eval_json(NAN_REMOVED),
+                 "JSON.generate must leave out a NaN key an #as_json hook removed before the walk reached it"
+  end
+
   # @behavior JS-053
   def test_a_plain_object_key_is_refused
     assert_guest_raises "JSON::GeneratorError", "JSON.generate({ Object.new => 1 })"
