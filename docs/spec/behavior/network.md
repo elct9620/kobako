@@ -49,6 +49,7 @@ endpoint "api.example.com", port: 443
 - `test/e2e/test_network_socket_nonblock.rb`
 - `test/e2e/test_network_socket_wait.rb`
 - `test/e2e/test_network_socket_direct.rb`
+- `test/e2e/test_network_socket_lengths.rb`
 - `test/e2e/test_network_socket_chars.rb`
 - `test/e2e/test_network_to_str.rb`
 - `test/e2e/test_network_socket_shutdown.rb`
@@ -1245,7 +1246,7 @@ endpoint "api.example.com", port: 443
 | --- | --- |
 | Given | a TCP endpoint naming a peer that answers two lines, and a UDP peer that answers datagrams |
 | When | the script reads the TCP socket with `eof?`, `gets(chomp: true)`, `read(n, buf)`, `each_line`, and `readlines`. Then it reads the UDP socket with `read` |
-| Then | each answers as CRuby's does, and a call takes what an earlier call held back first. A UDP read takes one whole datagram |
+| Then | each answers as CRuby's does, and a call takes what an earlier call held back first. A UDP read shorter than its datagram drops the rest |
 
 ## `NW-096` A script's socket has no position, sync, or copy
 
@@ -4116,3 +4117,52 @@ endpoint "api.example.com", port: 443
 | Given | an entry binding a credential to an exact host leading to `private`, and another entry leading that host to `public` |
 | When | the host resolves to a public address, and the guest sends HTTPS with the placeholder and without it |
 | Then | the first is refused with nothing dialed, since the secret would leave for an address its endpoint never opened. The second passes |
+
+## `NW-326` A read of a length takes no more than it from a socket
+
+| Attribute | Value |
+| --- | --- |
+| refines | `NW-133` |
+| relates | `NW-132` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a TCP peer that sent more than the script asks for, and a UDP peer that answers each datagram |
+| When | the script reads a few bytes with `readpartial`, `read_nonblock`, or `read`, and then calls `recv` |
+| Then | `recv` answers what comes next on the TCP socket, where it raises `IOError` after a `gets`. On the UDP socket it answers the next datagram. The rest of the first is dropped, as Linux's `read(2)` drops it |
+
+## `NW-327` A socket flushes and is no terminal
+
+| Attribute | Value |
+| --- | --- |
+| refines | `NW-065` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a TCPSocket and a UDPSocket, each open and then closed |
+| When | the script calls `flush`, `tty?`, and `isatty` |
+| Then | an open one answers itself, `false`, and `false`, and a closed one raises `IOError` |
+
+## `NW-328` An empty send after the writing side shut is a broken pipe
+
+| Attribute | Value |
+| --- | --- |
+| refines | `NW-136` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a TCPSocket whose writing side `shutdown` shut |
+| When | the script sends an empty String with `send`, `syswrite`, `write_nonblock`, and `write` |
+| Then | the first three raise `Errno::EPIPE`, as Linux checks the side before the length. `write` answers 0, as CRuby's asks nothing |
+
+## `NW-329` A sysread at the end empties its buffer
+
+| Attribute | Value |
+| --- | --- |
+| refines | `NW-133` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a TCP peer that closed, and a String buffer holding text |
+| When | the script calls `sysread` with the buffer |
+| Then | it raises `EOFError` and the buffer is empty |

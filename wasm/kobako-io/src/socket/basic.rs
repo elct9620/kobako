@@ -285,6 +285,9 @@ pub(super) fn init(mrb: &Mrb, basic: RClass) -> Result<(), Error> {
     basic.define_method(mrb, c"advise", beni::method!(socket_advise, -1))?;
     basic.define_method(mrb, c"sync", beni::method!(socket_sync, 0))?;
     basic.define_method(mrb, c"sync=", beni::method!(socket_sync_set, 1))?;
+    basic.define_method(mrb, c"flush", beni::method!(socket_flush, 0))?;
+    basic.define_method(mrb, c"tty?", beni::method!(socket_tty_p, 0))?;
+    basic.define_method(mrb, c"isatty", beni::method!(socket_tty_p, 0))?;
     for name in ["dup", "clone"] {
         basic.funcall::<_, _, Value>(mrb, c"undef_method", [Symbol::new(mrb, name)?.as_value()])?;
     }
@@ -658,7 +661,10 @@ fn socket_sysread(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Erro
     recv_args.ensure_takes(mrb, source, "sysread for buffered IO")?;
     match ready_of(source.receive(mrb, maxlen, Wait::Blocking)?) {
         Some(bytes) => fill(mrb, outbuf, str_from_read(mrb, &bytes)?.as_value()),
-        None => Err(eof_error(mrb)),
+        None => {
+            fill(mrb, outbuf, qnil().as_value())?;
+            Err(eof_error(mrb))
+        }
     }
 }
 
@@ -732,6 +738,16 @@ fn socket_sync(mrb: &Mrb, self_: Value) -> Result<bool, Error> {
 fn socket_sync_set(mrb: &Mrb, self_: Value, sync: Value) -> Result<Value, Error> {
     open_socket_of(mrb, self_)?.io().sync.set(sync.to_bool());
     Ok(sync)
+}
+
+/// Nothing to flush, since a write is sent as it is made.
+fn socket_flush(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
+    open_socket_of(mrb, self_).map(|_| self_)
+}
+
+/// A socket is never a terminal.
+fn socket_tty_p(mrb: &Mrb, self_: Value) -> Result<bool, Error> {
+    open_socket_of(mrb, self_).map(|_| false)
 }
 
 /// When a wait on the socket `value` ends, `None` when `value` is no socket.

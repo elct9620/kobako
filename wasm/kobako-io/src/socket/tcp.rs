@@ -66,16 +66,17 @@ impl SocketIo for Connection {
     ) -> Result<Poll<usize>, Error> {
         let fd = self.fd(mrb)?;
         let failed = |err| errno::from_io_in(mrb, &err, call);
+        // An empty send asks too, as Linux's `tcp_sendmsg` checks the writing
+        // side before the length.
         if wait == Wait::Blocking {
             let mut rest = bytes;
-            while !rest.is_empty() {
+            loop {
                 let sent = sys::send(fd, rest, wait).map_err(failed)?;
                 rest = &rest[sent..];
+                if rest.is_empty() {
+                    return Ok(Poll::Ready(bytes.len()));
+                }
             }
-            return Ok(Poll::Ready(bytes.len()));
-        }
-        if bytes.is_empty() {
-            return Ok(Poll::Ready(0));
         }
         match sys::send(fd, bytes, wait) {
             Ok(sent) => Ok(Poll::Ready(sent)),
