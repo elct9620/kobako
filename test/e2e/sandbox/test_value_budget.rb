@@ -13,6 +13,8 @@ class TestSandboxValueBudget < Minitest::Test
   PAST_BUDGET = "Array.new(512) { Array.new(511, 0) }"
   AT_BUDGET = "a = #{PAST_BUDGET}; a[0].pop; a".freeze
   NAN_KEYS = "h = {}; %d.times { h[0.0 / 0.0] = 0 }; h"
+  # Arrays of 10 elements spelling 0 to 999 in binary, by the two values given.
+  BINARY_KEYS = "h = {}; 1000.times { |i| h[Array.new(10) { |b| (i >> b) & 1 == 1 ? %s : false }] = 0 }; h"
   ARRAY_KEY = "{ Array.new(2) { Array.new(%d, 0) } => 0 }"
   LONG_KEY = 'k = ["x" * 1_000_000]; %d.times { k = { k => 0 } }; k'
   REFUSAL = /payload holds more values than its budget/
@@ -54,6 +56,17 @@ class TestSandboxValueBudget < Minitest::Test
     assert_match(REFUSAL, error.detailed_message,
                  "a Hash of 1000 NaN keys through Sandbox#eval must fail as a Sandbox failure whose " \
                  "diagnostic names the budget")
+  end
+
+  # Ruby hashes `false` as it does 0.0, and `true` as neither.
+  # @behavior S-219
+  def test_a_hash_of_keys_ruby_hashes_alike_pays_for_comparing_them
+    assert_equal 1000, answer_of(format(BINARY_KEYS, "true")).size,
+                 "a Hash of 1000 Arrays of true and false through Sandbox#eval must reach the Host App"
+    error = assert_raises(Kobako::SandboxError) { answer_of(format(BINARY_KEYS, "0.0")) }
+    assert_match(REFUSAL, error.detailed_message,
+                 "a Hash of 1000 Arrays of 0.0 and false through Sandbox#eval must fail as a Sandbox failure " \
+                 "whose diagnostic names the budget, as Ruby hashes them all alike")
   end
 
   # The key's values count twice: 260,007 values, then 280,007.

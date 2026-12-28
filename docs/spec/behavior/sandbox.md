@@ -2006,8 +2006,8 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 | Step | Statement |
 | --- | --- |
 | Given | a Sandbox |
-| When | the script answers a Hash whose keys are a thousand NaNs, fewer values than one guest payload may hold |
-| Then | it fails as a Sandbox failure. A key holding a NaN costs its values again for each one before it, as a hash table compares them |
+| When | the script answers a Hash of a thousand keys Ruby hashes alike, holding fewer values than one guest payload may. They are NaNs, or Arrays that differ only in `false` and `0.0` |
+| Then | it fails as a Sandbox failure. Such a key costs its values again for each one before it, as a hash table compares them. Keys Ruby hashes apart cost nothing for one another. The Rust SDK compares no keys, so it answers the map |
 
 ## `S-221` A Service's `throw` reaches its `catch` past a Ruby Filesystem's own
 
@@ -3566,7 +3566,7 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 | --- | --- |
 | Given | a Sandbox |
 | When | the script answers a Hash whose key is an Array of more than half the values a payload may hold |
-| Then | it fails as a Sandbox failure. The host hashes what a key holds for each map the key is nested through |
+| Then | it fails as a Sandbox failure. Ruby hashes what a key holds for each map the key is nested through. The Rust SDK hashes no key, so it answers the map |
 
 ## `S-347` A Reply memory cannot hold is refused, never cut short
 
@@ -3590,7 +3590,7 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 | --- | --- |
 | Given | a Sandbox |
 | When | the script answers a Hash keyed by an Array of a long String, nested as a key through more maps |
-| Then | it fails as a Sandbox failure once the bytes hashed again pass what one message holds |
+| Then | it fails as a Sandbox failure once the bytes hashed again pass what one message holds. The Rust SDK hashes no key, so it answers the map |
 
 ## `S-349` A Service yielding again as it unwinds keeps the exception that ended the run
 

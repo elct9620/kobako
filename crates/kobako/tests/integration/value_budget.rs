@@ -57,80 +57,50 @@ fn an_answer_past_the_value_budget_fails_whatever_the_memory_cap() {
     );
 }
 
-fn nan_keys(count: usize) -> String {
-    format!("h = {{}}; {count}.times {{ h[0.0 / 0.0] = 0 }}; h")
+#[track_caller]
+fn assert_map_reaches_the_host(script: &str, entries: usize, map: &str) {
+    let Some(answer) = answer_under(Some(64 << 20), script) else {
+        return;
+    };
+    assert!(
+        matches!(&answer, Ok(Value::Map(pairs)) if pairs.len() == entries),
+        "{map} through Execution::value must reach the Host App with {entries} entries, as the \
+         SDK keeps a map in order and hashes no key, got {:?}",
+        answer.err()
+    );
 }
 
-// 500 NaN keys cost about 126 thousand values, 1000 about half a million.
 // @behavior S-219
 #[test]
-fn a_hash_of_nan_keys_pays_for_comparing_them() {
-    let (Some(within), Some(past)) = (
-        answer_under(Some(64 << 20), &nan_keys(500)),
-        answer_under(Some(64 << 20), &nan_keys(1000)),
-    ) else {
-        return;
-    };
-
-    assert!(
-        matches!(&within, Ok(Value::Map(pairs)) if pairs.len() == 500),
-        "a Hash of 500 NaN keys through Execution::value must reach the Host App, got {within:?}"
+fn keys_ruby_hashes_alike_cost_as_any_value() {
+    assert_map_reaches_the_host(
+        "h = {}; 1000.times { h[0.0 / 0.0] = 0 }; h",
+        1000,
+        "a Hash of 1000 NaN keys",
     );
-    assert!(
-        is_refused(&past),
-        "a Hash of 1000 NaN keys through Execution::value must fail as a Sandbox failure whose \
-         diagnostic names the budget, got {past:?}"
+    assert_map_reaches_the_host(
+        "h = {}; 1000.times { |i| h[Array.new(10) { |b| (i >> b) & 1 == 1 ? 0.0 : false }] = 0 }; h",
+        1000,
+        "a Hash of 1000 Arrays of 0.0 and false",
     );
 }
 
-// The key's values count twice: 260,007 values, then 280,007.
 // @behavior S-346
 #[test]
-fn a_key_pays_again_for_what_it_holds() {
-    let array_key = |count: usize| format!("{{ Array.new(2) {{ Array.new({count}, 0) }} => 0 }}");
-    let (Some(within), Some(past)) = (
-        answer_under(Some(64 << 20), &array_key(65_000)),
-        answer_under(Some(64 << 20), &array_key(70_000)),
-    ) else {
-        return;
-    };
-
-    assert!(
-        matches!(&within, Ok(Value::Map(pairs)) if pairs.len() == 1),
-        "a Hash whose key holds 130,000 Integers through Execution::value must reach the Host \
-         App, got {:?}",
-        within.err()
-    );
-    assert!(
-        is_refused(&past),
-        "a Hash whose key holds 140,000 Integers through Execution::value must fail as a Sandbox \
-         failure whose diagnostic names the budget, got {:?}",
-        past.err()
+fn a_key_costs_what_it_holds_once() {
+    assert_map_reaches_the_host(
+        "{ Array.new(2) { Array.new(70_000, 0) } => 0 }",
+        1,
+        "a Hash whose key holds 140,000 Integers",
     );
 }
 
-// Each map hashes 1,000,000 bytes again, 16 MiB of them passed at the 17th.
 // @behavior S-348
 #[test]
-fn a_key_pays_for_its_bytes_at_each_map_it_is_nested_through() {
-    let long_key =
-        |maps: usize| format!("k = ['x' * 1_000_000]; {maps}.times {{ k = {{ k => 0 }} }}; k");
-    let (Some(within), Some(past)) = (
-        answer_under(Some(64 << 20), &long_key(15)),
-        answer_under(Some(64 << 20), &long_key(20)),
-    ) else {
-        return;
-    };
-
-    assert!(
-        within.is_ok(),
-        "a Hash keyed through 15 maps by a String of 1,000,000 bytes through Execution::value \
-         must reach the Host App, got {:?}",
-        within.err()
-    );
-    assert!(
-        is_refused(&past),
-        "a Hash keyed through 20 maps by a String of 1,000,000 bytes through Execution::value \
-         must fail as a Sandbox failure whose diagnostic names the budget"
+fn a_key_costs_nothing_for_its_bytes_however_many_maps_it_is_nested_through() {
+    assert_map_reaches_the_host(
+        "k = ['x' * 1_000_000]; 20.times { k = { k => 0 } }; k",
+        1,
+        "a Hash keyed through 20 maps by a String of 1,000,000 bytes",
     );
 }

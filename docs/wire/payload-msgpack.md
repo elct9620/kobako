@@ -118,19 +118,31 @@ The host refuses a payload past the budget as it refuses one nested too deep. Th
 
 A fault's text quotes the method name a payload carried, and an error record holds the lines the guest sent. Both grow only with those bytes, held to the message cap (→ [`envelope.md`](envelope.md) § Message Bounds).
 
-Both frontends hold a payload to `kobako-codec`'s own count, so they refuse the same ones.
+Both frontends hold a payload to this count. What a frontend's own objects cost beyond it is that frontend's to bound, as the next section does for Ruby.
 
-### Map Keys
+### Ruby Map Keys
 
-A map key costs more than a value elsewhere, since the host's hash table reads all of it. Here a key holds `v` values, itself included, and `b` is its length in bytes over 64, rounded down.
+The Ruby frontend builds a map as a `Hash`, which reads all of each key. So there a map key costs more than a value elsewhere. The Rust SDK keeps a map's entries in order and compares none, so there a key costs as any value.
+
+Here a key holds `v` values, itself included, and `b` is the bytes of text it holds over 64, rounded down.
 
 | Key | Costs |
 |---|---|
 | a scalar, str, or Symbol | 1 |
 | an array or a map | `v`, and `v - 1 + b` again |
-| one holding a NaN, the `k`-th in its map | as above, and `(v + b) × (k - 1)` more |
+| a NaN, array, or map, the `k`-th of its hash | as above, and `(v + b) × (k - 1)` more |
 
-The host hashes what a key holds once for each map the key is nested through. Every NaN hashes alike and equals no other, so a key holding one is compared with each before it. Charging both keeps the host's work in proportion to the budget, as `max_input_vars` bounds the keys of one request.
+Ruby hashes what a key holds once for each map the key is nested through. It compares keys of one hash with one another. Charging both keeps its work in proportion to the budget, as `max_input_vars` bounds the keys of one request.
+
+CRuby gives these values one hash without their being equal, whatever its seed:
+
+| Value | Shares its hash with |
+|---|---|
+| `false` | `0.0` |
+| `nil`, `true`, a small Integer | the Float of the same 64 bits as CRuby holds it in |
+| a map | any whose pairs' exclusive or is the same |
+
+A NaN counts as sharing its hash with every other, though CRuby hashes each by its bits.
 
 ---
 
