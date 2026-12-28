@@ -79,16 +79,16 @@ page has every measurement.
 <!-- benchmark-summary:begin -->
 | Measure | kobako | Forked child | Spawned Ruby |
 |---|---|---|---|
-| Next script in a running sandbox | 410 µs | n/a | n/a |
-| First script in a new sandbox or process | 460 µs | 1.49 ms | 140 ms |
-| Memory while idle | 3.6 KiB | 4.92 MiB | 20.5 MiB |
-| Compute script, one per core at once | 9.1 ms | 11.6 ms | n/a |
+| Next script in a running sandbox | 370 µs | n/a | n/a |
+| First script in a new sandbox or process | 410 µs | 1.45 ms | 121 ms |
+| Memory while idle | 5.4 KiB | 4.80 MiB | 20.1 MiB |
+| Compute script, one per core at once | 9 ms | 11.2 ms | n/a |
 
-99% of next scripts take at most 640 µs.
-The first sandbox in a new process takes 10 ms. On a new machine it takes 850 ms, because kobako compiles the Guest Binary and caches it on disk.
-The mruby VM runs the loop script in 6.0× the time of CRuby with YJIT off.
+99% of next scripts take at most 720 µs.
+The first sandbox in a new process takes 6.3 ms. On a new machine it takes 1.0 s, because kobako compiles the Guest Binary and caches it on disk.
+The mruby VM runs the loop script in 6.2× the time of CRuby with YJIT off.
 
-These values are from Apple M3 Max with ruby 3.4.7 and kobako 0.33.0.
+These values are from Apple M3 Max with ruby 3.4.7 and kobako 0.37.0.
 <!-- benchmark-summary:end -->
 
 [benchmark]: https://github.com/elct9620/kobako/tree/main/benchmark
