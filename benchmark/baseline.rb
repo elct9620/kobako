@@ -10,23 +10,25 @@ require_relative "merge"
 
 module Kobako
   module Bench
-    # The previous release's result as it was committed with the release,
-    # set as a session's previous side, so a release is measured once and
-    # not again beside each later one. A stored result is compared only on
-    # the machine that measured it: on another, or with another Ruby, the
-    # two versions run side by side in one session instead.
+    # The previous release's result, set as a session's previous side, so a
+    # release is measured once and not again beside each later one. A release
+    # is measured once it is out, so its result is committed after its tag and
+    # the newest one committed is the previous release's. A stored result is
+    # compared only on the machine that measured it: on another, or with
+    # another Ruby, the two versions run side by side in one session instead.
     module Baseline
       module_function
 
       # The current version's +rows+, every row by default, measured alone
-      # and judged against the result committed at +ref+, when +ref+ is
-      # given and holds one; the method records +ref+, so a rerun is
-      # judged against the same.
-      def session(ref, rows: nil)
-        stored = (stored(ref) if ref)
+      # and judged against the result committed at +ref+, when it holds one;
+      # the method records the commit, so a rerun is judged against the same
+      # once a new result is committed.
+      def session(ref = "HEAD", rows: nil)
+        commit = Build.git("rev-parse", "--verify", "#{ref}^{commit}")
+        stored = stored(commit)
         refuse(Fingerprint.collect, stored["fingerprint"]) if stored
         result = Driver.new(roots: { "current" => Build.current }, rows:).call
-        result = result.merge("method" => result["method"].merge("baseline" => ref))
+        result = result.merge("method" => result["method"].merge("baseline" => commit))
         stored ? attach(result, stored) : result
       end
 

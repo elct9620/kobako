@@ -120,13 +120,22 @@ Check these in the release PR before merging, since the merge cannot be undone.
 | confirm each track's version matches intent | a silent bump error |
 | confirm `examples/` were not the release vehicle | examples broken against their pins |
 | read the generated ⚠ BREAKING CHANGES section | a note a reader cannot act on |
-| `benchmark/results.json` measures this release | a next release judged against no baseline |
 
 A wrong version usually means the gem jumped to `1.0.0` or one track inherited the other's `Release-As`.
 
-`examples/` pin the latest released versions. The Ruby examples pin the gem to its patch series (`~> X.Y.0`); the Rust examples pin crates to their minor (`X.Y`). Switching them to a new idiom before that version publishes breaks them, so update `examples/` after the release and then bump their pins.
-
 The BREAKING CHANGES section is the last point at which a subject-only note can get its migration text. Rewriting it in the PR is safe while nothing else lands, since `release-please` regenerates the branch on every push.
+
+## After Release
+
+These wait until the version is out, since each names it.
+
+1. Run `rake bench` on the released commit, or `rake bench:ab` when the machine or Ruby changed.
+2. Run `rake bench:readme`, and commit the pages with `benchmark/results.json`.
+3. Update `examples/` to the new version's idioms, and bump their pins.
+
+A result carries the version `lib/kobako/version.rb` names, which only the merge moves. The next release's `rake bench` is judged against the newest result committed.
+
+`examples/` pin the latest released versions. The Ruby examples pin the gem to its patch series (`~> X.Y.0`); the Rust examples pin crates to their minor (`X.Y`). A new idiom breaks them before its version publishes.
 
 ## Native Gems
 

@@ -4,8 +4,8 @@ require "test_helper"
 
 require_relative "../../benchmark/baseline"
 
-# A session on the current version alone, judged against the result the
-# previous release committed, only when both ran on one machine.
+# A session on the current version alone, judged against the newest result
+# committed, the previous release's, only when both ran on one machine.
 class KobakoBenchBaselineTest < Minitest::Test
   BASELINE = Kobako::Bench::Baseline
   MACHINE = { "cpu" => "Test CPU", "cores" => 8, "os" => "TestOS 1", "ruby" => "ruby 3.4" }.freeze
@@ -40,20 +40,31 @@ class KobakoBenchBaselineTest < Minitest::Test
 
   def test_a_session_on_another_machine_is_refused_before_the_driver_starts
     error = with_machine(MACHINE.merge("os" => "OtherOS 2"), stored: result("0.33.0", [])) do
-      assert_raises(RuntimeError) { BASELINE.session("v0.33.0", rows: UNREGISTERED) }
+      assert_raises(RuntimeError) { BASELINE.session(rows: UNREGISTERED) }
     end
 
     assert_match(/another os; rake bench:ab/, error.message,
                  "Baseline.session on a machine the stored result did not run on must refuse before measuring")
   end
 
+  def test_a_session_is_judged_against_the_result_committed_by_now
+    asked = []
+    with_machine(MACHINE.merge("os" => "OtherOS 2"), stored: result("0.33.0", []), asked:) do
+      assert_raises(RuntimeError) { BASELINE.session(rows: UNREGISTERED) }
+    end
+
+    assert_equal [Kobako::Bench::Build.git("rev-parse", "HEAD")], asked,
+                 "Baseline.session given no ref must read the result at HEAD, by its commit so that a rerun " \
+                 "after the new result is committed is judged against the same one"
+  end
+
   # Run the block with this machine read as +fingerprint+ and every ref
-  # holding +stored+.
-  def with_machine(fingerprint, stored:)
+  # holding +stored+, each ref read added to +asked+.
+  def with_machine(fingerprint, stored:, asked: [])
     collect = Kobako::Bench::Fingerprint.method(:collect)
     stored_at = BASELINE.method(:stored)
     Kobako::Bench::Fingerprint.define_singleton_method(:collect) { fingerprint }
-    BASELINE.define_singleton_method(:stored) { |_ref| stored }
+    BASELINE.define_singleton_method(:stored) { |ref| stored.tap { asked << ref } }
     yield
   ensure
     Kobako::Bench::Fingerprint.define_singleton_method(:collect, collect)
@@ -65,6 +76,6 @@ class KobakoBenchBaselineTest < Minitest::Test
   EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 
   def test_a_ref_with_no_committed_result_has_no_baseline
-    assert_nil BASELINE.stored(EMPTY_TREE), "a release that committed no result must give no previous side"
+    assert_nil BASELINE.stored(EMPTY_TREE), "a commit holding no result must give no previous side"
   end
 end
