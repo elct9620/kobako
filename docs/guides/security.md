@@ -284,7 +284,7 @@ classes from a gem's or the standard library's, and reflective names never cross
 |---|---|---|
 | a class you did not write, such as `Pathname` | its Ruby-source methods, `#rmtree` and `#mkpath` among them | bind your own class, or narrow with `respond_to_guest?` |
 | a service method named `eval`, `binding`, `method`, … | a proxy refusal | rename it; never reuse names across trust layers |
-| a service method named as every object's public one, such as `send` or `hash` | the guest's own method | rename it; a private one, such as `warn`, needs no change |
+| a service method named as Ruby's own public one, such as `send` or `hash` | the guest's own method | rename it; a private one, such as `warn`, or a script's own is no trouble |
 
 ### Self-gating Objects
 

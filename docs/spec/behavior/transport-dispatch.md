@@ -32,6 +32,7 @@ Everything that answers on the fault arm rather than raising is here, since the 
 - `test/e2e/test_handle_restoration.rb`
 - `test/e2e/test_handle_proxy.rb`
 - `test/e2e/test_proxy_names.rb`
+- `test/e2e/test_proxy_given_names.rb`
 - `test/e2e/test_proxy_send.rb`
 - `test/e2e/test_dispatch*.rb`
 - `test/e2e/test_host_exception.rb`
@@ -1298,7 +1299,7 @@ Everything that answers on the fault arm rather than raising is here, since the 
 | When | guest code calls them on either |
 | Then | the Service answers. A name Kernel makes public, as `hash`, stays the guest's own |
 
-## `T-473` A script's own helper hides no service method
+## `T-473` A method a script gives every object hides no service method
 
 | Attribute | Value |
 | --- | --- |
@@ -1306,9 +1307,9 @@ Everything that answers on the fault arm rather than raising is here, since the 
 
 | Step | Statement |
 | --- | --- |
-| Given | a script or a snippet defining a top-level method named as a Service's |
+| Given | a script or a snippet giving every object a method named as a Service's. It defines one at its top level, in Object, or in Kernel, or includes a module there |
 | When | it calls the Service's method, on its path or on a reference |
-| Then | the Service answers, and a call without a receiver runs the script's own |
+| Then | the Service answers, and any other object runs the script's own. One defined on the Service's constant itself answers there. A name every object had before the script stays the guest's |
 
 ## `T-474` A call through send reaches a service whole
 

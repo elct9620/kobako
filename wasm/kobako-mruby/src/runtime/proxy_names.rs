@@ -2,53 +2,155 @@
 //!
 //! A call on a Service or a Handle reaches the host through
 //! `method_missing`, which mruby runs only for a name its lookup finds
-//! nowhere. Kernel's private methods and a script's own top-level ones are
-//! meant for calls without a receiver, yet every object has them, and mruby
-//! refuses a private call on a receiver without asking `method_missing`, as
-//! CRuby does. The Proxy answers each of them itself: a call an object makes
-//! on itself runs the guest's own method, as CRuby lets a private one be
-//! called, and any other goes to the host. So `Log.warn` reaches the Service
-//! bound as `Log`, and `raise` still raises in a method defined on it.
+//! nowhere. Two kinds of name every object has would hide a Service's:
+//!
+//! - Kernel's private methods, meant for calls without a receiver. CRuby asks
+//!   `method_missing` for a private call on a receiver, where mruby refuses
+//!   it at once.
+//! - The methods a script gives every object, at its top level, in Object or
+//!   Kernel, or through a module, as Builder's `BlankSlate` hides them.
+//!
+//! The Proxy answers each of them itself: a call an object makes on itself
+//! runs the guest's own method, as CRuby lets a private one be called, and
+//! any other goes to the host. So `Log.warn` reaches the Service bound as
+//! `Log`, and `raise` still raises in a method defined on it. The public
+//! names every object had before a script, as `hash`, stay the guest's.
 
-use std::ffi::{c_int, c_void};
+use std::ffi::{CStr, c_int, c_void};
+use std::sync::OnceLock;
 
 use beni::method::MethodCAry;
 use beni::sys::{self, AsRawId, AsRawValue, FromRawId, FromRawValue};
-use beni::{Id, IntoId, Mrb, Object, ReprValue, Symbol, Value};
+use beni::{FromValue, Id, IntoId, Module, Mrb, ReprValue, Symbol, Value};
 
 use super::{Registrations, bridges};
 
-/// Keep Kernel's private names free, and each a script defines at its top
-/// level from here on. It runs once every gem is installed, so the names
-/// they give Kernel are free too.
-pub(super) fn keep_free(mrb: &Mrb, registrations: &Registrations) -> Result<(), beni::Error> {
-    let kernel = class_ptr(mrb.module_kernel());
-    for name in private_methods_of(mrb, kernel) {
-        free(mrb, registrations, name, kernel)?;
-    }
-    for name in [c"send", c"__send__", c"public_send"] {
-        define_on_proxy(mrb, registrations, name.into_id(mrb)?.as_raw(), proxy_send)?;
-    }
-    mrb.class_object().define_singleton_method(
-        mrb,
-        c"method_added",
-        beni::method!(object_method_added, 1),
-    )
+/// What the guest had before any script ran.
+struct Boot {
+    /// Every name a Handle or a Service's constant answers, sorted.
+    names: Vec<sys::mrb_sym>,
+    /// Module's own method for each of `GIVERS`, in its order.
+    natives: Vec<sys::mrb_func_t>,
 }
 
-/// `Object.method_added(name)` C bridge, which mruby calls for each `def`.
-/// Every class inherits it, and a method a script opens Object to give
-/// every object stays theirs, so only a top-level `def` frees its name.
-fn object_method_added(mrb: &Mrb, self_: Value, name: Symbol) -> Result<(), beni::Error> {
-    let object = class_ptr(mrb.class_object());
-    // SAFETY: the top-level self is the live VM's.
-    let top_self = unsafe { sys::mrb_top_self(mrb.as_ptr()) };
-    if class_ptr(self_) != object || !is_called_by(mrb, top_self) {
+static BOOT: OnceLock<Boot> = OnceLock::new();
+
+/// Module's methods that give a class others without `method_added`, each
+/// beside the bridge that takes its place.
+const GIVERS: [(&CStr, sys::mrb_func_t); 5] = [
+    (c"include", module_give::<0>),
+    (c"prepend", module_give::<1>),
+    (c"attr_reader", module_give::<2>),
+    (c"attr_writer", module_give::<3>),
+    (c"attr_accessor", module_give::<4>),
+];
+
+/// Keep Kernel's private names free, and each a script gives every object
+/// from here on. It runs once every gem is installed, so the names they give
+/// are the guest's own.
+pub(super) fn keep_free(mrb: &Mrb, registrations: &Registrations) -> Result<(), beni::Error> {
+    let kernel = class_ptr(mrb.module_kernel());
+    for (name, flags) in methods_of(mrb, kernel) {
+        if flags & sys::MRB_METHOD_PRIVATE_FL != 0 {
+            free_kernels(mrb, registrations, name, kernel)?;
+        }
+    }
+    for name in [c"send", c"__send__", c"public_send"] {
+        let name = name.into_id(mrb)?.as_raw();
+        define_native(mrb, proxy_of(mrb, registrations), name, proxy_send)?;
+    }
+    let handle = class_ptr(mrb.get_inner(registrations.handle_class));
+    let mut names = names_from(mrb, handle);
+    names.extend(names_from(mrb, constants_class(mrb)));
+    names.sort_unstable();
+    names.dedup();
+    let module = class_ptr(mrb.class_module());
+    let mut natives = Vec::with_capacity(GIVERS.len());
+    for (name, bridge) in GIVERS {
+        let name = name.into_id(mrb)?.as_raw();
+        natives.push(native_of(mrb, module, name));
+        define_native(mrb, module, name, bridge)?;
+    }
+    BOOT.get_or_init(|| Boot { names, natives });
+    mrb.class_module()
+        .define_method(mrb, c"method_added", beni::method!(module_method_added, 1))
+}
+
+/// `Module#method_added(name)` C bridge, which mruby calls for each `def`.
+fn module_method_added(mrb: &Mrb, self_: Value, name: Symbol) -> Result<(), beni::Error> {
+    if !reaches_constants(mrb, class_ptr(self_)) {
+        return Ok(());
+    }
+    free_given(mrb, Id::from(name).as_raw())
+}
+
+/// The Module method at `INDEX` of `GIVERS`: mruby's own, and then every name
+/// it gave all objects freed. As in `proxy_free_name`, nothing here needs
+/// dropping when mruby's raises.
+unsafe extern "C" fn module_give<const INDEX: usize>(
+    state: *mut sys::mrb_state,
+    self_: sys::mrb_value,
+) -> sys::mrb_value {
+    let boot = BOOT.get().expect("a script runs once `keep_free` answered");
+    // SAFETY: mruby calls this with its live state, and its own method reads
+    // the arguments from this same frame.
+    unsafe {
+        let answer = boot.natives[INDEX](state, self_);
+        let mrb = Mrb::borrow_raw(&state);
+        let free_all = |mrb: &Mrb, self_: Value, _: &[Value]| {
+            if reaches_constants(mrb, class_ptr(self_)) {
+                for name in names_from(mrb, constants_class(mrb)) {
+                    free_given(mrb, name)?;
+                }
+            }
+            Ok::<_, beni::Error>(Value::from_raw(answer))
+        };
+        MethodCAry::call_handle_error(free_all, mrb, Value::from_raw(self_)).as_raw()
+    }
+}
+
+/// Free `name`, which a script gave every object, unless one had it before.
+fn free_given(mrb: &Mrb, name: sys::mrb_sym) -> Result<(), beni::Error> {
+    let boot = BOOT.get().expect("a script runs once `keep_free` answered");
+    if boot.names.binary_search(&name).is_ok() {
         return Ok(());
     }
     // SAFETY: a script defines a method only once `Kobako::init` answered.
     let kobako = unsafe { super::Kobako::from_mrb_unchecked(mrb) };
-    free(mrb, &kobako.registrations, Id::from(name).as_raw(), object)
+    let proxy = proxy_of(mrb, &kobako.registrations);
+    define_native(mrb, proxy, name, proxy_free_name)
+}
+
+/// The class of a Service's constant, whose ancestors hold all that every
+/// object has.
+fn constants_class(mrb: &Mrb) -> *mut sys::RClass {
+    class_ptr(mrb.class_object().class(mrb))
+}
+
+/// Whether a Service's constant finds the methods of `owner`, a class or a
+/// module.
+fn reaches_constants(mrb: &Mrb, owner: *mut sys::RClass) -> bool {
+    ancestors_of(constants_class(mrb)).any(|class| {
+        // SAFETY: a live class; a module stands among the ancestors as a
+        // stand-in whose `c` is the module.
+        class == owner || unsafe { (*class).tt() == sys::MRB_TT_ICLASS && (*class).c == owner }
+    })
+}
+
+/// `class` and each it inherits from, the modules' stand-ins included.
+fn ancestors_of(class: *mut sys::RClass) -> impl Iterator<Item = *mut sys::RClass> {
+    // SAFETY: a live class links to its superclass, or to none.
+    std::iter::successors(Some(class), |class| {
+        Some(unsafe { (**class).super_ }).filter(|class| !class.is_null())
+    })
+}
+
+/// Every name an instance of `class` answers.
+fn names_from(mrb: &Mrb, class: *mut sys::RClass) -> Vec<sys::mrb_sym> {
+    ancestors_of(class)
+        .flat_map(|class| methods_of(mrb, class))
+        .map(|(name, _)| name)
+        .collect()
 }
 
 /// The Proxy's own method under each name it keeps free. It holds nothing
@@ -63,7 +165,11 @@ unsafe extern "C" fn proxy_free_name(
         let mrb = Mrb::borrow_raw(&state);
         let name = sys::mrb_get_mid(state);
         if is_called_by(mrb, self_) {
-            let mut found_at = class_ptr(mrb.class_object());
+            // Past the Proxy, where each kind of receiver inherits from.
+            let mut found_at = match beni::RClass::from_value(Value::from_raw(self_)) {
+                Some(_) => constants_class(mrb),
+                None => class_ptr(mrb.class_object()),
+            };
             if let Some(method) = method_found(mrb, &mut found_at, name) {
                 return run_in_frame(state, self_, &method, found_at);
             }
@@ -143,21 +249,19 @@ fn is_called_by(mrb: &Mrb, object: sys::mrb_value) -> bool {
     }
 }
 
-/// The name of each private method `owner` defines itself.
-fn private_methods_of(mrb: &Mrb, owner: *mut sys::RClass) -> Vec<sys::mrb_sym> {
+/// The name and flags of each method `owner` defines itself.
+fn methods_of(mrb: &Mrb, owner: *mut sys::RClass) -> Vec<(sys::mrb_sym, u32)> {
     unsafe extern "C" fn collect(
         _: *mut sys::mrb_state,
         name: sys::mrb_sym,
         method: sys::mrb_method_t,
-        names: *mut c_void,
+        methods: *mut c_void,
     ) -> c_int {
-        if method.flags & sys::MRB_METHOD_PRIVATE_FL != 0 {
-            // SAFETY: `names` is the Vec the walk below was handed.
-            unsafe { (*names.cast::<Vec<sys::mrb_sym>>()).push(name) };
-        }
+        // SAFETY: `methods` is the Vec the walk below was handed.
+        unsafe { (*methods.cast::<Vec<(sys::mrb_sym, u32)>>()).push((name, method.flags)) };
         0
     }
-    let mut names = Vec::<sys::mrb_sym>::new();
+    let mut methods = Vec::<(sys::mrb_sym, u32)>::new();
     // SAFETY: `owner` is a class of this live VM, and `collect` changes no
     // method while mruby walks them.
     unsafe {
@@ -165,51 +269,62 @@ fn private_methods_of(mrb: &Mrb, owner: *mut sys::RClass) -> Vec<sys::mrb_sym> {
             mrb.as_ptr(),
             owner,
             Some(collect),
-            (&raw mut names).cast::<c_void>(),
+            (&raw mut methods).cast::<c_void>(),
         );
     }
-    names
+    methods
 }
 
-/// Have the Proxy answer `name` where `owner`'s method is what both kinds of
-/// proxy, a Handle and a Service's constant, find under it. One a nearer
-/// class defines, as the Proxy's own `method_missing` or Module's `to_s`, is
-/// the guest's to keep.
-fn free(
+/// Free `name`, one Kernel keeps private, where Kernel's method is what both
+/// kinds of proxy, a Handle and a Service's constant, find under it. One a
+/// nearer class defines, as the Proxy's own `method_missing`, is the guest's
+/// to keep.
+fn free_kernels(
     mrb: &Mrb,
     registrations: &Registrations,
     name: sys::mrb_sym,
-    owner: *mut sys::RClass,
+    kernel: *mut sys::RClass,
 ) -> Result<(), beni::Error> {
     let handle = class_ptr(mrb.get_inner(registrations.handle_class));
-    let constant = class_ptr(mrb.class_object().class(mrb));
-    let is_owners = |mut found_at| {
+    let is_kernels = |mut found_at| {
         method_found(mrb, &mut found_at, name).is_some()
             // SAFETY: the lookup answered a class of the live VM, or a
             // module's stand-in, whose `c` is the module.
-            && (found_at == owner || unsafe { (*found_at).c } == owner)
+            && unsafe { (*found_at).c } == kernel
     };
-    if !(is_owners(handle) && is_owners(constant)) {
+    if !(is_kernels(handle) && is_kernels(constants_class(mrb))) {
         return Ok(());
     }
-    define_on_proxy(mrb, registrations, name, proxy_free_name)
+    define_native(mrb, proxy_of(mrb, registrations), name, proxy_free_name)
 }
 
-fn define_on_proxy(
+fn define_native(
     mrb: &Mrb,
-    registrations: &Registrations,
+    owner: *mut sys::RClass,
     name: sys::mrb_sym,
     method: sys::mrb_func_t,
 ) -> Result<(), beni::Error> {
     /// `MRB_ARGS_ANY()`, which the bindings leave out as a macro.
     const ARGS_ANY: sys::mrb_aspec = 1 << 12;
-    let proxy = class_ptr(mrb.get_inner(registrations.proxy_module));
     sys::protect(mrb, |mrb| {
-        // SAFETY: `proxy` and `name` are this live VM's.
-        unsafe { sys::mrb_define_method_id(mrb.as_ptr(), proxy, name, method, ARGS_ANY) };
+        // SAFETY: `owner` and `name` are this live VM's.
+        unsafe { sys::mrb_define_method_id(mrb.as_ptr(), owner, name, method, ARGS_ANY) };
         beni::value::qnil().as_value()
     })
     .map(|_| ())
+}
+
+/// The C function `owner` runs for `name`.
+fn native_of(mrb: &Mrb, owner: *mut sys::RClass, name: sys::mrb_sym) -> sys::mrb_func_t {
+    let method = method_found(mrb, &mut { owner }, name)
+        .filter(|method| method.flags & sys::MRB_METHOD_FUNC_FL != 0)
+        .expect("mruby writes Module's own methods in C");
+    // SAFETY: the flag says the method holds a function.
+    unsafe { *method.as_.func.as_ref() }
+}
+
+fn proxy_of(mrb: &Mrb, registrations: &Registrations) -> *mut sys::RClass {
+    class_ptr(mrb.get_inner(registrations.proxy_module))
 }
 
 /// The method an instance of `class` finds under `name`, `class` left at
