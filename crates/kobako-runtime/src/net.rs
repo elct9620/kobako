@@ -41,7 +41,6 @@ pub use socket::{
 pub use stack::{HostInet, Stack};
 pub use tcp::{MAX_TCP_KEEPCNT, MAX_TCP_KEEPIDLE, MAX_TCP_KEEPINTVL, TcpSock};
 pub use tls::first_trusted_host;
-pub(crate) use tls::load_platform_verifier;
 pub use udp::{MAX_DATAGRAM, UdpSock};
 
 use std::sync::Arc;

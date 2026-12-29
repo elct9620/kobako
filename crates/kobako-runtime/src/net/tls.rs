@@ -3,23 +3,17 @@
 //! release; only a test's Mock names roots of its own.
 
 use std::any::Any;
-use std::sync::{Arc, LazyLock, OnceLock};
+use std::sync::{Arc, OnceLock};
 
 use rustls::SignatureScheme;
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
-use rustls::crypto::CryptoProvider;
 use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
 use rustls::{ClientConfig, DigitallySignedStruct, DistinguishedName, RootCertStore};
 use rustls_platform_verifier::Verifier;
 
 use super::mock::Mock;
 use super::stack::Stack;
-
-static PLATFORM: LazyLock<Option<(Arc<CryptoProvider>, Arc<Verifier>)>> = LazyLock::new(|| {
-    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
-    let verifier = Verifier::new(provider.clone()).ok()?;
-    Some((provider, Arc::new(verifier)))
-});
+use crate::certs::load_platform_verifier;
 
 /// The server whose certificate the system first verified in this process,
 /// which a forked child inherits as it inherits what verifying left behind.
@@ -79,16 +73,6 @@ impl ServerCertVerifier for FirstTrustRecorder {
     fn root_hint_subjects(&self) -> Option<&[DistinguishedName]> {
         self.0.root_hint_subjects()
     }
-}
-
-/// The OS's store and the provider verifying against it, built once per
-/// process, `None` where the platform offers no store. Its first build reads
-/// the environment, `SSL_CERT_FILE` on Linux among it, so it is built as the
-/// first egress entry is made, on the Host App's thread building its
-/// Sandbox, rather than within a handshake beside another reading it; a later
-/// change to that environment is not seen.
-pub(crate) fn load_platform_verifier() -> Option<&'static (Arc<CryptoProvider>, Arc<Verifier>)> {
-    PLATFORM.as_ref()
 }
 
 /// A client configuration trusting the OS's store, over aws-lc-rs, with a

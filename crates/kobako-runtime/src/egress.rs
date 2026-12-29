@@ -16,6 +16,7 @@ pub use builder::Builder;
 pub(crate) use ruleset::Host;
 pub(crate) use ruleset::Ruleset;
 
+use crate::certs::load_platform_verifier;
 use crate::header::to_field_name;
 use crate::policy::Policy;
 
@@ -29,13 +30,13 @@ pub struct Egress {
 impl Egress {
     /// The entry `entry` under `name`, refused for an empty name, which no
     /// Context could replace it by. The host's trust store is read here the
-    /// first time, on the thread building the Sandbox.
+    /// first time, on the Host App's thread.
     pub fn new(name: impl Into<String>, entry: Arc<dyn Entry>) -> Result<Self, EntryError> {
         let name = name.into();
         if name.is_empty() {
             return Err(EntryError("an entry's name must not be empty".to_string()));
         }
-        crate::net::load_platform_verifier();
+        load_platform_verifier();
         Ok(Self { name, entry })
     }
 

@@ -12,6 +12,7 @@
 //! these shapes onto its own host-language surface at its boundary, so
 //! the engine stays swappable.
 
+mod certs;
 pub mod cred;
 pub mod dispatch;
 pub mod egress;
