@@ -97,6 +97,7 @@ endpoint "api.example.com", port: 443
 - `test/e2e/test_network_mock_failures.rb`
 - `test/e2e/test_network_mock_udp.rb`
 - `test/e2e/test_network_mock_https.rb`
+- `test/e2e/test_network_os_trust_store.rb`
 - `test/e2e/test_network_mock_pair.rb`
 - `test/e2e/test_network_mock_pair_forked.rb`
 - `test/e2e/test_network_open_connections.rb`
@@ -4231,3 +4232,15 @@ endpoint "api.example.com", port: 443
 | Given | an Array nested 20,000 levels deep, and one that holds itself |
 | When | the script sets a request's header to each |
 | Then | the first sets the text it holds. The second raises `SystemStackError`, as CRuby's does |
+
+## `NW-335` HTTPS trusts the OS's store as the first egress entry found it
+
+| Attribute | Value |
+| --- | --- |
+| relates | `NW-266` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Linux host whose `SSL_CERT_FILE` holds a server's CA, and a Sandbox given its first egress entry |
+| When | the Host App takes the variable and its file away, then a script sends that server an HTTPS request |
+| Then | the script reads the response. The process reads its store once, on the Host App's thread, so no run reads the environment beside another thread |
