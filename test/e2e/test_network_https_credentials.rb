@@ -56,6 +56,37 @@ class TestE2ENetworkHttpsCredentials < Minitest::Test
                  "to a public address only another entry opens, and pass there without the placeholder"
   end
 
+  # A TLS peer answering one request with +fields+ as its response's headers.
+  def with_tls_peer_answering(fields)
+    ca, cert, key = issued_by_a_ca
+    mock = Kobako::Network::Mock.new(trusted_ca: ca.to_pem)
+    mock.resolve(SERVER_NAME, to: TLS_ADDRESS)
+    serve = lambda do |peer|
+      tls = OpenSSL::SSL::SSLSocket.new(peer, tls_context(cert, key)).tap(&:accept)
+      answer_once(tls, "HTTP/1.1 200 OK\r\n#{fields.join("\r\n")}\r\ncontent-length: 0\r\n\r\n")
+    end
+    with_peers(serve, at: [TLS_ADDRESS, 443], mock:) { yield mock }
+  end
+
+  ECHOED = <<~RUBY
+    Net::HTTP.start(%<name>p, 443, use_ssl: true) do |http|
+      response = http.get("/api/", { "Authorization" => "Bearer kobako-token" })
+      %%w[x-plain x-spaced x-folded x-own].map { |name| response[name] }
+    end
+  RUBY
+
+  # @behavior NW-332
+  def test_a_folded_or_spaced_header_echoing_a_credential_never_reaches_the_guest
+    fields = ["x-plain: Bearer s3cret", "x-spaced : Bearer s3cret", "x-folded: seen\r\n Bearer\r\n s3cret", "x-own : b"]
+    echoed = with_tls_peer_answering(fields) do |mock|
+      credential_sandbox(mock) { |net| bearer(net) }.eval(format(ECHOED, name: SERVER_NAME)).value
+    end
+
+    assert_equal [nil, nil, nil, "b"], echoed,
+                 "a response header holding the value a credential set must be kept from the script though it is " \
+                 "folded or has a space before its colon, and any other spaced header must reach it"
+  end
+
   # @behavior NW-051
   def test_a_credentials_header_leaves_every_other_header_as_the_script_set_it
     headers = { "Authorization" => "Bearer kobako-token", "X-Echo" => "kobako-token" }

@@ -157,7 +157,7 @@ Each header has one writer, and a reserved header has none. The request carries 
 | 2 | an `https` request's credentials, each handed what the rewrites left | takes none |
 | 3 | the response loses any header carrying the whole value a credential set | set none |
 
-Every other response header reaches the guest, where wasmtime strips its forbidden fields. The guest's `Net::HTTP` reads `transfer-encoding` to tell a sized body from a chunked one, as CRuby's does.
+Every other response header reaches the guest, though wasmtime keeps its forbidden fields from one. The guest's `Net::HTTP` reads `transfer-encoding` to tell a sized body from a chunked one, as CRuby's does.
 
 ### Connection Ownership
 

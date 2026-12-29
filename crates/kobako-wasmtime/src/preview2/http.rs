@@ -1228,6 +1228,7 @@ mod tests {
         let codes = [
             code_of(Errno::TimedOut),
             code_of(Errno::ProtocolError),
+            code_of(Errno::IllegalSequence),
             code_of(Errno::BadMessage),
             code_of(Errno::ConnectionReset),
             code_of(Errno::BadDescriptor),
@@ -1238,6 +1239,7 @@ mod tests {
                 [
                     Some(ErrorCode::ConnectionReadTimeout),
                     Some(ErrorCode::HttpResponseIncomplete),
+                    Some(ErrorCode::HttpProtocolError),
                     Some(ErrorCode::TlsProtocolError),
                     Some(ErrorCode::ConnectionTerminated),
                     None
@@ -1245,8 +1247,8 @@ mod tests {
             ),
             "http-error-code of a body read past its between-bytes timeout must answer \
              connection-read-timeout, of one that ended short HTTP-response-incomplete, of one \
-             TLS failed inside TLS-protocol-error, of one whose connection was reset \
-             connection-terminated, and of a failure no exchange makes none; got {codes:?}"
+             that breaks its framing HTTP-protocol-error, of one TLS failed inside \
+             TLS-protocol-error, of one whose connection was reset connection-terminated, and of a failure no exchange makes none; got {codes:?}"
         );
     }
 

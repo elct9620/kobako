@@ -80,6 +80,21 @@ class TestE2ENetworkHttpHeaders < Minitest::Test
                  "garbage is collected, and pass over a header the block deleted ahead"
   end
 
+  NESTED = <<~RUBY
+    request = Net::HTTP::Get.new("/")
+    deep = ["core"]; 20_000.times { deep = [deep] }
+    own = []; own << own
+    request["x-a"] = [deep, "b"]
+    [request["x-a"], begin; request["x-a"] = own; rescue SystemStackError => e; e.message; end]
+  RUBY
+
+  # @behavior NW-334
+  def test_a_header_takes_a_value_nested_to_any_depth
+    assert_equal ["core, b", "stack level too deep"], http_sandbox(9).eval(NESTED).value,
+                 "a request's []= must take what an Array 20,000 deep holds, and raise SystemStackError for an " \
+                 "Array that holds itself, as CRuby does"
+  end
+
   REFUSED_HEADERS = <<~RUBY
     http = Net::HTTP.new("127.0.0.1", %<port>d)
     [{ "Host" => "elsewhere" }, { "Connection" => "keep-alive" }, { "a b" => "c" }].map do |header|

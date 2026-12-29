@@ -1075,6 +1075,7 @@ impl Exchange {
 
     /// Read what the body holds into `buf`: zero at its end, `WouldBlock`
     /// while it holds nothing yet, `ProtocolError` for a body that ended short,
+    /// `IllegalSequence` for one that breaks its own framing,
     /// `BadMessage` for one TLS failed inside, `ConnectionReset` for one whose
     /// connection was cut, and `TimedOut` once its next part waited past its
     /// timeout.
@@ -1083,6 +1084,7 @@ impl Exchange {
         if state.body.is_empty() {
             return match (state.body_ended, state.body_failed, state.body_timed_out) {
                 (_, Some(HttpError::ResponseIncomplete), _) => Err(Errno::ProtocolError),
+                (_, Some(HttpError::ProtocolError), _) => Err(Errno::IllegalSequence),
                 (
                     _,
                     Some(
@@ -1391,6 +1393,11 @@ where
     };
     let (mut sender, connection) = hyper::client::conn::http1::Builder::new()
         .max_buf_size(MAX_READ_BUFFER)
+        // RFC 9112 § 5.2 has a user agent read a folded value, and CRuby's
+        // Net::HTTP reads both. One connection carries one exchange, so no
+        // other response is framed by how these are read.
+        .allow_obsolete_multiline_headers_in_responses(true)
+        .allow_spaces_after_header_name_in_responses(true)
         .handshake(io)
         .await
         .map_err(|err| HttpError::from_hyper(&err))?;
@@ -1627,13 +1634,15 @@ impl HttpError {
 
     /// The code a body's stream failing with `err` answers: a part that waited
     /// past its timeout as `connection-read-timeout`, a body that ended short
-    /// as `HTTP-response-incomplete`, TLS failing inside it as
+    /// as `HTTP-response-incomplete`, one that breaks its own framing as
+    /// `HTTP-protocol-error`, TLS failing inside it as
     /// `TLS-protocol-error`, and a connection cut under it as an open
     /// connection's failure; `None` for a failure no exchange makes.
     pub fn from_stream_failure(err: &Errno) -> Option<Self> {
         match err {
             Errno::TimedOut => Some(Self::ConnectionReadTimeout),
             Errno::ProtocolError => Some(Self::ResponseIncomplete),
+            Errno::IllegalSequence => Some(Self::ProtocolError),
             Errno::BadMessage => Some(Self::TlsProtocol),
             err => Self::from_open_connection(err),
         }
@@ -1656,12 +1665,14 @@ impl HttpError {
     }
 
     /// The code a response's body failing with `err` answers: its connection's
-    /// own failure, and otherwise a body that ended short, as a server closing
+    /// own failure, one that breaks its own framing as a head HTTP cannot read
+    /// answers, and otherwise a body that ended short, as a server closing
     /// inside one leaves it. hyper tells a body whose connection failed as it
     /// wrote the request only that it did, so `failure` is what ended the
     /// connection.
     fn from_body(err: &hyper::Error, failure: Option<&Self>) -> Self {
         Self::from_connection_under(err)
+            .or_else(|| is_malformed_body(err).then_some(Self::ProtocolError))
             .or(failure.copied())
             .unwrap_or(Self::ResponseIncomplete)
     }
@@ -1705,6 +1716,19 @@ impl HttpError {
             Self::Internal
         }
     }
+}
+
+/// Whether `err` is a body's chunks not being what HTTP frames one in, which
+/// hyper tells from a body its server cut only by the kind of `io::Error`.
+fn is_malformed_body(err: &hyper::Error) -> bool {
+    std::error::Error::source(err)
+        .and_then(|source| source.downcast_ref::<io::Error>())
+        .is_some_and(|err| {
+            matches!(
+                err.kind(),
+                io::ErrorKind::InvalidInput | io::ErrorKind::InvalidData
+            )
+        })
 }
 
 #[cfg(test)]
@@ -2590,7 +2614,9 @@ mod tests {
     /// silent as an open connection is, recording whether it was shut down,
     /// which is where TLS sends its closure alert.
     struct RecordsShutdown {
-        response: &'static [u8],
+        response: Bytes,
+        /// Whether the server closes once its response is read.
+        closes: bool,
         written: bool,
         shut_down: Arc<AtomicBool>,
     }
@@ -2602,12 +2628,11 @@ mod tests {
             buf: &mut ReadBuf<'_>,
         ) -> Poll<io::Result<()>> {
             let this = self.get_mut();
-            if !this.written || this.response.is_empty() {
+            if !this.written || (this.response.is_empty() && !this.closes) {
                 return Poll::Pending;
             }
             let n = this.response.len().min(buf.remaining());
-            buf.put_slice(&this.response[..n]);
-            this.response = &this.response[n..];
+            buf.put_slice(&this.response.split_to(n));
             Poll::Ready(Ok(()))
         }
     }
@@ -2643,7 +2668,8 @@ mod tests {
         let shut_down = responses.map(|response| {
             let shut_down = Arc::new(AtomicBool::new(false));
             let stream = RecordsShutdown {
-                response,
+                response: Bytes::from_static(response),
+                closes: false,
                 written: false,
                 shut_down: shut_down.clone(),
             };
@@ -2672,6 +2698,169 @@ mod tests {
             shut_down, [true; 3],
             "an HTTP exchange let go before its response, midway through its body, or after its \
              end must shut its connection down before closing it, so TLS sends its closure alert"
+        );
+    }
+
+    /// What an exchange answers for a server sending `response` and closing:
+    /// its head and its whole body, or the code it failed with.
+    fn answer_of(response: String) -> Result<(ResponseHead, Vec<u8>), HttpError> {
+        let stream = RecordsShutdown {
+            response: response.into(),
+            closes: true,
+            written: false,
+            shut_down: Arc::default(),
+        };
+        let request = to_hyper_request(greeting_request("api.example.com"))
+            .expect("the request's headers are valid");
+        let mut exchange = Box::pin(async move {
+            let Response {
+                head,
+                mut body,
+                mut connection,
+            } = send_over(stream, request, Arc::default()).await?;
+            let mut read = Vec::new();
+            while let Some(frame) =
+                poll_fn(|cx| connection.poll_until(cx, |cx| Pin::new(&mut body).poll_frame(cx)))
+                    .await
+            {
+                if let Ok(data) = frame?.into_data() {
+                    read.extend_from_slice(&data);
+                }
+            }
+            Ok((head, read))
+        });
+        let mut cx = Context::from_waker(Waker::noop());
+        // The stream is ready at once, so an exchange still pending after
+        // these waits on nothing that will come.
+        (0..1024)
+            .find_map(|_| match exchange.as_mut().poll(&mut cx) {
+                Poll::Ready(answer) => Some(answer),
+                Poll::Pending => None,
+            })
+            .expect("an exchange whose server answered and closed must end")
+    }
+
+    /// What `answer_of` gives for each head of `heads` before `body`.
+    fn answers_of_heads<const N: usize>(
+        heads: [&str; N],
+        body: &str,
+    ) -> [Result<(ResponseHead, Vec<u8>), HttpError>; N] {
+        heads.map(|head| answer_of(format!("HTTP/1.1 200 OK\r\n{head}\r\n\r\n{body}")))
+    }
+
+    // @behavior NW-330
+    #[test]
+    fn a_body_that_breaks_its_chunk_framing_is_told_from_one_cut_short() {
+        let chunks = [
+            "zz\r\nabc\r\n0\r\n\r\n",
+            "fffffffffffffffff\r\nabc",
+            "3\r\nabcdef\r\n0\r\n\r\n",
+            "3\r\nabc\r\n0\r\nno header\r\n\r\n",
+            "3\r\nab",
+        ];
+        let failures = chunks.map(|chunks| {
+            answers_of_heads(["transfer-encoding: chunked"], chunks)[0]
+                .as_ref()
+                .err()
+                .copied()
+        });
+        assert_eq!(
+            failures,
+            [
+                Some(HttpError::ProtocolError),
+                Some(HttpError::ProtocolError),
+                Some(HttpError::ProtocolError),
+                Some(HttpError::ProtocolError),
+                Some(HttpError::ResponseIncomplete),
+            ],
+            "a chunk size that is no number or too large, bytes past a chunk, and a trailer that \
+             is no header must each fail as HTTP-protocol-error, and only a body cut short as \
+             HTTP-response-incomplete"
+        );
+    }
+
+    // @behavior NW-331
+    #[test]
+    fn a_folded_header_and_a_space_before_the_colon_are_read() {
+        let values = answers_of_heads(
+            [
+                "x-a: a\r\n b",
+                "x-a: a\r\n\tb\r\n   c",
+                "x-a:\r\n b",
+                "x-a : b",
+                "x-a\t: b",
+            ],
+            "",
+        )
+        .map(|answer| {
+            let (head, _) = answer.expect("the response is read");
+            let (name, value) = &head.headers[0];
+            (name.clone(), String::from_utf8_lossy(value).into_owned())
+        });
+        assert_eq!(
+            values,
+            ["a b", "a b c", "b", "b", "b"].map(|value| ("x-a".to_string(), value.to_string())),
+            "each fold of a response header must read as one space, and its name without the \
+             spaces or the tab before the colon"
+        );
+    }
+
+    // @behavior NW-331
+    #[test]
+    fn a_length_or_a_coding_folded_or_spaced_frames_the_body() {
+        let body = |answer: Result<(ResponseHead, Vec<u8>), HttpError>| {
+            answer.map(|(_, body)| String::from_utf8_lossy(&body).into_owned())
+        };
+        let sized =
+            answers_of_heads(["content-length : 2", "content-length:\r\n 2"], "hi!").map(body);
+        let chunked = answers_of_heads(
+            [
+                "transfer-encoding : chunked",
+                "transfer-encoding:\r\n chunked",
+                "content-length: 2\r\ntransfer-encoding : chunked",
+            ],
+            "3\r\nabc\r\n0\r\n\r\n",
+        )
+        .map(body);
+        assert_eq!(
+            (sized, chunked),
+            (
+                [Ok("hi".to_string()), Ok("hi".to_string())],
+                [
+                    Ok("abc".to_string()),
+                    Ok("abc".to_string()),
+                    Ok("abc".to_string())
+                ]
+            ),
+            "a content-length or a transfer-encoding folded, or with a space before its colon, \
+             must bound the body as the plain header does"
+        );
+    }
+
+    // @behavior NW-332
+    #[test]
+    fn a_response_read_leniently_is_refused_where_a_plain_one_is() {
+        // hyper asks how much it holds only between reads, so a head is refused
+        // for certain past twice the buffer.
+        let past_the_buffer = format!("x-a: a{}", "\r\n b".repeat(MAX_READ_BUFFER));
+        let refused = answers_of_heads(
+            [
+                "content-length : 2\r\ncontent-length: 3",
+                "content-length: 2\r\n 3",
+                "x a: b",
+                " : b",
+                ": b",
+                "x-a: a\r b",
+                "x-a: a\r\n \0b",
+                &past_the_buffer,
+            ],
+            "hi!",
+        )
+        .map(|answer| answer.err());
+        assert!(
+            refused.iter().all(Option::is_some),
+            "two lengths that differ, a space inside a name, no name, a CR or a NUL in a fold, \
+             and a fold longer than a head may be must each be refused; got {refused:?}"
         );
     }
 

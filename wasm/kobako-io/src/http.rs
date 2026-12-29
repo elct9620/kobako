@@ -15,7 +15,7 @@ use beni::{
     Symbol, TryConvert, TryIntoValue, Value,
 };
 
-use crate::convert::{obj_as_bytes, obj_as_string};
+use crate::convert::{LiveElements, obj_as_bytes, obj_as_string};
 use crate::errno;
 use crate::errno::argument_error;
 use crate::gc::{collect_descriptors, in_arena_scope, reserve, str_from_read};
@@ -85,6 +85,7 @@ enum BodyFailure {
     TimedOut,
     Reset,
     TlsFailed,
+    Malformed,
     CutShort,
 }
 
@@ -94,6 +95,7 @@ impl BodyFailure {
             Some(ErrorCode::ConnectionReadTimeout) => Self::TimedOut,
             Some(ErrorCode::ConnectionTerminated) => Self::Reset,
             Some(ErrorCode::TlsProtocolError) => Self::TlsFailed,
+            Some(ErrorCode::HttpProtocolError) => Self::Malformed,
             _ => Self::CutShort,
         }
     }
@@ -104,6 +106,7 @@ impl BodyFailure {
             Self::TimedOut => net_error(mrb, c"ReadTimeout", "Net::ReadTimeout"),
             Self::Reset => errno::error_alone(mrb, c"ECONNRESET"),
             Self::TlsFailed => ssl_error(mrb, "SSL_read: TLS failed inside the response"),
+            Self::Malformed => net_error(mrb, c"HTTPBadResponse", "wrong chunk size line"),
             Self::CutShort => errno::eof_error(mrb),
         }
     }
@@ -2074,16 +2077,38 @@ fn request_aset(mrb: &Mrb, self_: Value, name: Value, value: Value) -> Result<Va
 }
 
 /// Push `value` onto `values`, each of an Enumerable's in turn, refusing
-/// CR or LF, as CRuby's `append_field_value` does.
+/// CR or LF, as CRuby's `append_field_value` does. The ones being taken apart
+/// are held here rather than on the guest's stack, so no depth of nesting uses
+/// it up, and one that holds itself raises as CRuby's recursion does.
 fn append_field_value(mrb: &Mrb, values: RArray, value: Value) -> Result<(), Error> {
     let enumerable = mrb.module_get(c"Enumerable")?.as_value();
-    if value.funcall::<_, _, bool>(mrb, c"is_a?", [enumerable])? {
-        let each: RArray = value.funcall(mrb, c"to_a", ())?;
-        for value in each.iter(mrb) {
-            append_field_value(mrb, values, value)?;
+    let mut within: Vec<(i64, LiveElements)> = Vec::new();
+    let mut next = Some(value);
+    loop {
+        if let Some(value) = next {
+            if value.funcall::<_, _, bool>(mrb, c"is_a?", [enumerable])? {
+                let id = value.object_id();
+                if within.iter().any(|(outer, _)| *outer == id) {
+                    return Err(errno::system_stack_error(mrb));
+                }
+                let elements = value.funcall(mrb, c"to_a", ())?;
+                within.push((id, LiveElements::new(mrb, elements)));
+            } else {
+                values.push(mrb, field_text_of(mrb, value)?)?;
+            }
         }
-        return Ok(());
+        let Some((_, elements)) = within.last_mut() else {
+            return Ok(());
+        };
+        next = elements.next();
+        if next.is_none() {
+            within.pop();
+        }
     }
+}
+
+/// The text a header holds for `value`, refusing CR or LF.
+fn field_text_of(mrb: &Mrb, value: Value) -> Result<Value, Error> {
     let text: Value = value.funcall(mrb, c"to_s", ())?;
     if obj_as_bytes(mrb, text)?
         .iter()
@@ -2094,7 +2119,7 @@ fn append_field_value(mrb: &Mrb, values: RArray, value: Value) -> Result<(), Err
             "header field value cannot include CR/LF",
         ));
     }
-    values.push(mrb, text)
+    Ok(text)
 }
 
 /// `[name]`: the header's values joined, as CRuby joins them, or `nil`.
