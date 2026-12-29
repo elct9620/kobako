@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use super::super::{Errno, FileOperations, Kiocb, OpenHow};
 use super::inode::OverlayFileInode;
-use crate::vfs::{Dentry, Whence, generic_file_llseek};
+use crate::vfs::{Dentry, Whence};
 
 /// `file`, opened on `real` for the entry `inode` keeps, as `ovl_open` hands out
 /// a file over the real one.
@@ -55,16 +55,17 @@ impl OverlayFile {
 }
 
 impl FileOperations for OverlayFile {
-    /// The view's size answers an end, which is the real file's, as
-    /// `ovl_llseek` seeks the real file.
+    /// Only the real file knows where its holes are, as `ovl_llseek` seeks the
+    /// real file.
     fn llseek(
         &mut self,
-        dentry: &Dentry,
+        _dentry: &Dentry,
         pos: u64,
         offset: i64,
         whence: Whence,
     ) -> Result<u64, Errno> {
-        generic_file_llseek(dentry, pos, offset, whence)
+        let real = self.inode.path_real();
+        self.real_file()?.llseek(real.dentry(), pos, offset, whence)
     }
 
     fn read_iter(&mut self, iocb: &mut Kiocb, buf: &mut [u8]) -> Result<usize, Errno> {

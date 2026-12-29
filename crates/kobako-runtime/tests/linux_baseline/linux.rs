@@ -2,7 +2,6 @@
 
 use std::collections::BTreeMap;
 use std::ffi::{CStr, CString};
-use std::fmt::Write as _;
 use std::fs;
 use std::io;
 use std::mem;
@@ -10,7 +9,7 @@ use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 
 use crate::calls::{Call, SLOTS, UTIME_SECONDS, payload};
-use crate::{Snapshot, describe};
+use crate::{Snapshot, describe, written};
 
 fn c_string(text: &str) -> CString {
     CString::new(text).expect("no path of a sequence holds a NUL")
@@ -23,6 +22,7 @@ fn errno() -> String {
         libc::ENOENT => "ENOENT",
         libc::EEXIST => "EEXIST",
         libc::ENOTDIR => "ENOTDIR",
+        libc::ENXIO => "ENXIO",
         libc::EISDIR => "EISDIR",
         libc::ENOTEMPTY => "ENOTEMPTY",
         libc::EACCES => "EACCES",
@@ -335,7 +335,12 @@ impl Linux {
                     if Self::is_directory(fd) {
                         return "directory".to_string();
                     }
-                    let whence = [libc::SEEK_SET, libc::SEEK_CUR, libc::SEEK_END][*whence as usize];
+                    let whence = [
+                        libc::SEEK_SET,
+                        libc::SEEK_CUR,
+                        libc::SEEK_END,
+                        libc::SEEK_DATA,
+                    ][*whence as usize];
                     answer(libc::lseek(fd, *offset, whence), |pos| format!("ok:{pos}"))
                 }
                 Call::Truncate(slot, len) => {
@@ -439,8 +444,7 @@ pub fn snapshot_into(dir: &Path, prefix: &str, merged: bool, out: &mut Snapshot)
         }
         if metadata.is_file() {
             let content = fs::read(entry.path()).unwrap_or_default();
-            let shown = &content[..content.len().min(64)];
-            let _ = write!(seen, " {:?}", String::from_utf8_lossy(shown));
+            seen += &written(&content);
         }
         out.insert(full, seen);
     }

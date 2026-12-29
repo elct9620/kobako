@@ -64,6 +64,8 @@ pub enum Errno {
     /// A call the kind of file it reached cannot take, as a device that
     /// allocates nothing.
     NoSuchDevice,
+    /// A seek for data where a file holds none from there to its end.
+    NoSuchDeviceOrAddress,
     /// A directory a lookup found standing elsewhere, which could not be moved
     /// to the name it was found under.
     StaleNetworkFileHandle,
@@ -131,7 +133,7 @@ impl std::error::Error for CarriedErrno {}
 /// Each failure a Filesystem can name under the POSIX error name it stands for.
 /// `ENOTSUP` comes before `EOPNOTSUPP`, a name some hosts give the same error,
 /// so `Unsupported` answers to the first.
-const POSIX_NAMES: [(&str, Errno); 56] = [
+const POSIX_NAMES: [(&str, Errno); 57] = [
     ("EAGAIN", Errno::WouldBlock),
     ("ENOENT", Errno::NotFound),
     ("EEXIST", Errno::AlreadyExists),
@@ -164,6 +166,7 @@ const POSIX_NAMES: [(&str, Errno); 56] = [
     ("EOVERFLOW", Errno::ValueTooLarge),
     ("ESPIPE", Errno::NotSeekable),
     ("ENODEV", Errno::NoSuchDevice),
+    ("ENXIO", Errno::NoSuchDeviceOrAddress),
     ("ESTALE", Errno::StaleNetworkFileHandle),
     ("ECONNREFUSED", Errno::ConnectionRefused),
     ("ECONNRESET", Errno::ConnectionReset),

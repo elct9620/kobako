@@ -1,6 +1,6 @@
 //! A file made with no name and named once whole, as tmpfs's
 //! `shmem_tmpfile` and `linkat` let overlayfs copy a file up unseen, and
-//! the times set on what it copies.
+//! the size and times set on what it copies.
 
 use super::super::{Errno, Iattr};
 use super::{Content, Node, Tmpfs, TmpfsFile, lock};
@@ -22,10 +22,10 @@ impl Tmpfs {
 }
 
 impl TmpfsFile {
-    /// Set the times `attr` names on a file with no name yet, as
-    /// `shmem_setattr` takes them where overlayfs sets the temporary file's
-    /// times before naming it.
-    pub(crate) fn setattr(&self, attr: &Iattr) {
-        lock(&self.data).times.apply(attr);
+    /// Set what `attr` names on a file with no name yet, as `shmem_setattr`
+    /// takes it where overlayfs sets the temporary file's size and times before
+    /// naming it.
+    pub(crate) fn setattr(&self, attr: &Iattr) -> Result<(), Errno> {
+        lock(&self.data).setattr(attr)
     }
 }

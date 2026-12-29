@@ -53,6 +53,21 @@ class TestE2EMountLimit < Minitest::Test
                  "Errno::ENOSPC for one byte more"
   end
 
+  # @behavior MT-072
+  def test_a_file_reaches_far_past_a_tmpfs_size_where_the_guest_leaves_a_hole
+    script = <<~RUBY
+      File.open("/data/sparse", "w+") do |file|
+        file.seek(1 << 30)
+        file.write("x")
+        file.seek(-3, IO::SEEK_END)
+        [file.read, File.size("/data/sparse")]
+      end
+    RUBY
+
+    assert_equal ["\0\0x", (1 << 30) + 1], write_beneath(Kobako::Filesystem::Tmpfs.new, script),
+                 "a byte the guest writes 1 GiB into a new file of a Tmpfs of 4 MiB must land, with zeros before it"
+  end
+
   # @behavior MT-015
   def test_a_tmpfs_refuses_a_keyword_it_does_not_know
     error = assert_raises(ArgumentError, "a misspelled keyword through Tmpfs.new must raise ArgumentError") do

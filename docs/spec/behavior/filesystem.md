@@ -47,6 +47,7 @@ both live in the upper and never show, so no name is reserved
 - `test/e2e/test_host_descriptors.rb`
 - `test/e2e/test_bind_made_out_of_descriptors.rb`
 - `test/e2e/test_overlay_ruby_layer.rb`
+- `crates/kobako-runtime/tests/out_of_memory.rs`
 
 ## `FS-001` A Tmpfs serves the files it was seeded with
 
@@ -261,7 +262,7 @@ both live in the upper and never show, so no name is reserved
 | Step | Statement |
 | --- | --- |
 | Given | a Tmpfs given a size its file already nears |
-| When | a write would grow its files past that size |
+| When | a write would make its files hold more than that size |
 | Then | the write is refused as out of space, and the file holds what it held |
 
 ## `FS-023` A Tmpfs given no size of its own holds 4 MiB
@@ -273,8 +274,8 @@ both live in the upper and never show, so no name is reserved
 | Step | Statement |
 | --- | --- |
 | Given | a Tmpfs created without a size |
-| When | a file grows to 4 MiB, and then one byte past it |
-| Then | the first growth lands and the second is refused as out of space |
+| When | 4 MiB is written to a file, and then one byte past it |
+| Then | the first write lands and the second is refused as out of space |
 
 ## `FS-024` A Tmpfs whose size is set to none is not bounded by it
 
@@ -285,8 +286,8 @@ both live in the upper and never show, so no name is reserved
 | Step | Statement |
 | --- | --- |
 | Given | a Tmpfs whose size is set to none |
-| When | a file grows one byte past 4 MiB |
-| Then | the growth lands |
+| When | a file is written one byte past 4 MiB |
+| Then | the write lands |
 
 ## `FS-025` A removed file gives its space back
 
@@ -300,7 +301,7 @@ both live in the upper and never show, so no name is reserved
 | When | the file is removed and another file is written as large |
 | Then | the second write lands |
 
-## `FS-026` A growth past what can be allocated is refused as out of space
+## `FS-026` A write the host has no memory for is refused as out of space
 
 | Attribute | Value |
 | --- | --- |
@@ -308,9 +309,9 @@ both live in the upper and never show, so no name is reserved
 
 | Step | Statement |
 | --- | --- |
-| Given | a Tmpfs whose size is set to none |
-| When | a file grows past what any allocation can hold |
-| Then | the growth is refused as out of space, and the file holds what it held |
+| Given | a Tmpfs whose size is set to none, on a host that can allocate no more |
+| When | a write needs memory for a file |
+| Then | the write is refused as out of space, and the file holds what it held. The host process goes on |
 
 ## `FS-028` A Bind refuses to remove a directory as a file
 
@@ -1552,7 +1553,7 @@ both live in the upper and never show, so no name is reserved
 | --- | --- |
 | Given | a Tmpfs seeded past its size |
 | When | a file in it is truncated to a smaller size |
-| Then | it succeeds, as only a growth is refused |
+| Then | it succeeds, as only what takes more room is refused |
 
 ## `FS-151` The Binds of a process keep a bounded number of host directories open for walks
 
@@ -2316,7 +2317,7 @@ both live in the upper and never show, so no name is reserved
 | When | the file is opened to write through the Overlay |
 | Then | the copy up answers EINTR before its next chunk. The lower file still shows, as `ovl_copy_up_file` checks a fatal signal |
 
-## `FS-214` A copy up brings the size the lower file reported
+## `FS-214` A copy up takes the size the lower file reported
 
 | Attribute | Value |
 | --- | --- |
@@ -2324,9 +2325,9 @@ both live in the upper and never show, so no name is reserved
 
 | Step | Statement |
 | --- | --- |
-| Given | a lower file that reads past the size its stat reported |
+| Given | a lower file that reads past the size its stat reported, or ends before it |
 | When | the file is copied up |
-| Then | the copy holds that size alone, as `ovl_copy_up_file` copies `stat.size` |
+| Then | the copy is that size, reading zeros past where the lower file ended, as `ovl_set_size` sets `stat.size` |
 
 ## `FS-215` A cleanup a run's end cuts short is finished by the Overlay's next change
 
@@ -2646,19 +2647,6 @@ both live in the upper and never show, so no name is reserved
 | When | the guest closes either open and stats the other |
 | Then | the stat answers, since both opens hold the one host directory |
 
-## `FS-245` A Tmpfs file's growth stops between steps once its run is to stop
-
-| Attribute | Value |
-| --- | --- |
-| refines | `FS-022` |
-| relates | `RT-267`, `FS-213` |
-
-| Step | Statement |
-| --- | --- |
-| Given | a Tmpfs file, in a run past its deadline |
-| When | it is grown by 4 MiB |
-| Then | the call answers EINTR. The file keeps its size and counts no more space, as `shmem_fallocate` undoes what it made |
-
 ## `FS-246` An exclusive Bind reaches a directory the guest made
 
 | Attribute | Value |
@@ -2783,3 +2771,78 @@ both live in the upper and never show, so no name is reserved
 | Given | an Overlay with a lower Layer holding `Config`, above one that folds case and holds `config` |
 | When | a guest lists both names, and writes and removes files in `config` |
 | Then | each shows its own Layer's files, and the changes made in `config` stand |
+
+## `FS-256` A hole in a Tmpfs file takes none of its size
+
+| Attribute | Value |
+| --- | --- |
+| refines | `FS-022` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Tmpfs given a size |
+| When | an empty file in it is extended past that size, or written far past its end |
+| Then | it lands, and reads zeros where nothing was written. Only the 4 KiB pages written to take from the size |
+
+## `FS-257` A write into a hole takes the room of its page
+
+| Attribute | Value |
+| --- | --- |
+| refines | `FS-256` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Tmpfs whose size is spent, holding a file with a hole |
+| When | one byte is written into the hole |
+| Then | the write is refused as out of space, and the file reads as it did |
+
+## `FS-258` A Tmpfs file outgrowing its last page takes the rest of that page
+
+| Attribute | Value |
+| --- | --- |
+| refines | `FS-256` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Tmpfs whose size is spent on a file ending part way through a 4 KiB page |
+| When | the file is extended |
+| Then | it is refused as out of space, and the file keeps its size. Linux counts the whole page from its first byte |
+
+## `FS-259` A Tmpfs file cut short and extended again reads zeros
+
+| Attribute | Value |
+| --- | --- |
+| refines | `FS-149` |
+| relates | `FS-256` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Tmpfs file holding bytes |
+| When | it is truncated part way and then extended to its old size |
+| Then | what was cut reads as zeros |
+
+## `FS-260` A copy up leaves a lower file's holes behind
+
+| Attribute | Value |
+| --- | --- |
+| refines | `FS-214` |
+| relates | `FS-256`, `FS-213` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a lower Tmpfs, or an Overlay over one, holding a mostly empty file larger than the upper has room for |
+| When | the file is written, copying it up |
+| Then | the copy lands at the lower file's size and reads as the lower file did, as `ovl_copy_up_file` skips a hole |
+
+## `FS-261` A Tmpfs file past its limit still takes a write over what it holds
+
+| Attribute | Value |
+| --- | --- |
+| refines | `FS-022` |
+| relates | `FS-150` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Tmpfs seeded past its size |
+| When | a file in it is written over bytes it holds, and then past its end |
+| Then | the first write lands, as it takes no more room, and the second is refused as out of space |

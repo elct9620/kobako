@@ -20,6 +20,7 @@ mod linux;
 mod permissions;
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
 use std::fs;
 use std::os::unix::fs::symlink;
 use std::path::Path;
@@ -34,6 +35,21 @@ use linux::{Linux, lacking, mount, on_tmpfs, snapshot_into, umount};
 
 /// Every entry beneath a root, and what it shows.
 pub type Snapshot = BTreeMap<String, String>;
+
+/// The bytes of `content` that are not zero, each run after where it starts, so a
+/// file with a hole shows as briefly as any.
+fn written(content: &[u8]) -> String {
+    let mut at = 0;
+    let mut out = String::new();
+    for run in content.split_inclusive(|byte| *byte == 0) {
+        let bytes = run.strip_suffix(&[0]).unwrap_or(run);
+        if !bytes.is_empty() {
+            let _ = write!(out, " {at}:{:?}", String::from_utf8_lossy(bytes));
+        }
+        at += run.len();
+    }
+    out
+}
 
 /// Where each setup keeps its directories, a tmpfs in every container.
 const BASE: &str = "/dev/shm/kobako-linux-baseline";
@@ -334,6 +350,7 @@ fn class(call: &Call, kobako: &str, linux: &str) -> String {
     // Layer is kept apart from any other entry refusing to move.
     let subject = match call {
         Call::Rename(_, from, _) => format!(" from={}", from.split('/').next().unwrap_or(from)),
+        Call::Seek(_, _, calls::DATA) => " whence=data".to_string(),
         _ => String::new(),
     };
     format!(
@@ -417,20 +434,44 @@ fn assert_holds(setup: Setup, found: &BTreeMap<String, Difference>, succeeded: &
 
 /// Hold `setup` to Linux over `runs` sequences of at most `longest` calls.
 fn holds(setup: Setup, runs: u64, longest: u64) {
-    let Some(_turn) = turn() else { return };
+    let paths = setup.paths();
+    let Some((found, succeeded)) = compare(setup, runs, |rng| {
+        let length = 1 + rng.random_below(longest);
+        (0..length).map(|_| rng.call(&paths)).collect()
+    }) else {
+        return;
+    };
+    assert_holds(setup, &found, &succeeded);
+}
+
+/// Hold one file of `setup`, holes and all, to Linux.
+fn holds_sparse(setup: Setup) {
+    let Some((found, _)) = compare(setup, 8_000, |rng| rng.sparse_sequence("a", 12)) else {
+        return;
+    };
+    assert_named(&format!("{}-sparse", setup.name()), &found);
+}
+
+/// Run `runs` sequences `draw` makes through `setup` and through Linux, answering
+/// each way they differ and each kind of call that succeeded, or nothing where this
+/// host cannot run it.
+fn compare(
+    setup: Setup,
+    runs: u64,
+    draw: impl Fn(&mut Rng) -> Vec<Call>,
+) -> Option<(BTreeMap<String, Difference>, BTreeSet<String>)> {
+    let _turn = turn()?;
     assert!(
         on_tmpfs("/dev/shm"),
         "/dev/shm must be a tmpfs, whose answers a Tmpfs is held to; run this through `rake \
          crates:linux_baseline`"
     );
     setup.prepare();
-    let paths = setup.paths();
     let mut found = BTreeMap::new();
     let mut succeeded = BTreeSet::new();
     for seed in 1..=runs {
         let mut rng = Rng::new(seed);
-        let length = 1 + rng.random_below(longest);
-        let sequence: Vec<Call> = (0..length).map(|_| rng.call(&paths)).collect();
+        let sequence = draw(&mut rng);
         let (mut kobako, mut linux) = setup.start();
         let mut agreed = true;
         for (at, call) in sequence.iter().enumerate() {
@@ -468,7 +509,7 @@ fn holds(setup: Setup, runs: u64, longest: u64) {
         drop((kobako, linux));
         setup.finish();
     }
-    assert_holds(setup, &found, &succeeded);
+    Some((found, succeeded))
 }
 
 /// Hold `setup` to Linux over `rounds` of racing sequences of at most `longest`
@@ -503,6 +544,16 @@ fn holds_racing(setup: Setup, rounds: u64, longest: u64) {
 #[test]
 fn a_tmpfs_answers_as_a_tmpfs_of_linux() {
     holds(Setup::Tmpfs, 40_000, 30);
+}
+
+#[test]
+fn a_sparse_file_of_a_tmpfs_answers_as_one_of_linux() {
+    holds_sparse(Setup::Tmpfs);
+}
+
+#[test]
+fn a_sparse_file_of_an_overlay_answers_as_one_of_overlayfs() {
+    holds_sparse(Setup::Overlay);
 }
 
 #[test]

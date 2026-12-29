@@ -4832,3 +4832,16 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 | Given | a file whose Filesystem takes one byte of each write, and whose first write outlasts the run's `timeout:` |
 | When | the guest writes several bytes to it at once |
 | Then | the Filesystem was handed that one write alone, and the run ends as timed out |
+
+## `RT-477` A seek for data takes a file that reports no hole as data throughout
+
+| Attribute | Value |
+| --- | --- |
+| refines | `RT-248` |
+| relates | `FS-256` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a file whose Filesystem answers a seek through `generic_file_llseek` |
+| When | a call seeks it for data, as Linux's `SEEK_DATA` |
+| Then | it lands where it asked, and at or past the end answers ENXIO |

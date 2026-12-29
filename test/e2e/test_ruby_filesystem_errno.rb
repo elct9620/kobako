@@ -40,6 +40,15 @@ class TestE2ERubyFilesystemErrno < Minitest::Test
                  "in the script, numbered 19"
   end
 
+  # A file with no data past a position answers ENXIO, so a script must be able to name it.
+  # @behavior RF-015
+  def test_a_script_names_enxio_as_linux_numbers_it
+    number = Kobako::Sandbox.new(wasm_path: REAL_WASM).eval("Errno::ENXIO.new.errno").value
+    assert_equal ["Errno::ENXIO", 6], [rescued_class(Errno::ENXIO), number],
+                 "an open whose Ruby Filesystem raises Errno::ENXIO through Sandbox#eval must raise Errno::ENXIO " \
+                 "in the script, numbered 6"
+  end
+
   # A script names each socket state as Linux numbers it; a file's code in
   # WASI 0.2 names no connected socket.
   # @behavior RF-015

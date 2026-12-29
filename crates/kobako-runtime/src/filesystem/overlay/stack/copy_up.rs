@@ -5,10 +5,10 @@
 
 use std::sync::Arc;
 
-use super::super::super::{Errno, FileType, OpenHow};
+use super::super::super::{Errno, FileType, Iattr, OpenHow};
 use super::super::inode::OverlayFileInode;
 use super::super::path::{OverlayPath, timestamps};
-use super::{OverlayFs, UPPER, ViewDir, copy_whole};
+use super::{OverlayFs, UPPER, ViewDir, copy_data};
 use crate::sched;
 use crate::vfs::{Dentry, RenameFlag};
 
@@ -84,8 +84,8 @@ impl OverlayFs {
 
     /// Copy the file `child` names in `dir` up from the Layer its inode keeps,
     /// as overlayfs's `ovl_copy_up_tmpfile` does: the copy is made with no
-    /// name, filled, given the lower file's times, and only then named, so a
-    /// copy that fails part way is never seen. A `truncate` copy up leaves the
+    /// name, filled, given the lower file's size and times, and only then named,
+    /// so a copy that fails part way is never seen. A `truncate` copy up leaves the
     /// bytes behind, as `ovl_copy_up_one` sets its size to zero for `O_TRUNC`,
     /// since the open is about to empty it. Only a file copies up, as
     /// overlayfs's `ovl_copy_up_data` only reads a regular file, so a special
@@ -121,9 +121,10 @@ impl OverlayFs {
                 read: true,
                 ..OpenHow::default()
             })?;
-            copy_whole(source.as_mut(), &mut copy, lower.size)?;
+            copy_data(source.as_mut(), real.dentry(), &mut copy, lower.size)?;
+            copy.setattr(&Iattr::for_size(lower.size))?;
         }
-        copy.setattr(&timestamps(&lower));
+        copy.setattr(&timestamps(&lower))?;
         let parent_times = target_dir.getattr()?;
         let dentry = target_dir.do_link(&copy, &name)?;
         #[cfg(test)]

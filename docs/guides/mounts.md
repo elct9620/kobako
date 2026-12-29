@@ -75,16 +75,33 @@ raises `Errno::ENOSPC`.
 
 A `Tmpfs` belongs to the host app and outlives every run that writes to it. It
 counts toward no run's caps, so its two bounds are all that hold it. Each
-entry costs about 1.25 KiB beside its file bytes, a 255-byte name included.
+entry costs about 1.4 KiB beside its file bytes, a 255-byte name included.
 
 ```
-memory held <= size + nr_inodes * 1.25 KiB    # about 5.3 MiB by default
+memory held <= size * 1.02 + nr_inodes * 1.4 KiB    # about 5.5 MiB by default
 ```
 
 Ruby counts that memory, so a `Tmpfs` the host app lets go is collected on
 Ruby's own schedule, without `GC.start`. A full `Tmpfs` triggers no collection.
 An overlay's upper `Tmpfs` bounds its copy-ups too: changing a lower file larger
 than its room raises `Errno::ENOSPC`.
+
+#### Sparse Files
+
+A file may be far longer than `size:`. What it skips is a hole, which reads as
+zeros and takes no room until it is written.
+
+| The guest | Takes from `size:` |
+|---|---|
+| writes a file from its start | the bytes written |
+| writes into a hole | the whole 4 KiB page |
+| extends a file | the rest of the page it ended in |
+| writes past its end | that, and the pages it writes to |
+| truncates a file | gives back what lay past the new end |
+
+So a write inside a file, or a truncate that extends one, may also raise
+`Errno::ENOSPC`. An overlay's copy-up leaves the holes of a lower `Tmpfs` file
+behind, and copies those of a `Bind`'s file as zeros.
 
 ### Overlays
 

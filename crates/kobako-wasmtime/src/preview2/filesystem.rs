@@ -287,6 +287,7 @@ impl From<&Errno> for ErrorCode {
             Errno::MessageTooLong => Self::MessageSize,
             Errno::InvalidFilename => Self::NameTooLong,
             Errno::NoSuchDevice => Self::NoDevice,
+            Errno::NoSuchDeviceOrAddress => Self::NoSuchDevice,
             Errno::NotFound => Self::NoEntry,
             Errno::OutOfMemory => Self::InsufficientMemory,
             Errno::StorageFull => Self::InsufficientSpace,

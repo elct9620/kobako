@@ -782,13 +782,15 @@ pub trait SecurityOperations {
 
 ## `Whence`
 
-Where a seek counts from, as Linux's `SEEK_*`.
+Where a seek counts from, as Linux's `SEEK_*`. `Data` seeks the next byte that lies
+in no hole.
 
 ```rust
 pub enum Whence {
     Set,
     Cur,
     End,
+    Data,
 }
 ```
 
@@ -806,7 +808,8 @@ pub trait FileOperations {
 ## `generic_file_llseek`
 
 Where a seek leaves a file. It counts from the start, the position, or the reported
-end, and refuses a place past the largest offset.
+end, and refuses a place past the largest offset. It takes the whole file as data, so
+a file that holds holes answers `Whence::Data` itself.
 
 ```rust
 pub fn generic_file_llseek(dentry: &Dentry, pos: u64, offset: i64, whence: Whence) -> Result<u64, Errno> {}
