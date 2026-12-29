@@ -5,6 +5,7 @@ use std::io::{Read, Write};
 
 use crate::support;
 
+use kobako_runtime::filesystem::{FMode, child_pipe};
 use kobako_runtime::{ChildPipes, Completion, Entry, Runtime, SealedPreamble};
 use kobako_transport::envelope::{Outcome, Preamble};
 
@@ -13,8 +14,8 @@ fn a_process_reads_its_arguments_and_its_input_and_writes_the_host_apps_pipe() {
     let Some(driver) = support::bundled_driver() else {
         return;
     };
-    let (stdin, mut feed) = std::io::pipe().expect("a pipe opens");
-    let (mut drain, stdout) = std::io::pipe().expect("a pipe opens");
+    let (stdin, mut feed) = child_pipe(FMode::READ).expect("a pipe opens");
+    let (mut drain, stdout) = child_pipe(FMode::WRITE).expect("a pipe opens");
     feed.write_all(b"world\n").expect("the pipe takes a line");
     drop(feed);
     let snapshot = driver

@@ -981,6 +981,7 @@ impl poll::Host for Invocation {
 mod tests {
     use std::time::Duration;
 
+    use kobako_runtime::filesystem::{FMode, child_pipe};
     use kobako_runtime::sched::{FatalSignal, Task};
 
     use super::super::bindings::wasi::cli::{stdin::Host as _, stdout::Host as _};
@@ -1270,7 +1271,7 @@ mod tests {
     // @behavior RT-442
     #[test]
     fn a_preview2_read_of_an_empty_stdin_pipe_answers_nothing_at_once() {
-        let (reader, writer) = std::io::pipe().expect("the host must make a pipe");
+        let (reader, writer) = child_pipe(FMode::READ).expect("the host must make a pipe");
         let mut guest = piped(kobako_runtime::ChildPipes {
             stdin: Some(reader),
             ..Default::default()
@@ -1294,7 +1295,7 @@ mod tests {
     // @behavior RT-445
     #[test]
     fn a_preview2_write_to_a_full_stdout_pipe_is_offered_nothing_instead_of_waiting() {
-        let (reader, writer) = std::io::pipe().expect("the host must make a pipe");
+        let (reader, writer) = child_pipe(FMode::WRITE).expect("the host must make a pipe");
         let mut guest = piped(kobako_runtime::ChildPipes {
             stdout: Some(writer),
             ..Default::default()

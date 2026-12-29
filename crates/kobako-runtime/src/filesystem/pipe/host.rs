@@ -1,17 +1,23 @@
 //! A pipe whose far end the Host App holds, as a parent holds the far ends of
 //! a child's standard streams. The guest meets the pipe's own buffer, sized as
 //! Linux sizes a pipe, so how much the host's pipe holds never shows. The
-//! bytes move between that buffer and the host pipe off the guest's thread:
-//! the reactor moves them on Unix, and a thread of the pipe's own on Windows,
-//! where mio watches named pipes alone.
+//! bytes move between that buffer and the host pipe as the guest calls, and as
+//! the reactor hears of the host pipe.
 
 use std::collections::VecDeque;
-use std::io::{self, PipeReader, PipeWriter};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::io::{self, PipeReader, PipeWriter, Read, Write};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
+
+#[cfg(unix)]
+use mio::unix::pipe::{Receiver, Sender};
+#[cfg(windows)]
+use mio::windows::{NamedPipe as Receiver, NamedPipe as Sender};
 
 use super::{PIPE_BUF, PIPE_MNT, PipeFs};
 use crate::Errno;
 use crate::cred::Cred;
+use crate::fork::CloseOnFork;
+use crate::reactor::{Reactor, Ready, Registration};
 use crate::sched::Resource;
 use crate::vfs::{
     FMode, File, FileOperations, FileType, Inode, Kiocb, Kstat, OpenHow, PollMask,
@@ -30,7 +36,7 @@ const HOST_CHUNK: usize = 16 * 1024;
 /// opened as `cred`, as a child's standard input reads its parent's pipe.
 pub fn host_pipe_reader(reader: PipeReader, cred: &Arc<Cred>) -> io::Result<File> {
     let pipe = HostPipe::new(FMode::READ);
-    backend::attach(&pipe, backend::HostEnd::Read(reader))?;
+    attach(&pipe, HostEnd::Read(reader))?;
     Ok(open(pipe, cred))
 }
 
@@ -38,7 +44,7 @@ pub fn host_pipe_reader(reader: PipeReader, cred: &Arc<Cred>) -> io::Result<File
 /// opened as `cred`, as a child's standard output writes its parent's pipe.
 pub fn host_pipe_writer(writer: PipeWriter, cred: &Arc<Cred>) -> io::Result<File> {
     let pipe = HostPipe::new(FMode::WRITE);
-    backend::attach(&pipe, backend::HostEnd::Write(writer))?;
+    attach(&pipe, HostEnd::Write(writer))?;
     Ok(open(pipe, cred))
 }
 
@@ -65,9 +71,6 @@ struct HostPipe {
     mode: FMode,
     state: Mutex<State>,
     wait: Arc<WaitQueueHead>,
-    /// Where the Windows thread waits for room to fill or bytes to send.
-    #[cfg(windows)]
-    wake: std::sync::Condvar,
 }
 
 #[derive(Default)]
@@ -81,19 +84,10 @@ struct State {
     failure: Option<Errno>,
     /// Whether the guest closed its end.
     released: bool,
-    #[cfg(unix)]
-    host: Option<backend::Host>,
+    host: Option<Host>,
     /// A write end the guest closed holds itself until its bytes left, as
     /// a closed pipe's buffers wait for its reader.
-    #[cfg(unix)]
     orphan: Option<Arc<HostPipe>>,
-    /// A write end's second handle on the host pipe, which asks it whether
-    /// a reader is left while the thread holds the first; dropped as the
-    /// guest closes its end, so the reader still meets the end of file.
-    #[cfg(windows)]
-    probe: Option<std::io::PipeWriter>,
-    #[cfg(windows)]
-    filler: Option<backend::Filler>,
 }
 
 impl State {
@@ -117,8 +111,6 @@ impl HostPipe {
             mode,
             state: Mutex::default(),
             wait: Arc::default(),
-            #[cfg(windows)]
-            wake: std::sync::Condvar::new(),
         })
     }
 
@@ -138,12 +130,11 @@ impl HostPipe {
     ) -> Result<T, Errno> {
         loop {
             let mut state = self.state();
-            backend::pump(&mut state);
+            pump(&mut state);
             if ready(&state) {
                 let answer = step(&mut state);
-                backend::pump(&mut state);
+                pump(&mut state);
                 drop(state);
-                backend::kick(self);
                 return Ok(answer);
             }
             drop(state);
@@ -158,7 +149,7 @@ impl HostPipe {
     /// buffer and whether the far end is still there.
     fn poll(&self) -> PollMask {
         let mut state = self.state();
-        backend::pump(&mut state);
+        pump(&mut state);
         let mut mask = PollMask::default();
         let (ready, ready_mask, ended_mask) = if self.mode.contains(FMode::READ) {
             (!state.buffer.is_empty(), PollMask::IN, PollMask::HUP)
@@ -225,7 +216,7 @@ impl FileOperations for HostPipeFile {
                     let take = (PIPE_DEF_SIZE - state.buffer.len()).min(buf.len() - done);
                     state.buffer.extend(&buf[done..done + take]);
                     // A reader found gone as these bytes leave fails this write.
-                    backend::pump(state);
+                    pump(state);
                     if state.ended {
                         Err(Errno::BrokenPipe)
                     } else {
@@ -257,416 +248,276 @@ impl Drop for HostPipeFile {
     /// The guest's end closes: a read end lets the host pipe go, and a write
     /// end lets it go once its bytes left.
     fn drop(&mut self) {
-        backend::release(&self.0);
+        release(&self.0);
+    }
+}
+
+enum HostEnd {
+    Read(PipeReader),
+    Write(PipeWriter),
+}
+
+/// The host pipe the reactor watches, which a forked child closes, as
+/// its parent's run alone writes or reads it.
+struct Host {
+    io: CloseOnFork<Io>,
+    registration: Registration,
+}
+
+enum Io {
+    Read(Receiver),
+    Write(Sender),
+}
+
+#[cfg(unix)]
+impl std::os::fd::AsRawFd for Io {
+    fn as_raw_fd(&self) -> std::os::fd::RawFd {
+        match self {
+            Io::Read(receiver) => receiver.as_raw_fd(),
+            Io::Write(sender) => sender.as_raw_fd(),
+        }
     }
 }
 
 #[cfg(unix)]
-mod backend {
-    use std::collections::VecDeque;
-    use std::io::{self, PipeReader, PipeWriter, Read, Write};
-    use std::os::fd::{AsRawFd, OwnedFd, RawFd};
-    use std::sync::{Arc, Weak};
+impl TryFrom<HostEnd> for Io {
+    type Error = io::Error;
 
-    use mio::unix::pipe::{Receiver, Sender};
-    use rustix::event::{PollFd, PollFlags, Timespec, poll};
+    /// `end` as mio watches it, non-blocking from now on.
+    fn try_from(end: HostEnd) -> io::Result<Self> {
+        use std::os::fd::OwnedFd;
 
-    use super::{FMode, HOST_CHUNK, HostPipe, PIPE_DEF_SIZE, State};
-    use crate::Errno;
-    use crate::fork::CloseOnFork;
-    use crate::reactor::{Reactor, Ready, Registration};
-    use crate::vfs::PollMask;
-
-    pub(super) enum HostEnd {
-        Read(PipeReader),
-        Write(PipeWriter),
-    }
-
-    /// The host pipe the reactor watches, which a forked child closes, as
-    /// its parent's run alone writes or reads it.
-    pub(super) struct Host {
-        io: CloseOnFork<Io>,
-        registration: Registration,
-    }
-
-    enum Io {
-        Read(Receiver),
-        Write(Sender),
-    }
-
-    impl AsRawFd for Io {
-        fn as_raw_fd(&self) -> RawFd {
-            match self {
-                Io::Read(receiver) => receiver.as_raw_fd(),
-                Io::Write(sender) => sender.as_raw_fd(),
-            }
-        }
-    }
-
-    /// Have the reactor watch `end` for `pipe`, non-blocking from now on.
-    pub(super) fn attach(pipe: &Arc<HostPipe>, end: HostEnd) -> io::Result<()> {
-        let mut io = CloseOnFork::new(match end {
-            HostEnd::Read(reader) => Io::Read(Receiver::from(OwnedFd::from(reader))),
-            HostEnd::Write(writer) => Io::Write(Sender::from(OwnedFd::from(writer))),
-        });
-        let reactor = Reactor::current()?;
-        let ready = Arc::downgrade(pipe) as Weak<dyn Ready>;
-        let registration = match &mut *io {
-            Io::Read(receiver) => {
+        Ok(match end {
+            HostEnd::Read(reader) => {
+                let receiver = Receiver::from(OwnedFd::from(reader));
                 receiver.set_nonblocking(true)?;
-                reactor.register(receiver, ready, false)?
+                Self::Read(receiver)
             }
-            Io::Write(sender) => {
+            HostEnd::Write(writer) => {
+                let sender = Sender::from(OwnedFd::from(writer));
                 sender.set_nonblocking(true)?;
-                reactor.register(sender, ready, true)?
+                Self::Write(sender)
             }
-        };
-        pipe.state().host = Some(Host { io, registration });
-        Ok(())
-    }
-
-    /// Move what the host pipe takes and holds now, without blocking: fill
-    /// the buffer up to its size from a read end, and drain it into a write
-    /// end. A failure either way is the pipe's end.
-    pub(super) fn pump(state: &mut State) {
-        let State {
-            host: Some(host),
-            buffer,
-            ended,
-            failure: failure @ None,
-            ..
-        } = state
-        else {
-            return;
-        };
-        let moved = match &mut *host.io {
-            Io::Read(receiver) => fill(receiver, buffer, ended),
-            Io::Write(sender) => drain(sender, buffer, ended),
-        };
-        if let Err(err) = moved {
-            *failure = Some(Errno::from_io_error(&err));
-        }
-    }
-
-    fn fill(
-        receiver: &mut Receiver,
-        buffer: &mut VecDeque<u8>,
-        ended: &mut bool,
-    ) -> io::Result<()> {
-        let mut chunk = [0; HOST_CHUNK];
-        while buffer.len() < PIPE_DEF_SIZE && !*ended {
-            let room = (PIPE_DEF_SIZE - buffer.len()).min(HOST_CHUNK);
-            match receiver.read(&mut chunk[..room]) {
-                Ok(0) => *ended = true,
-                Ok(n) => buffer.extend(&chunk[..n]),
-                Err(err) if err.kind() == io::ErrorKind::Interrupted => {}
-                Err(err) if err.kind() == io::ErrorKind::WouldBlock => break,
-                Err(err) => return Err(err),
-            }
-        }
-        Ok(())
-    }
-
-    fn drain(sender: &mut Sender, buffer: &mut VecDeque<u8>, ended: &mut bool) -> io::Result<()> {
-        while !buffer.is_empty() && !*ended {
-            match sender.write(buffer.as_slices().0) {
-                Ok(n) => {
-                    buffer.drain(..n);
-                }
-                Err(err) if err.kind() == io::ErrorKind::Interrupted => {}
-                Err(err) if err.kind() == io::ErrorKind::WouldBlock => break,
-                Err(err) if err.kind() == io::ErrorKind::BrokenPipe => {
-                    *ended = true;
-                    buffer.clear();
-                }
-                Err(err) => return Err(err),
-            }
-        }
-        Ok(())
-    }
-
-    /// Nothing waits on the guest's moves: the reactor hears of the host
-    /// pipe itself.
-    pub(super) fn kick(_pipe: &HostPipe) {}
-
-    /// Let a read end's host pipe go now, and a write end's once its
-    /// buffer drained, holding the pipe until then.
-    pub(super) fn release(pipe: &Arc<HostPipe>) {
-        let mut state = pipe.state();
-        state.released = true;
-        pump(&mut state);
-        if is_settled(pipe.mode, &state) {
-            close(&mut state);
-        } else {
-            state.orphan = Some(pipe.clone());
-        }
-    }
-
-    /// Whether a released end has nothing left to move.
-    fn is_settled(mode: FMode, state: &State) -> bool {
-        mode.contains(FMode::READ)
-            || state.buffer.is_empty()
-            || state.ended
-            || state.failure.is_some()
-    }
-
-    /// End a write end whose reader left while it held nothing, which no
-    /// write would find out: the host pipe's own poll reports it, as
-    /// `pipe_poll` sets EPOLLERR once no reader is left, where mio reports
-    /// the reader's close apart from the write end's.
-    fn hear_reader_gone(state: &mut State) {
-        let Some(Io::Write(sender)) = state.host.as_ref().map(|host| &*host.io) else {
-            return;
-        };
-        if state.buffer.is_empty() && !state.ended && is_reader_gone(sender) {
-            state.ended = true;
-        }
-    }
-
-    fn is_reader_gone(sender: &Sender) -> bool {
-        let mut fds = [PollFd::new(sender, PollFlags::OUT)];
-        let now = Timespec {
-            tv_sec: 0,
-            tv_nsec: 0,
-        };
-        poll(&mut fds, Some(&now)).is_ok()
-            && fds[0].revents().intersects(PollFlags::ERR | PollFlags::HUP)
-    }
-
-    fn close(state: &mut State) {
-        if let Some(mut host) = state.host.take() {
-            match &mut *host.io {
-                Io::Read(receiver) => host.registration.deregister(receiver),
-                Io::Write(sender) => host.registration.deregister(sender),
-            }
-        }
-    }
-
-    impl Ready for HostPipe {
-        /// Move what the host pipe allows, then wake whoever waits; a write
-        /// end the guest closed lets go of itself once its bytes left.
-        fn on_event(&self, _events: PollMask) {
-            let mut state = self.state();
-            hear_reader_gone(&mut state);
-            pump(&mut state);
-            let orphan = (state.released && is_settled(self.mode, &state)).then(|| {
-                close(&mut state);
-                state.orphan.take()
-            });
-            drop(state);
-            self.wait.wake_up();
-            drop(orphan);
-        }
-
-        /// The reactor stopped: nothing moves the host pipe again, so each
-        /// call fails from now on.
-        fn abort(&self) {
-            let mut state = self.state();
-            state.failure = Some(Errno::Other("the host pipe's watcher stopped".into()));
-            close(&mut state);
-            let orphan = state.orphan.take();
-            drop(state);
-            self.wait.wake_up();
-            drop(orphan);
-        }
+        })
     }
 }
 
 #[cfg(windows)]
-mod backend {
-    use std::io::{self, PipeReader, PipeWriter, Read, Write};
-    use std::os::windows::io::AsRawHandle;
-    use std::sync::{Arc, PoisonError};
-    use std::thread;
+impl TryFrom<HostEnd> for Io {
+    type Error = io::Error;
 
-    use windows_sys::Win32::System::IO::{CancelIoEx, CancelSynchronousIo};
+    /// `end` as mio watches it, whose I/O never blocks.
+    fn try_from(end: HostEnd) -> io::Result<Self> {
+        use std::os::windows::io::{FromRawHandle, IntoRawHandle, OwnedHandle};
 
-    use super::{HOST_CHUNK, HostPipe, PIPE_DEF_SIZE, State};
-    use crate::Errno;
-
-    pub(super) enum HostEnd {
-        Read(PipeReader),
-        Write(PipeWriter),
-    }
-
-    /// Move `end`'s bytes on a thread of the pipe's own, which blocks on the
-    /// host pipe as the reactor cannot.
-    pub(super) fn attach(pipe: &Arc<HostPipe>, end: HostEnd) -> io::Result<()> {
-        let thread = pipe.clone();
-        let spawn = thread::Builder::new().name("kobako-pipe".into());
-        match end {
-            HostEnd::Read(reader) => {
-                let reader = Arc::new(reader);
-                let read = reader.clone();
-                let thread = spawn.spawn(move || fill(&thread, &read))?;
-                pipe.state().filler = Some(Filler { thread, reader });
-            }
-            HostEnd::Write(writer) => {
-                pipe.state().probe = Some(writer.try_clone()?);
-                spawn.spawn(move || drain(&thread, writer))?;
-            }
-        }
-        Ok(())
-    }
-
-    /// A read end's thread, and the host pipe it reads, whose blocking read
-    /// the guest's close cancels.
-    pub(super) struct Filler {
-        thread: thread::JoinHandle<()>,
-        reader: Arc<PipeReader>,
-    }
-
-    /// Read the host pipe into the buffer as room allows, until it ends or
-    /// the guest closes its end.
-    fn fill(pipe: &HostPipe, mut reader: &PipeReader) {
-        let mut chunk = [0; HOST_CHUNK];
-        loop {
-            let read = match reader.read(&mut chunk) {
-                Ok(0) => Ok(None),
-                Ok(n) => Ok(Some(n)),
-                Err(err) if err.kind() == io::ErrorKind::Interrupted => continue,
-                Err(err) if err.kind() == io::ErrorKind::BrokenPipe => Ok(None),
-                Err(err) => Err(err),
-            };
-            let mut state = pipe.state();
-            while matches!(read, Ok(Some(n)) if PIPE_DEF_SIZE - state.buffer.len() < n)
-                && !state.released
-            {
-                state = pipe
-                    .wake
-                    .wait(state)
-                    .unwrap_or_else(PoisonError::into_inner);
-            }
-            let go_on = match read {
-                _ if state.released => false,
-                Ok(Some(n)) => {
-                    state.buffer.extend(&chunk[..n]);
-                    true
-                }
-                Ok(None) => {
-                    state.ended = true;
-                    false
-                }
-                Err(err) => {
-                    state.failure = Some(Errno::from_io_error(&err));
-                    false
-                }
-            };
-            drop(state);
-            pipe.wait.wake_up();
-            if !go_on {
-                return;
-            }
-        }
-    }
-
-    /// Write the buffer into the host pipe as it fills, until the reader is
-    /// gone or the guest closed its end and the buffer drained.
-    fn drain(pipe: &HostPipe, mut writer: PipeWriter) {
-        loop {
-            let bytes: Vec<u8> = {
-                let mut state = pipe.state();
-                while state.buffer.is_empty() && !state.released {
-                    state = pipe
-                        .wake
-                        .wait(state)
-                        .unwrap_or_else(PoisonError::into_inner);
-                }
-                if state.buffer.is_empty() {
-                    return;
-                }
-                state.buffer.iter().take(HOST_CHUNK).copied().collect()
-            };
-            let wrote = writer.write(&bytes);
-            let mut state = pipe.state();
-            let go_on = match wrote {
-                Ok(n) => {
-                    state.buffer.drain(..n);
-                    true
-                }
-                Err(err) if err.kind() == io::ErrorKind::Interrupted => true,
-                Err(err) if err.kind() == io::ErrorKind::BrokenPipe => {
-                    state.ended = true;
-                    state.buffer.clear();
-                    false
-                }
-                Err(err) => {
-                    state.failure = Some(Errno::from_io_error(&err));
-                    false
-                }
-            };
-            drop(state);
-            pipe.wait.wake_up();
-            if !go_on {
-                return;
-            }
-        }
-    }
-
-    /// The thread moves the host pipe itself. A write end holding nothing
-    /// learns its reader left from a write of no bytes, which Windows
-    /// refuses with ERROR_NO_DATA once no reader is left, as `pipe_poll`
-    /// reports EPOLLERR then; nothing else tells the waiting thread.
-    pub(super) fn pump(state: &mut State) {
-        if !state.buffer.is_empty() || state.ended {
-            return;
-        }
-        let Some(probe) = &mut state.probe else {
-            return;
+        let into_pipe = |handle: OwnedHandle| {
+            // SAFETY: the handle is owned here alone and handed over.
+            unsafe { mio::windows::NamedPipe::from_raw_handle(handle.into_raw_handle()) }
         };
-        if matches!(probe.write(&[]), Err(err) if err.kind() == io::ErrorKind::BrokenPipe) {
-            state.ended = true;
-            state.probe = None;
+        Ok(match end {
+            HostEnd::Read(reader) => Self::Read(into_pipe(reader.into())),
+            HostEnd::Write(writer) => Self::Write(into_pipe(writer.into())),
+        })
+    }
+}
+
+/// Have the reactor watch `end` for `pipe`.
+fn attach(pipe: &Arc<HostPipe>, end: HostEnd) -> io::Result<()> {
+    let mut io = CloseOnFork::new(Io::try_from(end)?);
+    let reactor = Reactor::current()?;
+    let ready = Arc::downgrade(pipe) as Weak<dyn Ready>;
+    let registration = match &mut *io {
+        Io::Read(receiver) => reactor.register(receiver, ready, false),
+        Io::Write(sender) => reactor.register(sender, ready, true),
+    };
+    #[cfg(windows)]
+    let registration = registration.map_err(overlapped_refusal);
+    let mut state = pipe.state();
+    state.host = Some(Host {
+        io,
+        registration: registration?,
+    });
+    // The reactor may have heard of a reader already gone before the pipe
+    // held its host end, and reports it once.
+    hear_reader_gone(&mut state);
+    Ok(())
+}
+
+/// Say why Windows let no reactor watch a pipe: a completion port answers
+/// "the parameter is incorrect" for one opened for synchronous I/O.
+#[cfg(windows)]
+fn overlapped_refusal(err: io::Error) -> io::Error {
+    if err.kind() != io::ErrorKind::InvalidInput {
+        return err;
+    }
+    io::Error::new(
+        err.kind(),
+        format!("the guest's end must be open for overlapped I/O, as child_pipe opens it: {err}"),
+    )
+}
+
+/// Move what the host pipe takes and holds now, without blocking: fill
+/// the buffer up to its size from a read end, and drain it into a write
+/// end. A failure either way is the pipe's end.
+fn pump(state: &mut State) {
+    let State {
+        host: Some(host),
+        buffer,
+        ended,
+        failure: failure @ None,
+        ..
+    } = state
+    else {
+        return;
+    };
+    let moved = match &mut *host.io {
+        Io::Read(receiver) => fill(receiver, buffer, ended),
+        Io::Write(sender) => drain(sender, buffer, ended),
+    };
+    if let Err(err) = moved {
+        *failure = Some(Errno::from_io_error(&err));
+    }
+}
+
+fn fill(receiver: &mut Receiver, buffer: &mut VecDeque<u8>, ended: &mut bool) -> io::Result<()> {
+    let mut chunk = [0; HOST_CHUNK];
+    while buffer.len() < PIPE_DEF_SIZE && !*ended {
+        let room = (PIPE_DEF_SIZE - buffer.len()).min(HOST_CHUNK);
+        match receiver.read(&mut chunk[..room]) {
+            Ok(0) => *ended = true,
+            Ok(n) => buffer.extend(&chunk[..n]),
+            Err(err) if err.kind() == io::ErrorKind::Interrupted => {}
+            Err(err) if err.kind() == io::ErrorKind::WouldBlock => break,
+            Err(err) => return Err(err),
         }
     }
+    Ok(())
+}
 
-    /// Tell the thread the buffer changed.
-    pub(super) fn kick(pipe: &HostPipe) {
-        pipe.wake.notify_all();
+fn drain(sender: &mut Sender, buffer: &mut VecDeque<u8>, ended: &mut bool) -> io::Result<()> {
+    while !buffer.is_empty() && !*ended {
+        match sender.write(buffer.as_slices().0) {
+            Ok(n) => {
+                buffer.drain(..n);
+            }
+            Err(err) if err.kind() == io::ErrorKind::Interrupted => {}
+            Err(err) if err.kind() == io::ErrorKind::WouldBlock => break,
+            Err(err) if err.kind() == io::ErrorKind::BrokenPipe => {
+                *ended = true;
+                buffer.clear();
+            }
+            Err(err) => return Err(err),
+        }
     }
+    Ok(())
+}
 
-    /// The thread lets the host pipe go: at once for a read end, and once
-    /// the buffer drained for a write end. A read end's thread may block
-    /// on a host pipe the Host App neither writes nor closes, so its read
-    /// is cancelled until the thread ends, since a cancel landing before
-    /// the read starts misses it. `CancelIoEx` ends a read on a pipe opened
-    /// overlapped, as Ruby opens its own, and `CancelSynchronousIo` one on
-    /// a pipe opened without.
-    pub(super) fn release(pipe: &Arc<HostPipe>) {
-        let mut state = pipe.state();
-        state.released = true;
-        state.probe = None;
-        let filler = state.filler.take();
+/// Let a read end's host pipe go now, and a write end's once its
+/// buffer drained, holding the pipe until then.
+fn release(pipe: &Arc<HostPipe>) {
+    let mut state = pipe.state();
+    state.released = true;
+    pump(&mut state);
+    if is_settled(pipe.mode, &state) {
+        close(&mut state);
+    } else {
+        state.orphan = Some(pipe.clone());
+    }
+}
+
+/// Whether a released end has nothing left to move.
+fn is_settled(mode: FMode, state: &State) -> bool {
+    mode.contains(FMode::READ) || state.buffer.is_empty() || state.ended || state.failure.is_some()
+}
+
+/// End a write end whose reader left while it held nothing, which no write
+/// would find out, as `pipe_poll` sets EPOLLERR once no reader is left.
+fn hear_reader_gone(state: &mut State) {
+    let Some(Io::Write(sender)) = state.host.as_ref().map(|host| &*host.io) else {
+        return;
+    };
+    if state.buffer.is_empty() && !state.ended && is_reader_gone(sender) {
+        state.ended = true;
+    }
+}
+
+/// Whether the host pipe's own poll reports no reader, where mio reports
+/// the reader's close apart from the write end's.
+#[cfg(unix)]
+fn is_reader_gone(sender: &Sender) -> bool {
+    use rustix::event::{PollFd, PollFlags, Timespec, poll};
+
+    let mut fds = [PollFd::new(sender, PollFlags::OUT)];
+    let now = Timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
+    poll(&mut fds, Some(&now)).is_ok()
+        && fds[0].revents().intersects(PollFlags::ERR | PollFlags::HUP)
+}
+
+/// Whether the read mio keeps pending on a write end has ended with nothing,
+/// as Windows ends it once the reader closes. Any refusal counts, since mio
+/// starts another read after each and would report it without end.
+#[cfg(windows)]
+fn is_reader_gone(mut sender: &Sender) -> bool {
+    match sender.read(&mut [0; 1]) {
+        Ok(n) => n == 0,
+        Err(err) => err.kind() != io::ErrorKind::WouldBlock,
+    }
+}
+
+fn close(state: &mut State) {
+    if let Some(mut host) = state.host.take() {
+        match &mut *host.io {
+            Io::Read(receiver) => host.registration.deregister(receiver),
+            Io::Write(sender) => host.registration.deregister(sender),
+        }
+    }
+}
+
+impl Ready for HostPipe {
+    /// Move what the host pipe allows, then wake whoever waits; a write
+    /// end the guest closed lets go of itself once its bytes left.
+    fn on_event(&self, _events: PollMask) {
+        let mut state = self.state();
+        hear_reader_gone(&mut state);
+        pump(&mut state);
+        let orphan = (state.released && is_settled(self.mode, &state)).then(|| {
+            close(&mut state);
+            state.orphan.take()
+        });
         drop(state);
-        pipe.wake.notify_all();
-        let Some(filler) = filler else {
-            return;
-        };
-        while !filler.thread.is_finished() {
-            // SAFETY: `filler` owns the thread and shares the reader, so
-            // both handles stay open across the calls.
-            unsafe {
-                CancelIoEx(filler.reader.as_raw_handle(), std::ptr::null());
-                CancelSynchronousIo(filler.thread.as_raw_handle());
-            }
-            thread::yield_now();
-        }
+        self.wait.wake_up();
+        drop(orphan);
+    }
+
+    /// The reactor stopped: nothing moves the host pipe again, so each
+    /// call fails from now on.
+    fn abort(&self) {
+        let mut state = self.state();
+        state.failure = Some(Errno::Other("the host pipe's watcher stopped".into()));
+        close(&mut state);
+        let orphan = state.orphan.take();
+        drop(state);
+        self.wait.wake_up();
+        drop(orphan);
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use std::io::{Read, Write};
     use std::sync::atomic::Ordering;
     use std::sync::mpsc;
     use std::thread;
 
+    use super::super::child_pipe;
     use super::*;
     use crate::sched::testing::{MAX_WAIT, count_waits, join, wait_until};
 
     #[test]
     fn a_read_takes_what_the_host_app_wrote_then_the_end_once_it_closed() {
-        let (reader, mut writer) = io::pipe().unwrap();
+        let (reader, mut writer) = child_pipe(FMode::READ).unwrap();
         let mut file = host_pipe_reader(reader, &Arc::default()).unwrap();
         writer.write_all(b"hi").unwrap();
         drop(writer);
@@ -688,7 +539,7 @@ mod tests {
 
     #[test]
     fn a_read_waits_for_bytes_still_to_come() {
-        let (reader, mut writer) = io::pipe().unwrap();
+        let (reader, mut writer) = child_pipe(FMode::READ).unwrap();
         let mut file = host_pipe_reader(reader, &Arc::default()).unwrap();
         let before = file.read_nowait(&mut [0; 1]);
         let (waits_tx, waits_rx) = mpsc::channel();
@@ -715,7 +566,7 @@ mod tests {
 
     #[test]
     fn what_the_guest_wrote_reaches_the_host_app_after_it_closed_its_end() {
-        let (mut reader, writer) = io::pipe().unwrap();
+        let (mut reader, writer) = child_pipe(FMode::WRITE).unwrap();
         let mut file = host_pipe_writer(writer, &Arc::default()).unwrap();
         // Writing while a poll finds room fills the host pipe and the guest's
         // buffer whatever the host pipe holds, so bytes are still on the way
@@ -746,7 +597,7 @@ mod tests {
     // @behavior RT-443
     #[test]
     fn a_write_within_pipe_buf_puts_nothing_once_the_reader_left_it_no_room() {
-        let (reader, writer) = io::pipe().unwrap();
+        let (reader, writer) = child_pipe(FMode::WRITE).unwrap();
         let mut file = host_pipe_writer(writer, &Arc::default()).unwrap();
         let (waits_tx, waits_rx) = mpsc::channel();
         // The pipe's room is no multiple of the chunk, so the write that
@@ -779,9 +630,9 @@ mod tests {
     #[test]
     fn a_write_asked_not_to_wait_answers_eagain_where_the_pipe_is_full() {
         const MORE_THAN_FITS: usize = 64 << 20;
-        let (_reader, writer) = io::pipe().unwrap();
+        let (_reader, writer) = child_pipe(FMode::WRITE).unwrap();
         let pipe = HostPipe::new(FMode::WRITE);
-        backend::attach(&pipe, backend::HostEnd::Write(writer)).unwrap();
+        attach(&pipe, HostEnd::Write(writer)).unwrap();
         let mut file = HostPipeFile(pipe);
         // A thread of its own, so a write that waits fails the test by name.
         let writes = thread::spawn(move || {
@@ -808,22 +659,15 @@ mod tests {
     // the probe is retried until no reader is left.
     #[test]
     fn a_read_end_the_guest_closed_lets_the_host_pipe_go_though_nothing_came() {
-        // Linux's `pipe_write` answers a write of no bytes before it looks for
-        // a reader; Windows refuses one with ERROR_NO_DATA once none is left,
-        // the probe a host pipe's write end itself sends.
-        #[cfg(unix)]
-        const PROBE: &[u8] = b"x";
+        let pipes = [("child_pipe's", child_pipe(FMode::READ).unwrap())].into_iter();
         #[cfg(windows)]
-        const PROBE: &[u8] = &[];
-        let pipes = [("std's anonymous", io::pipe().unwrap())].into_iter();
-        #[cfg(windows)]
-        let pipes = pipes.chain([("Ruby's overlapped", overlapped_pipe())]);
+        let pipes = pipes.chain([("Ruby's", overlapped_pipe())]);
         for (kind, (reader, mut writer)) in pipes {
             let file = host_pipe_reader(reader, &Arc::default()).unwrap();
             join(
                 &format!(
                     "closing a host pipe's read end over {kind} pipe the Host App neither wrote \
-                     nor closed, which ends the host pipe's blocked read,"
+                     nor closed"
                 ),
                 thread::spawn(move || drop(file)),
             );
@@ -831,7 +675,7 @@ mod tests {
                 "a probe of the Host App's writer meeting no reader",
                 thread::spawn(move || {
                     loop {
-                        match writer.write(PROBE) {
+                        match writer.write(b"x") {
                             Ok(_) => thread::yield_now(),
                             refused => break refused.map_err(|err| err.kind()),
                         }
@@ -913,7 +757,7 @@ mod tests {
     // @behavior RT-446
     #[test]
     fn a_write_end_polls_err_once_its_reader_closed_though_nothing_was_written() {
-        let (reader, writer) = io::pipe().unwrap();
+        let (reader, writer) = child_pipe(FMode::WRITE).unwrap();
         let file = host_pipe_writer(writer, &Arc::default()).unwrap();
         drop(reader);
         let unread = join(
@@ -936,10 +780,38 @@ mod tests {
         );
     }
 
+    // Another test's forked child can hold the reader a moment longer, so
+    // the poll is retried until no reader is left.
+    // @behavior RT-446
+    #[test]
+    fn a_write_end_opened_after_its_reader_closed_polls_err() {
+        const OPENS: usize = 200;
+        let heard = join(
+            "a poll of each write end finding ERR",
+            thread::spawn(|| {
+                (0..OPENS)
+                    .map(|_| {
+                        let (reader, writer) = child_pipe(FMode::WRITE).unwrap();
+                        drop(reader);
+                        let file = host_pipe_writer(writer, &Arc::default()).unwrap();
+                        while !file.poll(None).contains(PollMask::ERR) {
+                            thread::yield_now();
+                        }
+                    })
+                    .count()
+            }),
+        );
+        assert_eq!(
+            heard, OPENS,
+            "File::poll of a host pipe's write end must answer ERR though its reader closed \
+             before the write end opened"
+        );
+    }
+
     // @behavior RT-444
     #[test]
     fn a_poll_of_a_host_pipe_reads_as_linux_pipe_poll() {
-        let (reader, mut writer) = io::pipe().unwrap();
+        let (reader, mut writer) = child_pipe(FMode::READ).unwrap();
         let file = host_pipe_reader(reader, &Arc::default()).unwrap();
         writer.write_all(b"hi").unwrap();
         drop(writer);
@@ -957,7 +829,7 @@ mod tests {
         let _ = file.read(&mut buf);
         let drained = file.poll(None);
 
-        let (reader, writer) = io::pipe().unwrap();
+        let (reader, writer) = child_pipe(FMode::WRITE).unwrap();
         let mut file = host_pipe_writer(writer, &Arc::default()).unwrap();
         drop(reader);
         let refused = join(
@@ -987,7 +859,7 @@ mod tests {
     // is retried until no reader is left.
     #[test]
     fn a_write_after_the_host_app_closed_its_end_fails_with_epipe() {
-        let (reader, writer) = io::pipe().unwrap();
+        let (reader, writer) = child_pipe(FMode::WRITE).unwrap();
         let mut file = host_pipe_writer(writer, &Arc::default()).unwrap();
         drop(reader);
         let refused = join(
@@ -1005,6 +877,25 @@ mod tests {
             refused,
             Err(Errno::BrokenPipe),
             "File::write of a host pipe whose reader the Host App closed must fail with EPIPE"
+        );
+    }
+
+    // @behavior RT-478
+    #[cfg(windows)]
+    #[test]
+    fn an_end_not_open_for_overlapped_io_is_refused_as_it_opens() {
+        let (reader, _writer) = io::pipe().unwrap();
+        let (_reader, writer) = io::pipe().unwrap();
+        let refusals = [
+            host_pipe_reader(reader, &Arc::default()).err(),
+            host_pipe_writer(writer, &Arc::default()).err(),
+        ]
+        .map(|refusal| refusal.map(|err| (err.kind(), err.to_string().contains("child_pipe"))));
+        assert_eq!(
+            refusals,
+            [Some((io::ErrorKind::InvalidInput, true)); 2],
+            "host_pipe_reader and host_pipe_writer given an end of std's io::pipe on Windows must \
+             fail at once with InvalidInput naming child_pipe, never leave the guest waiting"
         );
     }
 }
