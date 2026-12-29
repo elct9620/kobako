@@ -479,7 +479,12 @@ mod backend {
     use std::sync::{Arc, PoisonError};
     use std::thread;
 
-    use windows_sys::Win32::System::IO::{CancelIoEx, CancelSynchronousIo};
+    use windows_sys::Wdk::Storage::FileSystem::{
+        FILE_MODE_INFORMATION, FILE_SYNCHRONOUS_IO_ALERT, FILE_SYNCHRONOUS_IO_NONALERT,
+        FileModeInformation, NtQueryInformationFile,
+    };
+    use windows_sys::Win32::Foundation::{RtlNtStatusToDosError, STATUS_SUCCESS};
+    use windows_sys::Win32::System::IO::{CancelIoEx, CancelSynchronousIo, IO_STATUS_BLOCK};
 
     use super::{HOST_CHUNK, HostPipe, PIPE_DEF_SIZE, State};
     use crate::Errno;
@@ -496,10 +501,17 @@ mod backend {
         let spawn = thread::Builder::new().name("kobako-pipe".into());
         match end {
             HostEnd::Read(reader) => {
+                // Asked before the thread reads, as the question waits for a
+                // read under way on a pipe opened without overlapped.
+                let overlapped = is_overlapped(&reader)?;
                 let reader = Arc::new(reader);
                 let read = reader.clone();
                 let thread = spawn.spawn(move || fill(&thread, &read))?;
-                pipe.state().filler = Some(Filler { thread, reader });
+                pipe.state().filler = Some(Filler {
+                    thread,
+                    reader,
+                    overlapped,
+                });
             }
             HostEnd::Write(writer) => {
                 pipe.state().probe = Some(writer.try_clone()?);
@@ -514,6 +526,32 @@ mod backend {
     pub(super) struct Filler {
         thread: thread::JoinHandle<()>,
         reader: Arc<PipeReader>,
+        overlapped: bool,
+    }
+
+    /// Whether `reader`'s pipe was opened overlapped, asked as libuv's
+    /// `uv__set_pipe_handle` does.
+    fn is_overlapped(reader: &PipeReader) -> io::Result<bool> {
+        let mut status = IO_STATUS_BLOCK::default();
+        let mut mode = FILE_MODE_INFORMATION::default();
+        let size_of_mode = u32::try_from(size_of_val(&mode)).map_err(io::Error::other)?;
+        // SAFETY: `reader` keeps its handle open across the call, and both
+        // blocks outlive it at the sizes given.
+        let answer = unsafe {
+            NtQueryInformationFile(
+                reader.as_raw_handle(),
+                &raw mut status,
+                (&raw mut mode).cast(),
+                size_of_mode,
+                FileModeInformation,
+            )
+        };
+        if answer != STATUS_SUCCESS {
+            // SAFETY: the call reads its argument alone.
+            let code = unsafe { RtlNtStatusToDosError(answer) };
+            return Err(io::Error::from_raw_os_error(code.cast_signed()));
+        }
+        Ok(mode.Mode & (FILE_SYNCHRONOUS_IO_ALERT | FILE_SYNCHRONOUS_IO_NONALERT) == 0)
     }
 
     /// Read the host pipe into the buffer as room allows, until it ends or
@@ -631,7 +669,8 @@ mod backend {
     /// is cancelled until the thread ends, since a cancel landing before
     /// the read starts misses it. `CancelIoEx` ends a read on a pipe opened
     /// overlapped, as Ruby opens its own, and `CancelSynchronousIo` one on
-    /// a pipe opened without.
+    /// a pipe opened without, as libuv ends each: `CancelIoEx` may never
+    /// return while a thread reads a pipe opened without.
     pub(super) fn release(pipe: &Arc<HostPipe>) {
         let mut state = pipe.state();
         state.released = true;
@@ -646,8 +685,11 @@ mod backend {
             // SAFETY: `filler` owns the thread and shares the reader, so
             // both handles stay open across the calls.
             unsafe {
-                CancelIoEx(filler.reader.as_raw_handle(), std::ptr::null());
-                CancelSynchronousIo(filler.thread.as_raw_handle());
+                if filler.overlapped {
+                    CancelIoEx(filler.reader.as_raw_handle(), std::ptr::null());
+                } else {
+                    CancelSynchronousIo(filler.thread.as_raw_handle());
+                }
             }
             thread::yield_now();
         }
