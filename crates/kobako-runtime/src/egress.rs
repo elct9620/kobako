@@ -16,6 +16,7 @@ pub use builder::Builder;
 pub(crate) use ruleset::Host;
 pub(crate) use ruleset::Ruleset;
 
+use crate::header::to_field_name;
 use crate::policy::Policy;
 
 /// One named entry of the outbound rules, handed over for an Invocation.
@@ -229,7 +230,7 @@ where
     if placeholder.is_empty() {
         return Err(EntryError("a credential's placeholder is empty".into()));
     }
-    crate::net::to_field_name(placement.header()).map_err(|_| {
+    to_field_name(placement.header()).map_err(|_| {
         EntryError(format!(
             "a credential's header is one the guest may not set: {}",
             placement.header()

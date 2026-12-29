@@ -10,8 +10,8 @@ use std::sync::Arc;
 use super::Namespace;
 use super::connections::{ConnectionBudget, OpenConnections};
 use super::http::{
-    Exchange, FieldError, HttpError, HyperOutbound, Outbound, OutgoingRequest, is_token,
-    join_authority, split_authority, to_field_name, to_field_value, to_origin_form,
+    Exchange, HttpError, HyperOutbound, Outbound, OutgoingRequest, join_authority, split_authority,
+    to_origin_form,
 };
 use super::lookup::Resolver;
 use super::nameserver::{ResolvePolicy, resolve_allows};
@@ -22,6 +22,7 @@ use crate::egress::{
     Connection, Credential, Endpoint, EntryError, HeaderEdit, HeaderRewrite, Host, Protocol,
     Request, Ruleset, Scheme, Secret,
 };
+use crate::header::{FieldError, is_token, to_field_name, to_field_value};
 use crate::policy::Policy;
 use crate::trace::{EXCEPTION, Key, Span, Value};
 

@@ -22,13 +22,13 @@ mod transport;
 mod udp;
 
 pub use crate::egress::Scheme;
+pub use crate::header::{FieldError, is_token, to_field_name, to_field_value};
 pub use connections::{ConnectionBudget, OpenConnections, process_connections};
 #[cfg(test)]
 pub(crate) use http::HyperOutbound;
 pub use http::{
-    Exchange, FieldError, Fields, HttpError, MAX_FIELD_SIZE, OutgoingRequest, RequestBody,
-    ResponseHead, Timeouts, is_authority, is_scheme, is_token, to_field_name, to_field_value,
-    to_origin_form,
+    Exchange, Fields, HttpError, MAX_FIELD_SIZE, OutgoingRequest, RequestBody, ResponseHead,
+    Timeouts, is_authority, is_scheme, to_origin_form,
 };
 pub use l7_proxy::L7Proxy;
 pub use lookup::{LookupError, NameLookup, Resolver, Resolving};

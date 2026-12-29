@@ -31,36 +31,10 @@ use crate::cred::Cred;
 use crate::egress::{Scheme, Secret};
 use crate::errno::CarriedErrno;
 use crate::filesystem::anon_inode_getfile;
+use crate::header::{FieldError, to_field_name, to_field_value};
 use crate::trace::{EXCEPTION, Key, Span, Value as TraceValue};
 use crate::vfs::{FMode, File, FileOperations, Kiocb, OpenHow, PollMask};
 use crate::wait::{PollTable, WaitQueueHead, poll_wait};
-
-/// The headers no guest sets: wasmtime's `DEFAULT_FORBIDDEN_HEADERS`, and
-/// `content-length` and `te`, since the seam frames the body and its encoding
-/// itself.
-const FORBIDDEN_HEADERS: [&str; 11] = [
-    "connection",
-    "content-length",
-    "host",
-    "http2-settings",
-    "keep-alive",
-    "proxy-authenticate",
-    "proxy-authorization",
-    "proxy-connection",
-    "te",
-    "transfer-encoding",
-    "upgrade",
-];
-
-/// Why a header the guest names is not one it may set.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[non_exhaustive]
-pub enum FieldError {
-    InvalidSyntax,
-    Forbidden,
-    /// The list would outgrow `MAX_FIELD_SIZE`.
-    TooLarge,
-}
 
 /// The most room one header list the guest builds may take, as wasmtime's
 /// `DEFAULT_FIELD_SIZE_LIMIT`; each entry counts its name, its value, and its
@@ -189,40 +163,9 @@ impl Fields {
     }
 }
 
-/// Whether `text` is an HTTP token, as a method or a header name must be.
-pub fn is_token(text: &str) -> bool {
-    !text.is_empty()
-        && text
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || "!#$%&'*+-.^_`|~".contains(c))
-}
-
 /// Whether `text` is a URI scheme, as hyper's `Scheme` parses one.
 pub fn is_scheme(text: &str) -> bool {
     text.parse::<hyper::http::uri::Scheme>().is_ok()
-}
-
-/// The header name a guest may set, lowercase: a token, and none the seam
-/// writes itself.
-pub fn to_field_name(name: &str) -> Result<String, FieldError> {
-    if !is_token(name) {
-        return Err(FieldError::InvalidSyntax);
-    }
-    let name = name.to_ascii_lowercase();
-    if FORBIDDEN_HEADERS.contains(&name.as_str()) {
-        Err(FieldError::Forbidden)
-    } else {
-        Ok(name)
-    }
-}
-
-/// The header value a guest may set: one an HTTP field value holds, with no
-/// control byte but a tab, as hyper's `HeaderValue` and wasmtime take one.
-pub fn to_field_value(value: Vec<u8>) -> Result<Vec<u8>, FieldError> {
-    match hyper::header::HeaderValue::from_bytes(&value) {
-        Ok(_) => Ok(value),
-        Err(_) => Err(FieldError::InvalidSyntax),
-    }
 }
 
 /// Whether `authority` names a host alone, with no path or user part, and a
