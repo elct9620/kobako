@@ -107,6 +107,7 @@ const CODES: &[Code] = &[
     code(c"ENOTEMPTY", 55, 39, "Directory not empty"),
     code(c"ENOTSOCK", 57, 88, "Socket operation on non-socket"),
     code(c"ENOTSUP", 58, 95, "Operation not supported"),
+    code(c"ENXIO", 60, 6, "No such device or address"),
     code(
         c"EOVERFLOW",
         61,
