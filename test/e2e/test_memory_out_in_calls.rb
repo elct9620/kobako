@@ -25,8 +25,9 @@ class TestE2EMemoryOutInCalls < Minitest::Test
   GUEST
 
   # Sizes whose Arrays leave little of a 4 MiB cap, each running out at
-  # another element.
-  SIZES = (17_000..24_000).step(100)
+  # another element. The ones a run could get past come about 700 in a row, so
+  # a step under half of that meets each such row.
+  SIZES = (17_000..24_000).step(300)
 
   # A service yielding the number it holds once to the guest's block.
   YieldsNumber = Struct.new(:number) do

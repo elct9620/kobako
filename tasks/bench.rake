@@ -7,6 +7,7 @@
 # run-in-progress lock, so the Stop-hook gate defers while it measures.
 
 require_relative "../benchmark/lock"
+require_relative "support/suites"
 
 benchmark = File.expand_path("../benchmark", __dir__)
 
@@ -23,6 +24,11 @@ task :bench, [:previous] do |_task, args|
 end
 
 namespace :bench do
+  desc "Run the benchmark's own tests (not in release gate)"
+  task test: "test:oracles" do
+    Suites.run(Suites::BENCH.directories)
+  end
+
   desc "Run every benchmark row on the previous release (or [previous], a git ref) and the working tree side " \
        "by side in one session, for a machine the stored result did not run on; write benchmark/results.json."
   task :ab, [:previous] do |_task, args|

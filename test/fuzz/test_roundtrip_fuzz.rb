@@ -34,7 +34,7 @@
 #           recovered_b == original (covers Rust-encoded -> Ruby-decoded).
 #
 # Configuration:
-#   KOBAKO_FUZZ_ITERATIONS=N  (default 1000)
+#   KOBAKO_FUZZ_ITERATIONS=N  (default 100; 1000 under rake test:stress)
 #   KOBAKO_FUZZ_SEED=N        (default: random; printed for reproduction)
 #   KOBAKO_FUZZ_HEAVY=1       (bumps to 100_000 — nightly tier)
 #
@@ -75,7 +75,7 @@ class TestCodecRoundtripFuzz < Minitest::Test
   private
 
   def initialize_fuzzer_params
-    @iterations = (ENV["KOBAKO_FUZZ_ITERATIONS"] || "1000").to_i
+    @iterations = (ENV["KOBAKO_FUZZ_ITERATIONS"] || "100").to_i
     @iterations = 100_000 if ENV["KOBAKO_FUZZ_HEAVY"] == "1"
     @seed = (ENV["KOBAKO_FUZZ_SEED"] || Random.new_seed.to_s).to_i
     @generator = WireValueGenerator.new(rng: Random.new(@seed))

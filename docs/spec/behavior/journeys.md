@@ -23,6 +23,7 @@ A journey that reuses one Sandbox across requests arrives somewhere a Sandbox sc
 ## Includes
 
 - `test/e2e/test_journeys*.rb`
+- `test/stress/test_journeys_neighbours.rb`
 - `test/e2e/test_lifecycle.rb`
 
 ## `J-001` A curated capability answers a generated script

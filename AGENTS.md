@@ -21,7 +21,7 @@ Every change follows these rules. An earlier row wins on conflict.
 | Code | `vfs` aligns behavior and logic to Linux VFS; `filesystem` follows the spec |
 | Code | Fix a gap in its own layer; wrapper changes go to `beni` upstream |
 | Tooling | `bundle exec rake` is the gate |
-| Tooling | `rake hooks:install` once per clone, so a push first runs the Rust tests only Linux builds and soaks the tests it changed |
+| Tooling | `rake hooks:install` once per clone, so a push first runs the Rust tests only Linux builds, soaks the tests it changed, and runs the extra suites it affects |
 | Tooling | Push a change a Linux-only Ruby test witnesses after it passes in a container |
 | Tooling | Fit the code to a lint; widen only for an RBS conflict or generated bindings |
 | Tooling | Reach for a stdlib RBS `library` first |
@@ -33,6 +33,7 @@ Every change follows these rules. An earlier row wins on conflict.
 | Tests | Drive the real `data/kobako.wasm`; build no fixture wasm crate |
 | Tests | A scenario test's message states the promise in public terms — input, public API, behaviour — never an internal name; one lacking it gains it when next touched |
 | Tests | A helper's failure states what decides the next step |
+| Tests | A test slow only for its extreme input takes a smaller one that still goes red; what cannot goes to `test/stress/` |
 | Tests | A verdict rests on structure, as `docs/process/testing.md` sets; a new test proves its green as well as its red |
 
 These commands are missing from `rake -T`.

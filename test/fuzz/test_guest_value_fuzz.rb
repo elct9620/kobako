@@ -63,7 +63,7 @@ class TestGuestValueFuzz < Minitest::Test
   private
 
   def initialize_fuzzer_params
-    @iterations = (ENV["KOBAKO_FUZZ_ITERATIONS"] || "1000").to_i
+    @iterations = (ENV["KOBAKO_FUZZ_ITERATIONS"] || "100").to_i
     @iterations = 10_000 if ENV["KOBAKO_FUZZ_HEAVY"] == "1"
     @seed = (ENV["KOBAKO_FUZZ_SEED"] || Random.new_seed.to_s).to_i
     @generator = WireValueGenerator.new(rng: Random.new(@seed), ext_values: false)
