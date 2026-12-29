@@ -239,6 +239,7 @@ A seam carries typed Envelopes and payload bytes, never encoded Envelope bytes. 
 | the failure a Frontend's verb raises for an Outcome or an exit, and its root's exit | `Entry::verb`, `snapshot::completion_exit_of`, `snapshot::exit_failure`, `snapshot::exit_message`, `snapshot::unsupported_failure` |
 | a run a Frontend opens as a process, and the host pipes its standard streams stand on | `Entry::Main`, `ChildPipes` |
 | a guest file an Engine opens over a host pipe | `filesystem::host_pipe_reader`, `filesystem::host_pipe_writer` |
+| the pipe a Frontend makes for a process's standard stream | `filesystem::child_pipe` |
 | the failure a Frontend's yield raises for a block the Guest Binary does not serve | `yielder::UNSUPPORTED_YIELD_MESSAGE` |
 | the refusal of a yield whose arguments pass the message cap | `yielder::refuse_oversized` |
 | a Frontend's own call into host code, outside the run's time | `sched::pause` |

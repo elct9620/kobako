@@ -1,5 +1,5 @@
-//! The one thread that waits on every host socket of the process, and on
-//! Unix every host pipe, as Linux's softirq hands each arriving segment to
+//! The one thread that waits on every host socket and host pipe of the
+//! process, as Linux's softirq hands each arriving segment to
 //! the socket it belongs to: an event calls its owner's `on_event`, which
 //! moves what it can without blocking and wakes the owner's wait queue. The
 //! same thread wakes a waker whose timer is due, so no socket holds a thread

@@ -3,8 +3,10 @@
 //! and writes a Channel through them, so none brings its own, and a pipe's two
 //! ends are open files like any other.
 
+mod child_pipe;
 mod host;
 
+pub use child_pipe::child_pipe;
 pub use host::{host_pipe_reader, host_pipe_writer};
 
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};

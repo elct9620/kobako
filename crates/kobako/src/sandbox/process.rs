@@ -5,6 +5,7 @@ use std::io::{self, PipeReader, PipeWriter};
 use std::thread::{self, JoinHandle};
 
 use kobako_runtime::error::SetupError;
+use kobako_runtime::filesystem::{FMode, child_pipe};
 use kobako_runtime::runtime::{ChildPipes, Entry};
 use kobako_runtime::sched::Task;
 
@@ -111,9 +112,10 @@ impl<'a> Command<'a> {
         let overrides =
             collect_overrides(&catalog, self.overrides.unwrap_or(Box::new(|_| Ok(()))))?;
         let invocation = self.sandbox.prepare(catalog, handles, overrides);
-        let (stdin, guest_stdin) = open_pipe(self.stdin, |(reader, writer)| (writer, reader))?;
-        let (stdout, guest_stdout) = open_pipe(self.stdout, |ends| ends)?;
-        let (stderr, guest_stderr) = open_pipe(self.stderr, |ends| ends)?;
+        let (stdin, guest_stdin) =
+            open_pipe(self.stdin, FMode::READ, |(reader, writer)| (writer, reader))?;
+        let (stdout, guest_stdout) = open_pipe(self.stdout, FMode::WRITE, |ends| ends)?;
+        let (stderr, guest_stderr) = open_pipe(self.stderr, FMode::WRITE, |ends| ends)?;
         let entry = Entry::Main {
             argv: self.argv,
             pipes: ChildPipes {
@@ -149,17 +151,19 @@ fn check_stdio(stdio: Stdio, other: Stdio, stream: &str) -> Result<(), Error> {
     ))
 }
 
-/// The caller's end and the guest's end of a new pipe for a piped stream,
-/// which `ends` orders from the pipe's reader and writer; none otherwise.
+/// The caller's end and the guest's end of a new pipe for a piped stream the
+/// guest holds as `guest`, which `ends` orders from the pipe's reader and
+/// writer; none otherwise.
 fn open_pipe<C, G>(
     stdio: Stdio,
+    guest: FMode,
     ends: impl FnOnce((PipeReader, PipeWriter)) -> (C, G),
 ) -> Result<(Option<C>, Option<G>), Error> {
     if stdio != Stdio::Piped {
         return Ok((None, None));
     }
-    let (caller, guest) = ends(io::pipe().map_err(setup_error)?);
-    Ok((Some(caller), Some(guest)))
+    let (caller, guest_end) = ends(child_pipe(guest).map_err(setup_error)?);
+    Ok((Some(caller), Some(guest_end)))
 }
 
 #[expect(

@@ -295,7 +295,7 @@ The handoff follows Linux's rwsem: a waiter keeps its place through a signal, an
 
 ## Reactor
 
-The reactor serves every invocation's sockets, and on Unix its host pipes, on one thread, so one turn is bounded.
+The reactor serves every invocation's sockets and host pipes on one thread, so one turn is bounded.
 
 | Promise | Kept by |
 |---|---|
