@@ -19,11 +19,11 @@ pub fn child_pipe(guest: FMode) -> io::Result<(PipeReader, PipeWriter)> {
     }
     #[cfg(windows)]
     {
-        let (ours, theirs) = windows::pipe(guest)?;
+        let (guest_end, host_end) = windows::pipe(guest)?;
         Ok(if guest.contains(FMode::READ) {
-            (ours.into(), theirs.into())
+            (guest_end.into(), host_end.into())
         } else {
-            (theirs.into(), ours.into())
+            (host_end.into(), guest_end.into())
         })
     }
 }
@@ -80,7 +80,7 @@ mod windows {
     /// between the two. Unlike std's, the guest's end also reads where it
     /// writes, since a pending read is what learns the Host App's end closed.
     pub(super) fn pipe(guest: FMode) -> io::Result<(OwnedHandle, OwnedHandle)> {
-        let theirs_access = if guest.contains(FMode::READ) {
+        let host_access = if guest.contains(FMode::READ) {
             GENERIC_WRITE | FILE_READ_ATTRIBUTES
         } else {
             GENERIC_READ
@@ -92,23 +92,23 @@ mod windows {
             FILE_SHARE_READ | FILE_SHARE_WRITE,
             0,
         )?;
-        let ours = create_pipe(&pipe_fs)?;
-        let theirs = open_beneath(
-            ours.as_raw_handle(),
+        let guest_end = create_pipe(&pipe_fs)?;
+        let host_end = open_beneath(
+            guest_end.as_raw_handle(),
             "",
-            theirs_access,
+            host_access,
             0,
             FILE_NON_DIRECTORY_FILE,
         )?;
-        Ok((ours, theirs))
+        Ok((guest_end, host_end))
     }
 
     fn create_pipe(pipe_fs: &OwnedHandle) -> io::Result<OwnedHandle> {
         // Fifty milliseconds from now in units of 100 ns, `CreateNamedPipeW`'s
         // default wait.
         const DEFAULT_TIMEOUT: i64 = -500_000;
-        with_attributes(pipe_fs.as_raw_handle(), "", |attributes, handle, status| {
-            // SAFETY: `with_attributes` keeps each pointer valid across the
+        open_handle(pipe_fs.as_raw_handle(), "", |attributes, handle, status| {
+            // SAFETY: `open_handle` keeps each pointer valid across the
             // call, and the timeout is a constant.
             unsafe {
                 NtCreateNamedPipeFile(
@@ -139,8 +139,8 @@ mod windows {
         share: u32,
         options: u32,
     ) -> io::Result<OwnedHandle> {
-        with_attributes(root, name, |attributes, handle, status| {
-            // SAFETY: `with_attributes` keeps each pointer valid across the
+        open_handle(root, name, |attributes, handle, status| {
+            // SAFETY: `open_handle` keeps each pointer valid across the
             // call.
             unsafe {
                 NtOpenFile(
@@ -156,7 +156,7 @@ mod windows {
     }
 
     /// The handle `open` answers for `name` beneath `root`, or its refusal.
-    fn with_attributes(
+    fn open_handle(
         root: HANDLE,
         name: &str,
         open: impl FnOnce(*const OBJECT_ATTRIBUTES, *mut HANDLE, *mut IO_STATUS_BLOCK) -> NTSTATUS,

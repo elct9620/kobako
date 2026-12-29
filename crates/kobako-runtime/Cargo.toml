@@ -75,8 +75,10 @@ rustls = { version = "0.23.48", default-features = false, features = ["std", "aw
 rustls-platform-verifier = "0.7.1"
 # The reactor: one thread waits on every host socket without blocking on
 # any, on epoll, kqueue, or IOCP alike, on every host pipe, and on the
-# socket macOS answers a name lookup through.
-mio = { version = "1.2.0", features = ["os-poll", "os-ext", "net"] }
+# socket macOS answers a name lookup through. Before 1.2.4 a named pipe's
+# failed read or write on Windows used freed memory, and 1.2.6 is the one its
+# host pipes are tested on.
+mio = { version = "1.2.6", features = ["os-poll", "os-ext", "net"] }
 # Sets the socket options a guest asks for, such as SO_KEEPALIVE, on the host
 # socket it dials, on POSIX and Windows alike; std sets only a few.
 socket2 = { version = "0.6.3", features = ["all"] }
