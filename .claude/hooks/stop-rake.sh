@@ -1,5 +1,8 @@
 #!/bin/bash
-# Stop: the full default task (`rake -P` lists it).
+# Stop: the full default task (`rake -P` lists it), then the extra suites
+# whose own tests the branch changed; the push hook and CI run each one the
+# branch affects. One rake runs both, since a second beside it would build the
+# same files.
 #
 # The log names each task and each test as it starts, so a run that stalls
 # names where. A warm run takes under two minutes; one past LIMIT is
@@ -43,10 +46,14 @@ stuck() {
 
 cd "$root"
 
+extra_suites=$(ruby -r ./tasks/support/soak -r ./tasks/support/suites \
+  -e 'puts Suites.changed(Soak.changed("origin/main"))')
+
 # A process group of its own, so the watch below reaches every process the
 # run spawns.
 set -m
-bundle exec rake --trace A=-v >>"$GATE_LOG" 2>&1 &
+# One rake task per word.
+bundle exec rake --trace A=-v default $extra_suites >>"$GATE_LOG" 2>&1 &
 run=$!
 set +m
 started=$SECONDS

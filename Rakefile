@@ -2,32 +2,15 @@
 
 require "bundler/gem_tasks"
 
-# The suite shares process-wide state no Thread can split, as a run's GVL
-# turns, a fork, or the GC, so each process runs its share of the files one
-# at a time, one process per available CPU. It finds the files itself, as
-# naming every one would pass Windows' command-line limit, by a pattern
-# holding none of the characters cmd.exe reads as its own, as `^`. A run
-# that selected no file fails, as passing it would report a suite that
-# checked nothing. The benchmark runs on macOS and Linux alone, so Windows
-# leaves its tests out. Each process keeps the RUBYOPT `bundle exec` set, so
-# the Gemfile's bundle still decides which gems it loads.
-desc "Run the Ruby suite"
+require_relative "tasks/support/suites"
+
+desc "Run the Ruby suite, without the extra suites (test:stress, bench:test)"
 task test: "test:oracles" do
-  command = ["parallel_test", "test", "--type", "test", "--suffix", '/test_\w+\.rb$']
-  command += ["--exclude-pattern", "test/benchmark/"] if Gem.win_platform?
-  rubyopt = [ENV.fetch("RUBYOPT", nil), "-w -Ilib -Itest -I."].compact.join(" ")
-  selected = IO.popen({ "RUBYOPT" => rubyopt }, command, err: %i[child out]) do |output|
-    output.each_line.filter_map do |line|
-      print line
-      line[/\A\d+ process(?:es)? for (\d+) tests?,/, 1]&.to_i
-    end.sum
-  end
-  raise "parallel_test exited with #{Process.last_status.exitstatus}" unless Process.last_status.success?
-  raise "parallel_test selected no test file" if selected.zero?
+  Suites.run(Suites.default_directories)
 end
 
-# Grouped subsets of the suite the main +test+ task already runs whole:
-# the release tooling, runnable alone; a test needing a Guest Binary skips.
+# What the main +test+ task leaves out, and the release tooling it runs too,
+# runnable alone; a test needing a Guest Binary skips.
 namespace :test do
   # The Rust oracles the suite drives, built once before its processes start:
   # a cargo build re-links a binary even when nothing changed, and one process
@@ -35,6 +18,12 @@ namespace :test do
   task :oracles do
     require_relative "test/support/cargo_oracle"
     CargoOracle.build_all(File.join(__dir__, "crates", "kobako-parity"))
+  end
+
+  desc "Run the tests that hold only at an extreme, and the fuzz tests for more iterations (not in release gate)"
+  task stress: :oracles do
+    iterations = ENV.fetch("KOBAKO_FUZZ_ITERATIONS", Suites::FUZZ_ITERATIONS)
+    Suites.run(Suites::STRESS.directories, env: { "KOBAKO_FUZZ_ITERATIONS" => iterations })
   end
 
   desc "Run only the release-tooling suites (test/tasks/)."

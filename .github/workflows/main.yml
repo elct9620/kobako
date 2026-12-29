@@ -137,6 +137,67 @@ jobs:
         if: steps.compared.outputs.run == 'true'
         run: bundle exec rake crates:linux_baseline
 
+  # The suites the build jobs' `rake test` leaves out: a pull request runs
+  # those its change affects, and main runs them all on every push. The push
+  # hook asks tasks/support/suites.rb the same.
+  extra-suites:
+    runs-on: ubuntu-latest
+    name: Extra suites
+    needs: wasm
+    timeout-minutes: 30
+    # As the build jobs build the ext.
+    env:
+      CARGO_PROFILE_RELEASE_LTO: "false"
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+    steps:
+      # A pull request is checked out as its merge into the base, which the
+      # merge's first parent names.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Decide which suites this change affects
+        id: affected
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          suites=$(ruby -r ./tasks/support/soak -r ./tasks/support/suites -e '
+            puts ENV["EVENT"] == "pull_request" ? Suites.affected(Soak.changed("HEAD^1")) : Suites::EXTRA.map(&:task)
+          ' | xargs)
+          echo "suites=$suites" | tee -a "$GITHUB_OUTPUT"
+      - name: Read Rust channel from rust-toolchain.toml
+        if: steps.affected.outputs.suites != ''
+        id: rust
+        run: echo "channel=$(grep '^channel' rust-toolchain.toml | cut -d'"' -f2)" >> "$GITHUB_OUTPUT"
+      - name: Set up Ruby and Rust
+        if: steps.affected.outputs.suites != ''
+        uses: oxidize-rb/actions/setup-ruby-and-rust@ec90b4aa48795518d79be3f5cc478d1d7ccd02a8 # v1
+        with:
+          ruby-version: '4.0'
+          bundler-cache: true
+          rubygems: '3.6.9'
+          rustup-toolchain: ${{ steps.rust.outputs.channel }}
+          cargo-cache: 'false'
+      - name: Cache cargo
+        if: steps.affected.outputs.suites != ''
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: |
+            .
+            crates
+      - name: Fetch the Guest Binaries
+        if: steps.affected.outputs.suites != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: kobako-wasm
+          path: data/
+      - name: Run the suites affected
+        if: steps.affected.outputs.suites != ''
+        env:
+          SUITES: ${{ steps.affected.outputs.suites }}
+        # One rake task per word.
+        run: bundle exec rake compile $SUITES
+
   # Every Ruby a native gem ships for runs on Linux; each other host the
   # gem ships for runs the newest, since what differs there is the host's
   # own calls a Bind makes, not the Ruby ABI. The Linux jobs keep the

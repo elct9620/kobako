@@ -42,7 +42,7 @@ class TestE2EMaxGuestThreads < Minitest::Test
     waited = Array.new(2) do |at|
       standing.release
       standing.threads[at].join
-      standing.await_arrival(1)
+      standing.await_arrival(0.2)
     end
     standing.release
     arrived = standing.await_arrival
