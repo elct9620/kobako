@@ -4,6 +4,7 @@
 //! path.
 
 mod builder;
+mod credential;
 mod ruleset;
 
 use std::borrow::Cow;
@@ -234,11 +235,7 @@ where
             placement.header()
         ))
     })?;
-    Ok(crate::net::credential::Replace::new(
-        placement,
-        placeholder,
-        source,
-    ))
+    Ok(credential::Replace::new(placement, placeholder, source))
 }
 
 /// An entry's policies, one hook per decision point, as an LSM registers a

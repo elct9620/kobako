@@ -3,7 +3,6 @@
 //! wait queue. What may be reached is the egress Grant's to say.
 
 mod connections;
-pub(crate) mod credential;
 mod http;
 mod l7_proxy;
 mod lookup;
