@@ -4,6 +4,7 @@
 //! path.
 
 mod builder;
+mod credential;
 mod ruleset;
 
 use std::borrow::Cow;
@@ -15,6 +16,8 @@ pub use builder::Builder;
 pub(crate) use ruleset::Host;
 pub(crate) use ruleset::Ruleset;
 
+use crate::certs::load_platform_verifier;
+use crate::header::to_field_name;
 use crate::policy::Policy;
 
 /// One named entry of the outbound rules, handed over for an Invocation.
@@ -27,13 +30,13 @@ pub struct Egress {
 impl Egress {
     /// The entry `entry` under `name`, refused for an empty name, which no
     /// Context could replace it by. The host's trust store is read here the
-    /// first time, on the thread building the Sandbox.
+    /// first time, on the Host App's thread.
     pub fn new(name: impl Into<String>, entry: Arc<dyn Entry>) -> Result<Self, EntryError> {
         let name = name.into();
         if name.is_empty() {
             return Err(EntryError("an entry's name must not be empty".to_string()));
         }
-        crate::net::load_platform_verifier();
+        load_platform_verifier();
         Ok(Self { name, entry })
     }
 
@@ -228,17 +231,13 @@ where
     if placeholder.is_empty() {
         return Err(EntryError("a credential's placeholder is empty".into()));
     }
-    crate::net::to_field_name(placement.header()).map_err(|_| {
+    to_field_name(placement.header()).map_err(|_| {
         EntryError(format!(
             "a credential's header is one the guest may not set: {}",
             placement.header()
         ))
     })?;
-    Ok(crate::net::credential::Replace::new(
-        placement,
-        placeholder,
-        source,
-    ))
+    Ok(credential::Replace::new(placement, placeholder, source))
 }
 
 /// An entry's policies, one hook per decision point, as an LSM registers a

@@ -2,7 +2,7 @@
 //! the secret, in the one header its placement names, as OpenShell's egress
 //! proxy swaps one.
 
-use crate::egress::{Credential, CredentialUnavailable, Placement, Request, Secret};
+use super::{Credential, CredentialUnavailable, Placement, Request, Secret};
 
 /// The scheme an `authorization` header names a basic pair by.
 const BASIC: &[u8] = b"Basic ";

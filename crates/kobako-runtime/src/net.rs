@@ -3,7 +3,6 @@
 //! wait queue. What may be reached is the egress Grant's to say.
 
 mod connections;
-pub(crate) mod credential;
 mod http;
 mod l7_proxy;
 mod lookup;
@@ -23,13 +22,13 @@ mod transport;
 mod udp;
 
 pub use crate::egress::Scheme;
+pub use crate::header::{FieldError, is_token, to_field_name, to_field_value};
 pub use connections::{ConnectionBudget, OpenConnections, process_connections};
 #[cfg(test)]
 pub(crate) use http::HyperOutbound;
 pub use http::{
-    Exchange, FieldError, Fields, HttpError, MAX_FIELD_SIZE, OutgoingRequest, RequestBody,
-    ResponseHead, Timeouts, is_authority, is_scheme, is_token, to_field_name, to_field_value,
-    to_origin_form,
+    Exchange, Fields, HttpError, MAX_FIELD_SIZE, OutgoingRequest, RequestBody, ResponseHead,
+    Timeouts, is_authority, is_scheme, to_origin_form,
 };
 pub use l7_proxy::L7Proxy;
 pub use lookup::{LookupError, NameLookup, Resolver, Resolving};
@@ -42,7 +41,6 @@ pub use socket::{
 pub use stack::{HostInet, Stack};
 pub use tcp::{MAX_TCP_KEEPCNT, MAX_TCP_KEEPIDLE, MAX_TCP_KEEPINTVL, TcpSock};
 pub use tls::first_trusted_host;
-pub(crate) use tls::load_platform_verifier;
 pub use udp::{MAX_DATAGRAM, UdpSock};
 
 use std::sync::Arc;

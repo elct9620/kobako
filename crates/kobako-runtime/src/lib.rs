@@ -12,6 +12,7 @@
 //! these shapes onto its own host-language surface at its boundary, so
 //! the engine stays swappable.
 
+mod certs;
 pub mod cred;
 pub mod dispatch;
 pub mod egress;
@@ -22,6 +23,7 @@ pub mod filesystem;
 pub mod fork;
 pub mod grant;
 mod hashtable;
+mod header;
 pub mod limits;
 mod locking;
 pub mod memcg;
