@@ -83,7 +83,7 @@ A malformed path segment and a bind after the seal both raise rather than answer
 | Step | Statement |
 | --- | --- |
 | Given | a Sandbox with a Service bound at a three-segment path |
-| When | guest code walks the module chain the prefix spells and calls the leaf |
+| When | guest code names the modules the prefix spells and calls the leaf |
 | Then | the Service's answer comes back |
 
 ## `SV-008` Leaves under one namespace stand beside each other

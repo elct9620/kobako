@@ -149,7 +149,7 @@ class TestE2EIoKernel < Minitest::Test
 
   # @behavior IO-033
   # An empty argument list is its own branch of IO#puts, so a body that only
-  # walked its arguments would write nothing at all.
+  # went through its arguments would write nothing at all.
   def test_puts_without_arguments_writes_a_line_break
     sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM)
     execution = sandbox.eval("puts; 1")

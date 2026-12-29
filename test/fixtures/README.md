@@ -320,7 +320,7 @@ Mount `$SEEDED` with `:ro` for the read-only answers.
 
 ## `journey_neighbours.rb`
 
-`journey_neighbours.rb` is the child process a journey runs once for each `gvl:` mode. It walks one run beside a neighbour holding each kind of thing a run can occupy. It stands apart from its test because the child is a whole program, each guest script in it a constant.
+`journey_neighbours.rb` is the child process a journey runs once for each `gvl:` mode. It takes one run beside a neighbour holding each kind of thing a run can occupy. It stands apart from its test because the child is a whole program, each guest script in it a constant.
 
 | Argument | Holds |
 |---|---|

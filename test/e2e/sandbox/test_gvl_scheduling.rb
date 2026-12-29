@@ -9,7 +9,7 @@ require "test_helper"
 # outcome is identical — the guest value, a guest→host dispatch result, a
 # nested dispatch result (which exercises the one re-acquire of the
 # released GVL), and the stdout capture all hold across the modes. The
-# host-parallel journey the feature exists for is walked end to end by
+# host-parallel journey the feature exists for is taken end to end by
 # running distinct :release Sandboxes on distinct Threads. Option
 # validation and the gvl reader are pinned host-side in
 # test_sandbox_options.rb.

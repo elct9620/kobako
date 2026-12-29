@@ -7,7 +7,7 @@ require "support/extension_fixtures"
 # E2E — the host app's journeys: routing failures through the three-class
 # error taxonomy, exposing a block-yielding service, installing a native
 # idiom, and evaluating submissions under a deadline. The agent author's
-# walk is test_journeys.rb.
+# journey is test_journeys.rb.
 class TestE2EHostAppJourneys < Minitest::Test
   include E2eGuestHelper
 
@@ -43,7 +43,7 @@ class TestE2EHostAppJourneys < Minitest::Test
 
   # ── Host App exposes a block-yielding Service ──
   #
-  # The whole journey in one walk — an idiomatic host
+  # The whole journey — an idiomatic host
   # iterator yields each element to the guest-supplied block and the
   # mapped collection flows back; the per-step yield mechanics are pinned
   # in test_yield.rb / test_yield_unwind.rb.
@@ -84,7 +84,7 @@ class TestE2EHostAppJourneys < Minitest::Test
   # ── Teaching platform evaluates submissions under a deadline ──
   #
   # The operator evaluates every submission in turn; one never ends. What
-  # the walk reaches is that the others still report, not how the deadline
+  # the journey reaches is that the others still report, not how the deadline
   # fires — that is pinned in test_caps.rb.
 
   SUBMISSIONS = ["1 + 1", "loop { }", '"done"'].freeze

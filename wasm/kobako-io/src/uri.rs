@@ -209,7 +209,7 @@ fn split(mrb: &Mrb, uri: Value) -> Result<Components, Error> {
     let scheme = reference.scheme_str().map(str::to_string);
     let path = reference.path_str();
     let authority = reference.authority_components();
-    let owned = |text: Option<&str>| text.map(str::to_string);
+    let string_of = |text: Option<&str>| text.map(str::to_string);
     if scheme.is_some() && authority.is_none() && !path.is_empty() && !path.starts_with('/') {
         let opaque = match query {
             Some(query) => format!("{path}?{query}"),
@@ -223,7 +223,7 @@ fn split(mrb: &Mrb, uri: Value) -> Result<Components, Error> {
             path: None,
             opaque: Some(opaque),
             query: None,
-            fragment: owned(fragment),
+            fragment: string_of(fragment),
         });
     }
     let userinfo = authority.as_ref().and_then(|a| a.userinfo());
@@ -234,13 +234,13 @@ fn split(mrb: &Mrb, uri: Value) -> Result<Components, Error> {
         .filter(|host| scheme.is_some() || userinfo.is_some() || !host.is_empty());
     Ok(Components {
         scheme,
-        userinfo: owned(userinfo),
-        host: owned(host),
-        port: owned(authority.as_ref().and_then(|a| a.port())),
+        userinfo: string_of(userinfo),
+        host: string_of(host),
+        port: string_of(authority.as_ref().and_then(|a| a.port())),
         path: Some(path.to_string()),
         opaque: None,
-        query: owned(query),
-        fragment: owned(fragment),
+        query: string_of(query),
+        fragment: string_of(fragment),
     })
 }
 

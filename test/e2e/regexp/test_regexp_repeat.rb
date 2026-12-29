@@ -7,7 +7,7 @@ require "test_helper"
 class TestRegexpRepeat < Minitest::Test
   include RegexpGuestHelper
 
-  # Each start walks every "a" left, so the match takes many times the deadline.
+  # Each start scans every "a" left, so the match takes many times the deadline.
   # @behavior RX-218
   def test_a_deadline_interrupts_a_match_still_running
     sandbox = Kobako::Sandbox.new(wasm_path: REGEXP_WASM, timeout: 0.2)

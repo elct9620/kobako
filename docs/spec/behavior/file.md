@@ -978,7 +978,7 @@ disable_file flag -> no File constant
 | When | the script asks `File.readlines` of its path, alone and with `chomp: true`, a separator, an empty separator, and a limit |
 | Then | each answers the lines CRuby's `IO.readlines` answers for that file |
 
-## `FL-090` A script walks a file's lines by its name
+## `FL-090` A script takes a file's lines in turn by its name
 
 | Attribute | Value |
 | --- | --- |

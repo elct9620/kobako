@@ -3925,8 +3925,8 @@ endpoint "api.example.com", port: 443
 | Step | Statement |
 | --- | --- |
 | Given | a request holding several headers |
-| When | the script walks them by `each_header`, its block making enough objects that the guest collects garbage. Then it deletes one ahead |
-| Then | the block takes each name with its own value. The one deleted is passed over, as CRuby's Hash walk does |
+| When | the script takes each by `each_header`, its block making enough objects that the guest collects garbage. Then it deletes one ahead |
+| Then | the block takes each name with its own value. The one deleted is passed over, as CRuby's `Hash#each` does |
 
 ## `NW-311` A socket its own block closes yields no more
 

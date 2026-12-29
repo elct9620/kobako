@@ -3,12 +3,12 @@
 require "test_helper"
 require "tmpdir"
 
-# E2E — the walk one run takes beside a neighbour holding each kind of thing
+# E2E — the journey one run takes beside a neighbour holding each kind of thing
 # a run can occupy, under both gvl: modes. Each tier's own scenario shows its
 # rule alone; this one shows the rules compose, so the run arrives.
 #
 # A jam leaves no thread of the process able to run a timeout, so each mode
-# walks in a child the test kills past its lifetime. Every neighbour is in
+# runs in a child the test kills past its lifetime. Every neighbour is in
 # place before the run starts and still there as it ends, so none can have
 # finished early and left the run alone.
 class TestE2EJourneysNeighbours < Minitest::Test

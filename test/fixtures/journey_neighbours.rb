@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-# A child process walking one run beside a neighbour holding each kind of
+# A child process taking one run beside a neighbour holding each kind of
 # thing a run can occupy, under the gvl: mode its first argument names, over
 # the host tree its second names, holding b0 to b3, each with d/note.txt. It
 # prints what the neighbours said they hold, what the run and its nested run
@@ -108,7 +108,7 @@ SOCKET_WAITER = <<~GUEST.freeze
   end
 GUEST
 
-# Walks four +Bind+ mounts, taking its connections, descriptors, and memory up to its
+# Goes through four +Bind+ mounts, taking its connections, descriptors, and memory up to its
 # own caps, then asks again.
 LEAF = <<~GUEST.freeze
   kept = []

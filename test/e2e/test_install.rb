@@ -102,7 +102,7 @@ class TestE2EInstall < Minitest::Test
   end
 
   # @behavior EX-029
-  # Walks the real install -> #eval seam, where the invocation itself
+  # Takes the real install -> #eval seam, where the invocation itself
   # seals the Extension registry — the unit suite reaches the same check
   # only by calling seal! in isolation, which cannot show that the guest
   # never starts.

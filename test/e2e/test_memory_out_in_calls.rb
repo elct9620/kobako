@@ -7,11 +7,11 @@ require "test_helper"
 class TestE2EMemoryOutInCalls < Minitest::Test
   include E2eGuestHelper
 
-  # Holds +n+ small Arrays, then walks them through a block taking each as a
+  # Holds +n+ small Arrays, then hands them to a block taking each as a
   # splat, which allocates one more at every step.
   FILL = "Fill = ->(n) { kept = []; n.times { kept << [1, 2, 3, 4] }; kept.any? { |x| false } }"
 
-  # Walks the Arrays inside the block and lets go of them in the +rescue+, so
+  # Goes through the Arrays inside the block and lets go of them in the +rescue+, so
   # the script has room to go on.
   RESCUING = <<~GUEST
     kept = []
@@ -25,7 +25,7 @@ class TestE2EMemoryOutInCalls < Minitest::Test
   GUEST
 
   # Sizes whose Arrays leave little of a 4 MiB cap, each running out at
-  # another step of the walk.
+  # another element.
   SIZES = (17_000..24_000).step(100)
 
   # A service yielding the number it holds once to the guest's block.
@@ -39,14 +39,14 @@ class TestE2EMemoryOutInCalls < Minitest::Test
 
     assert_equal [Kobako::MemoryLimitError], raised,
                  "Sandbox#run of an entrypoint filling a 4 MiB memory_limit must raise MemoryLimitError, " \
-                 "at whichever step of its walk the memory runs out"
+                 "at whichever element the memory runs out"
   end
 
   # @behavior S-350
   def test_a_block_out_of_memory_raises_memory_limit_error
     assert_equal [Kobako::MemoryLimitError], raised_by_block("Size.once { |n| Fill.call(n) }"),
                  "a block a service yields to, filling a 4 MiB memory_limit, must end the run with " \
-                 "MemoryLimitError, at whichever step of its walk the memory runs out"
+                 "MemoryLimitError, at whichever element the memory runs out"
   end
 
   # @behavior S-350

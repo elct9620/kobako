@@ -3615,6 +3615,6 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 
 | Step | Statement |
 | --- | --- |
-| Given | a Sandbox whose memory cap is 4 MiB, and a script filling it while `any?` walks an Array |
+| Given | a Sandbox whose memory cap is 4 MiB, and a script filling it while `any?` goes through an Array |
 | When | an entrypoint does so, and a block a Service yields to |
-| Then | each run raises `Kobako::MemoryLimitError`, wherever in the walk the memory ran out. A script rescuing it around the Service meets no other error |
+| Then | each run raises `Kobako::MemoryLimitError`, at whichever element the memory ran out. A script rescuing it around the Service meets no other error |

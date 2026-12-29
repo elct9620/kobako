@@ -138,7 +138,7 @@ fn fault_answer(fault: Fault) -> DispatchAnswer {
 // The handler routes bytes, but a test needs a Service with behaviour to
 // route to, and writing one against a value tree is how a reader follows
 // what each case asserts. That is the overlay's spelling, so these cases
-// stand with it; the byte-level path they share is walked end-to-end
+// stand with it; the byte-level path they share is tested end-to-end
 // against the real guest in `tests/byte_surface.rs`.
 #[cfg(all(test, feature = "msgpack"))]
 mod tests {

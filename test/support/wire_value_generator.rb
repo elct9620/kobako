@@ -135,7 +135,7 @@ class WireValueGenerator
 
   # The block's ext value when this configuration carries ext values, a
   # scalar otherwise. The bucket draws either way, so both configurations
-  # walk the same seed shape.
+  # draw the same seed shape.
   def ext_value_or_scalar
     @ext_values ? yield : generate_scalar
   end
