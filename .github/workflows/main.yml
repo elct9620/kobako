@@ -200,7 +200,9 @@ jobs:
 
   # Every Ruby a native gem ships for runs on Linux; each other host the
   # gem ships for runs the newest, since what differs there is the host's
-  # own calls a Bind makes, not the Ruby ABI. The Linux jobs keep the
+  # own calls a Bind makes, not the Ruby ABI. Windows also runs the Ruby no
+  # native gem ships for yet, whose install compiles the ext, and rb-sys's C
+  # half with it, on RubyInstaller's own toolchain. The Linux jobs keep the
   # names the pull request ruleset requires.
   build:
     runs-on: ${{ matrix.os }}
@@ -238,8 +240,6 @@ jobs:
             ruby: '3.3'
           - os: windows-latest
             ruby: '3.4'
-          - os: windows-latest
-            ruby: '4.1'
         include:
           - os: macos-26
             suffix: ' (macOS)'
