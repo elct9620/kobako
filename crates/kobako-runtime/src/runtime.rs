@@ -96,7 +96,8 @@ impl Entry {
 /// the ends of its pipes and std's `ChildPipes` names the three. Each given
 /// end is a host pipe whose far end the Host App holds; standard input
 /// given none reads its end at once, and an output given none is captured,
-/// as `eval`'s is.
+/// as `eval`'s is. `filesystem::child_pipe` makes such a pipe; on Windows a
+/// given end must be open for overlapped I/O, and the run refuses any other.
 #[derive(Debug, Default)]
 pub struct ChildPipes {
     pub stdin: Option<std::io::PipeReader>,

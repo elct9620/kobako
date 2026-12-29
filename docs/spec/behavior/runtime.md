@@ -4845,3 +4845,15 @@ An artifact can satisfy the whole invocation ABI while doing no guest work. That
 | Given | a file whose Filesystem answers a seek through `generic_file_llseek` |
 | When | a call seeks it for data, as Linux's `SEEK_DATA` |
 | Then | it lands where it asked, and at or past the end answers ENXIO |
+
+## `RT-478` A host pipe opened for synchronous I/O alone is refused on Windows
+
+| Attribute | Value |
+| --- | --- |
+| relates | `RT-447` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a guest's end of a pipe opened on Windows for synchronous I/O alone, as Rust's `std::io::pipe` opens one |
+| When | a guest file opens over it |
+| Then | the open fails at once with a message that says which kind of pipe it takes |

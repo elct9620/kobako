@@ -74,9 +74,11 @@ tokio-rustls = { version = "0.26.4", default-features = false, features = ["aws_
 rustls = { version = "0.23.48", default-features = false, features = ["std", "aws_lc_rs", "tls12"] }
 rustls-platform-verifier = "0.7.1"
 # The reactor: one thread waits on every host socket without blocking on
-# any, on epoll, kqueue, or IOCP alike, and on the socket macOS answers a
-# name lookup through.
-mio = { version = "1.2.0", features = ["os-poll", "os-ext", "net"] }
+# any, on epoll, kqueue, or IOCP alike, on every host pipe, and on the
+# socket macOS answers a name lookup through. Before 1.2.4 a named pipe's
+# failed read or write on Windows used freed memory, and 1.2.6 is the one its
+# host pipes are tested on.
+mio = { version = "1.2.6", features = ["os-poll", "os-ext", "net"] }
 # Sets the socket options a guest asks for, such as SO_KEEPALIVE, on the host
 # socket it dials, on POSIX and Windows alike; std sets only a few.
 socket2 = { version = "0.6.3", features = ["all"] }
@@ -102,15 +104,16 @@ rustix = { version = "1.1.4", features = ["event", "fs", "net", "system"] }
 # rustix reads which Winsock error a host call failed with, which std
 # names no kind for, as on POSIX. windows-sys asks Windows for a name through
 # GetAddrInfoExW, whose query a lookup can cancel, which std cannot, and
-# reopens a Bind's open file to set its times, which std cannot either.
+# reopens a Bind's open file to set its times and opens a pipe overlapped,
+# which std cannot either.
 [target.'cfg(windows)'.dependencies]
 rustix = { version = "1.1.4", features = ["net"] }
-windows-sys = { version = "0.101.0", features = ["Win32_Foundation", "Win32_Networking_WinSock", "Win32_Storage_FileSystem", "Win32_System_IO"] }
+windows-sys = { version = "0.101.0", features = ["Wdk_Foundation", "Wdk_Storage_FileSystem", "Win32_Foundation", "Win32_Networking_WinSock", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_IO"] }
 
-# The host pipe tests open a named pipe overlapped, as Ruby opens its own, beside
-# std's anonymous one, since how a blocked read ends differs between the two.
+# The host pipe tests open a named pipe overlapped at both ends, as Ruby opens
+# its own.
 [target.'cfg(windows)'.dev-dependencies]
-windows-sys = { version = "0.101.0", features = ["Win32_Security", "Win32_System_Pipes"] }
+windows-sys = { version = "0.101.0", features = ["Win32_System_Pipes"] }
 
 # simple-dns reads and writes the DNS messages the Linux stub resolver sends
 # to a name server, its compression loops refused; it pulls in only bitflags.
