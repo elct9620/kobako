@@ -2364,6 +2364,100 @@ mod tests {
         }
     }
 
+    /// A Tmpfs reporting `file` nine bytes long, though it holds fewer.
+    struct ReportsNineBytes;
+
+    impl Hook for ReportsNineBytes {
+        fn getattr(&self, inner: &dyn InodeOperations, dentry: &Dentry) -> Result<Kstat, Errno> {
+            let mut stat = inner.getattr(dentry)?;
+            if dentry.name() == "file" {
+                stat.size = 9;
+            }
+            Ok(stat)
+        }
+    }
+
+    // @behavior FS-214
+    #[test]
+    fn a_copy_up_of_a_file_ending_early_takes_the_size_it_reported() {
+        let tmpfs: Tmpfs = [("file", "lower")].into_iter().collect();
+        let lower = Wrap::new(Arc::new(tmpfs), Arc::new(ReportsNineBytes));
+        let upper = Arc::new(Tmpfs::new());
+        let overlay = at(over(Arc::new(lower), upper.clone()));
+        write_over(&overlay, "file", b"L").expect("the copy up and the write must land");
+        assert_eq!(
+            read(&on(&upper), "upper/file"),
+            b"Lower\0\0\0\0".to_vec(),
+            "a lower file ending before the size its stat reported, copied up through \
+             Overlay::open, must be that size and read zeros past its end"
+        );
+    }
+
+    /// The length of a file with a hole on either side of its bytes, and where those
+    /// stand.
+    const SPARSE_SIZE: u64 = 1 << 40;
+    const SPARSE_DATA: u64 = SPARSE_SIZE / 2;
+
+    fn sparse_lower() -> Arc<Tmpfs> {
+        let lower = tmpfs_with("file", "");
+        let fs = on(&lower);
+        let how = OpenHow {
+            write: true,
+            ..OpenHow::default()
+        };
+        fs.open("file", &how)
+            .and_then(|mut file| file.write_iter(&mut Kiocb::new(SPARSE_DATA), b"data"))
+            .expect("the bytes must land");
+        fs.truncate("file", SPARSE_SIZE)
+            .expect("the file must extend");
+        lower
+    }
+
+    /// The upper has room for little past the 64 KiB a copy up reads at a time, so a
+    /// hole copied as data runs out of it.
+    fn assert_copies_up_sparse(lower: Arc<dyn FileSystemType>, what: &str) {
+        let upper = Tmpfs::new().with_size(Some(128 << 10)).with_nr_inodes(None);
+        let overlay = at(over(lower, Arc::new(upper)));
+        let written = write_over(&overlay, "file", b"x");
+        let mut file = open_to_read(&overlay, "file");
+        let mut read_at = |pos| {
+            let mut buf = [b'?'; 6];
+            file.read_iter(&mut Kiocb::new(pos), &mut buf)
+                .map(|read| buf[..read].to_vec())
+        };
+        assert_eq!(
+            (
+                written,
+                overlay.vfs_lstat("file").map(|stat| stat.size),
+                read_at(0),
+                read_at(SPARSE_DATA - 1),
+                read_at(SPARSE_SIZE - 2),
+            ),
+            (
+                Ok(()),
+                Ok(SPARSE_SIZE),
+                Ok(b"x\0\0\0\0\0".to_vec()),
+                Ok(b"\0data\0".to_vec()),
+                Ok(b"\0\0".to_vec()),
+            ),
+            "a file of 1 TiB holding 4 bytes in {what}, written through an Overlay whose upper \
+             has 128 KiB, must copy up at its size with its holes left behind"
+        );
+    }
+
+    // @behavior FS-260
+    #[test]
+    fn a_copy_up_leaves_the_holes_of_a_lower_file_behind() {
+        assert_copies_up_sparse(sparse_lower(), "a lower Tmpfs");
+    }
+
+    // @behavior FS-260
+    #[test]
+    fn a_copy_up_leaves_the_holes_a_lower_overlay_shows_behind() {
+        let beneath = over(sparse_lower(), Arc::new(Tmpfs::new()));
+        assert_copies_up_sparse(Arc::new(beneath), "an Overlay over a lower Tmpfs");
+    }
+
     // The lower file reads past the size its stat reported, as one growing
     // while it is copied does.
     // @behavior FS-214

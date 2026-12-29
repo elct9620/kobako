@@ -79,6 +79,9 @@ impl Call {
     }
 }
 
+/// The place of `SEEK_DATA` among the whences a seek names by number.
+pub const DATA: u8 = 3;
+
 /// The bytes a write of `len` carries.
 pub fn payload(len: usize) -> &'static [u8] {
     &b"WXYZ"[..len.min(4)]
@@ -118,6 +121,32 @@ impl Rng {
 
     fn choose_path(&mut self, paths: &[String]) -> String {
         paths[self.random_index(paths.len())].clone()
+    }
+
+    /// A position on either side of one of a file's first page boundaries.
+    fn random_position(&mut self) -> u64 {
+        (self.random_below(4) * 4096 + self.random_below(8)).saturating_sub(4)
+    }
+
+    /// A sequence over one file, open to read and write, that leaves holes in it.
+    pub fn sparse_sequence(&mut self, path: &str, longest: u64) -> Vec<Call> {
+        let open = Call::Open(Open {
+            path: path.to_string(),
+            read: true,
+            write: true,
+            ..Open::default()
+        });
+        let length = 1 + self.random_below(longest);
+        let calls = (0..length).map(|_| match self.random_below(4) {
+            0 => Call::Pwrite(0, 1 + self.random_index(3), self.random_position()),
+            1 => Call::Truncate(0, self.random_position()),
+            2 => Call::Pread(0, self.random_index(8), self.random_position()),
+            _ => {
+                let offset = i64::try_from(self.random_position()).expect("a position");
+                Call::Seek(0, offset, DATA)
+            }
+        });
+        std::iter::once(open).chain(calls).collect()
     }
 
     /// The next call of a sequence over `paths`.

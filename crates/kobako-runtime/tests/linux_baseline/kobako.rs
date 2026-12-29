@@ -17,7 +17,7 @@ use kobako_runtime::vfs::{
 };
 
 use crate::calls::{Call, SLOTS, UTIME_SECONDS, payload};
-use crate::{Snapshot, describe};
+use crate::{Snapshot, describe, written};
 
 fn errno(error: &Errno) -> String {
     error
@@ -203,7 +203,8 @@ impl Kobako {
                 if file.is_directory() {
                     return "directory".to_string();
                 }
-                let whence = [Whence::Set, Whence::Cur, Whence::End][*whence as usize];
+                let whence =
+                    [Whence::Set, Whence::Cur, Whence::End, Whence::Data][*whence as usize];
                 answer(file.llseek(*offset, whence), |pos| format!("ok:{pos}"))
             }
             Call::Truncate(slot, len) => ok_or_errno(file!(*slot).truncate(*len)),
@@ -300,9 +301,9 @@ impl Kobako {
         let Ok(mut file) = vfs::do_file_open(&self.cred, dir, name, &op) else {
             return " unreadable".to_string();
         };
-        let mut buf = [0; 64];
-        let read = file.read(&mut buf).unwrap_or(0);
-        format!(" {:?}", String::from_utf8_lossy(&buf[..read]))
+        let mut content = vec![0; 4 * 4096];
+        let read = file.read(&mut content).unwrap_or(0);
+        written(&content[..read])
     }
 }
 

@@ -177,6 +177,8 @@ pub trait FileOperations: Any + Send + Sync {
 /// Where a seek by `offset` from `whence` leaves a file `dentry` names, whose
 /// position stands at `pos`, refused past the largest offset, as Linux's
 /// `generic_file_llseek` counts from the position, or the end its inode reports.
+/// The whole file is data, so a seek for data lands where it asks, and at or past
+/// the end answers ENXIO.
 pub fn generic_file_llseek(
     dentry: &Dentry,
     pos: u64,
@@ -187,6 +189,13 @@ pub fn generic_file_llseek(
         Whence::Set => 0,
         Whence::Cur => pos,
         Whence::End => dentry.getattr()?.size,
+        Whence::Data => {
+            let size = dentry.getattr()?.size;
+            return u64::try_from(offset)
+                .ok()
+                .filter(|pos| *pos < size)
+                .ok_or(Errno::NoSuchDeviceOrAddress);
+        }
     };
     base.checked_add_signed(offset)
         .filter(|pos| *pos <= OFFSET_MAX)
@@ -298,6 +307,8 @@ pub enum Whence {
     Set,
     Cur,
     End,
+    /// The next byte at or past the offset that lies in no hole, as `SEEK_DATA`.
+    Data,
 }
 
 /// Open what stands at `at` as `mode` and `how` ask for `cred`, as Linux's
@@ -964,6 +975,41 @@ mod tests {
             (Ok(9), Ok(9)),
             "File::llseek on a file answering llseek itself must answer and keep where that \
              seek lands, as vfs_llseek asks f_op->llseek"
+        );
+    }
+
+    // @behavior RT-477
+    #[test]
+    fn a_seek_for_data_takes_a_file_as_data_throughout() {
+        let tmpfs: Tmpfs = [("file", "hello")].into_iter().collect();
+        let mount = Mount::new(
+            "/data",
+            Filesystem::new(tmpfs).expect("the instance must stand"),
+            Access::Read,
+        )
+        .expect("/data is a guest path");
+        let read = OpenHow {
+            read: true,
+            ..OpenHow::default()
+        };
+        let file = filp_open(&Arc::default(), &Path::root(mount.mnt()), "file", &read)
+            .expect("the file opens");
+        assert_eq!(
+            [0, 4, 5, -1].map(|offset| generic_file_llseek(
+                file.path.dentry(),
+                9,
+                offset,
+                Whence::Data
+            )),
+            [
+                Ok(0),
+                Ok(4),
+                Err(Errno::NoSuchDeviceOrAddress),
+                Err(Errno::NoSuchDeviceOrAddress)
+            ],
+            "generic_file_llseek for data in a file of 5 bytes must land where it asks within \
+             the file and answer ENXIO at its end and before its start, as \
+             generic_file_llseek_size does"
         );
     }
 

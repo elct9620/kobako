@@ -759,3 +759,16 @@ A mount Linux would refuse fails the run, and so does one whose path passes a li
 | Given | a Filesystem mounted at a binary String whose bytes are UTF-8 |
 | When | the Host App changes that String, then a script reads a file at the first path |
 | Then | the file reads. A path whose bytes are not UTF-8 is refused at the mount |
+
+## `MT-072` A script writes far past a Tmpfs's size where it leaves a hole
+
+| Attribute | Value |
+| --- | --- |
+| refines | `FS-256` |
+| relates | `MT-065` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Sandbox mounting a Tmpfs given no size, which holds 4 MiB |
+| When | the script writes one byte 1 GiB into a new file |
+| Then | the byte lands, and what the script reads before it is zeros |

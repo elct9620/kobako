@@ -2,7 +2,8 @@
 //! App's object does.
 
 use std::any::Any;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, TryReserveError};
+use std::ops::Range;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::SystemTime;
@@ -15,11 +16,13 @@ use crate::vfs::{Dentry, Identity, Inode, NAME_MAX, get_anon_bdev};
 use crate::vfs::{DirContext, Whence, dir_emit_dots, generic_file_llseek, generic_read_dir};
 use whiteout::Whiteout;
 
+mod pages;
 mod seed;
 mod tmpfile;
 mod whiteout;
 mod xattr;
 
+use pages::{PAGE_SIZE, Pages};
 use seed::{ancestors, name};
 
 /// Files and directories held in tmpfs. Every Invocation it is handed to
@@ -381,11 +384,11 @@ impl Counter {
     }
 }
 
-/// One file's bytes, counted against its Tmpfs's space, with the file's
-/// inode, for as long as they live, which outlasts the file's name while
-/// a handle holds them.
+/// One file's pages, counted against its Tmpfs's space by the bytes they hold,
+/// with the file's inode, for as long as they live, which outlasts the file's
+/// name while a handle holds them.
 struct Content {
-    bytes: Vec<u8>,
+    pages: Pages,
     space: Arc<Space>,
     times: Times,
     dev: u64,
@@ -399,18 +402,18 @@ impl Content {
     fn seed(bytes: Vec<u8>, tree: &Tree) -> Arc<Mutex<Self>> {
         tree.space.bytes.add(bytes.len());
         tree.space.inodes.add(1);
-        Self::new(bytes, tree)
+        Self::new(bytes.into(), tree)
     }
 
     /// An empty file the guest creates, refused once no inode is left.
     fn create(tree: &Tree) -> Result<Arc<Mutex<Self>>, Errno> {
         tree.space.inodes.take(1)?;
-        Ok(Self::new(Vec::new(), tree))
+        Ok(Self::new(Pages::default(), tree))
     }
 
-    fn new(bytes: Vec<u8>, tree: &Tree) -> Arc<Mutex<Self>> {
+    fn new(pages: Pages, tree: &Tree) -> Arc<Mutex<Self>> {
         Arc::new(Mutex::new(Self {
-            bytes,
+            pages,
             space: tree.space.clone(),
             times: Times::now(),
             dev: tree.dev,
@@ -421,58 +424,69 @@ impl Content {
 
     fn getattr(&self) -> Kstat {
         self.times.report(
-            Kstat::new(FileType::RegFile, self.bytes.len() as u64)
+            Kstat::new(FileType::RegFile, self.pages.size())
                 .with_identity(self.dev, self.ino)
                 .with_nlink(self.names),
         )
     }
 
-    /// Resize to `len`, refusing a growth past the space left or past what
-    /// can be allocated, rather than aborting the host process.
-    fn resize(&mut self, len: usize) -> Result<(), Errno> {
-        let size = self.bytes.len();
-        let growth = len.saturating_sub(size);
-        if growth > 0 {
-            self.space.bytes.take(growth)?;
-            let outcome = match self.bytes.try_reserve_exact(growth) {
-                Ok(()) => self.zero_to(len),
-                Err(_) => Err(Errno::StorageFull),
-            };
-            if let Err(errno) = outcome {
-                self.bytes.truncate(size);
-                self.bytes.shrink_to(size);
-                self.space.bytes.give(growth);
-                return Err(errno);
-            }
+    fn setattr(&mut self, attr: &Iattr) -> Result<(), Errno> {
+        if let Some(size) = attr.size {
+            self.resize(size)?;
         }
-        self.space.bytes.give(size.saturating_sub(len));
-        self.bytes.truncate(len);
-        self.bytes.shrink_to(len);
+        self.times.apply(attr);
         Ok(())
     }
 
-    /// Zero the file out to `len`, answering EINTR between two steps once
-    /// the run is to stop, as `shmem_fallocate` looks for a signal between
-    /// two pages. Its caller undoes what was made, as that does.
-    fn zero_to(&mut self, len: usize) -> Result<(), Errno> {
-        loop {
-            let next = self.bytes.len().saturating_add(ZERO_STEP_BYTES).min(len);
-            self.bytes.resize(next, 0);
-            if next == len {
-                return Ok(());
-            }
-            crate::sched::stop_if_fatal()?;
+    /// Resize to `size`. What a growth adds is a hole and takes no space, but the
+    /// short page it leaves behind is filled out, as `ffs_balloc_ufs2` extends a
+    /// fragment first.
+    fn resize(&mut self, size: u64) -> Result<(), Errno> {
+        if size > self.pages.size() {
+            return self.account(&(size..size), |pages| pages.grow(size));
         }
+        let held = self.pages.held_bytes();
+        self.pages.truncate(size);
+        self.space.bytes.give(held - self.pages.held_bytes());
+        Ok(())
+    }
+
+    fn write(&mut self, buf: &[u8], start: u64) -> Result<usize, Errno> {
+        if buf.is_empty() {
+            return Ok(0);
+        }
+        let end = start
+            .checked_add(buf.len() as u64)
+            .ok_or(Errno::InvalidInput)?;
+        self.account(&(start..end), |pages| pages.write(start, buf))?;
+        self.times.touch();
+        Ok(buf.len())
+    }
+
+    /// Make a change over `range` through `change`, its space taken before
+    /// anything is made and given back if the host has no memory for it, as
+    /// `shmem_inode_acct_blocks` goes before a folio is allocated. A refusal
+    /// answers ENOSPC rather than aborting the host process. A change needing no more
+    /// takes none, as a Host App may seed files past the limit.
+    fn account(
+        &mut self,
+        range: &Range<u64>,
+        change: impl FnOnce(&mut Pages) -> Result<(), TryReserveError>,
+    ) -> Result<(), Errno> {
+        let growth = self.pages.growth(range);
+        if growth > 0 {
+            self.space.bytes.take(growth)?;
+        }
+        change(&mut self.pages).map_err(|_| {
+            self.space.bytes.give(growth);
+            Errno::StorageFull
+        })
     }
 }
 
-/// The bytes a growing file zeroes between two looks at whether its run is
-/// to stop.
-const ZERO_STEP_BYTES: usize = 1 << 20;
-
 impl Drop for Content {
     fn drop(&mut self) {
-        self.space.bytes.give(self.bytes.len());
+        self.space.bytes.give(self.pages.held_bytes());
         self.space.inodes.give(1);
     }
 }
@@ -481,10 +495,11 @@ impl Drop for Content {
 /// each 4 KiB page the bytes span, as a tmpfs counts one page to each
 /// file, and one for the root.
 fn inodes_for(bytes: Option<usize>) -> Option<usize> {
-    bytes.map(|bytes| bytes.div_ceil(PAGE).saturating_add(1))
+    bytes.map(|bytes| {
+        let pages = (bytes as u64).div_ceil(PAGE_SIZE);
+        usize::try_from(pages).map_or(usize::MAX, |pages| pages.saturating_add(1))
+    })
 }
-
-const PAGE: usize = 4096;
 
 /// The size a tmpfs counts for each name a directory holds.
 const BOGO_DIRENT_SIZE: u64 = 20;
@@ -855,13 +870,7 @@ impl InodeOperations for TmpfsRegular {
     }
 
     fn setattr(&self, _dentry: &Dentry, attr: &Iattr) -> Result<(), Errno> {
-        let mut data = lock(&self.data);
-        if let Some(len) = attr.size {
-            let len = usize::try_from(len).map_err(|_| Errno::InvalidInput)?;
-            data.resize(len)?;
-        }
-        data.times.apply(attr);
-        Ok(())
+        lock(&self.data).setattr(attr)
     }
 
     fn open(&self, _dentry: &Dentry, _how: &OpenHow) -> Result<Box<dyn FileOperations>, Errno> {
@@ -890,19 +899,6 @@ fn lock(data: &Mutex<Content>) -> MutexGuard<'_, Content> {
     data.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-fn write(data: &mut Content, buf: &[u8], start: usize) -> Result<usize, Errno> {
-    if buf.is_empty() {
-        return Ok(0);
-    }
-    let end = start.checked_add(buf.len()).ok_or(Errno::InvalidInput)?;
-    if data.bytes.len() < end {
-        data.resize(end)?;
-    }
-    data.bytes[start..end].copy_from_slice(buf);
-    data.times.touch();
-    Ok(buf.len())
-}
-
 /// An open file of a Tmpfs, sharing its bytes with every other handle on
 /// the same path.
 pub(crate) struct TmpfsFile {
@@ -910,6 +906,8 @@ pub(crate) struct TmpfsFile {
 }
 
 impl FileOperations for TmpfsFile {
+    /// A seek for data passes over holes, as `shmem_file_llseek` answers one
+    /// itself and leaves the rest to `generic_file_llseek_size`.
     fn llseek(
         &mut self,
         dentry: &Dentry,
@@ -917,16 +915,17 @@ impl FileOperations for TmpfsFile {
         offset: i64,
         whence: Whence,
     ) -> Result<u64, Errno> {
-        generic_file_llseek(dentry, pos, offset, whence)
+        if whence != Whence::Data {
+            return generic_file_llseek(dentry, pos, offset, whence);
+        }
+        u64::try_from(offset)
+            .ok()
+            .and_then(|from| lock(&self.data).pages.seek_data(from))
+            .ok_or(Errno::NoSuchDeviceOrAddress)
     }
 
     fn read_iter(&mut self, iocb: &mut Kiocb, buf: &mut [u8]) -> Result<usize, Errno> {
-        let data = &lock(&self.data).bytes;
-        let start = usize::try_from(iocb.pos)
-            .unwrap_or(usize::MAX)
-            .min(data.len());
-        let read = buf.len().min(data.len() - start);
-        buf[..read].copy_from_slice(&data[start..start + read]);
+        let read = lock(&self.data).pages.read(iocb.pos, buf);
         iocb.pos += read as u64;
         Ok(read)
     }
@@ -936,12 +935,12 @@ impl FileOperations for TmpfsFile {
     fn write_iter(&mut self, iocb: &mut Kiocb, buf: &[u8]) -> Result<usize, Errno> {
         let mut data = lock(&self.data);
         let start = if iocb.append {
-            data.bytes.len()
+            data.pages.size()
         } else {
-            usize::try_from(iocb.pos).map_err(|_| Errno::InvalidInput)?
+            iocb.pos
         };
-        let written = write(&mut data, buf, start)?;
-        iocb.pos = (start + written) as u64;
+        let written = data.write(buf, start)?;
+        iocb.pos = start + written as u64;
         drop(data);
         crate::vfs::generic_write_sync(self, iocb, written)
     }
@@ -1125,27 +1124,6 @@ mod tests {
         );
     }
 
-    // @behavior FS-245
-    #[test]
-    fn a_file_growing_in_a_run_that_is_to_stop_answers_eintr_and_keeps_nothing() {
-        let tmpfs = Tmpfs::new();
-        let content = Content::create(&tmpfs.tree).expect("the file must make");
-        let mut data = lock(&content);
-        let grown = crate::sched::testing::run_task(Some(std::time::Instant::now()), || {
-            data.resize(4 * ZERO_STEP_BYTES)
-        });
-        assert_eq!(
-            (
-                grown,
-                data.bytes.len(),
-                tmpfs.tree.space.bytes.used.load(Ordering::Relaxed)
-            ),
-            (Err(Errno::Interrupted), 0, 0),
-            "a Tmpfs file grown by 4 MiB in a run past its deadline must answer EINTR, stay \
-             empty, and count no space"
-        );
-    }
-
     // The space a Tmpfs counts is what bounds the host's memory, and a count
     // alone cannot tell, so only what the file still holds on to can.
     // @behavior FS-149
@@ -1154,12 +1132,14 @@ mod tests {
         let tmpfs = Tmpfs::new();
         let content = Content::create(&tmpfs.tree).expect("the file must make");
         let mut data = lock(&content);
-        data.resize(1 << 20).expect("the file must grow");
+        data.write(&vec![b'x'; 1 << 20], 0)
+            .expect("the file must fill");
         data.resize(16).expect("the file must shrink");
-        assert!(
-            data.bytes.capacity() < 1 << 20,
-            "Content::resize down to 16 bytes from 1 MiB must let go of the rest, holding {}",
-            data.bytes.capacity()
+        assert_eq!(
+            data.pages.allocated(),
+            16,
+            "a file of 1 MiB cut to 16 bytes through Content::resize must let go of the memory \
+             the rest took"
         );
     }
 
@@ -1433,14 +1413,14 @@ mod tests {
     #[test]
     fn a_tmpfs_holds_its_default_size() {
         let tmpfs = at(Tmpfs::new());
-        let _file = writable(&tmpfs, "file");
+        let mut file = writable(&tmpfs, "file");
         let mib_4 = 4 * 1024 * 1024;
         assert_eq!(
             (
-                tmpfs.truncate("file", mib_4),
-                tmpfs.truncate("file", mib_4 + 1)
+                file.write_iter(&mut Kiocb::new(0), &vec![b'x'; mib_4]),
+                file.write_iter(&mut Kiocb::new(mib_4 as u64), b"x")
             ),
-            (Ok(()), Err(Errno::StorageFull)),
+            (Ok(mib_4), Err(Errno::StorageFull)),
             "a Tmpfs given no limit through Tmpfs::new must hold 4 MiB and refuse a byte more"
         );
     }
@@ -1449,10 +1429,10 @@ mod tests {
     #[test]
     fn a_tmpfs_without_a_size_grows_past_the_default() {
         let tmpfs = at(Tmpfs::new().with_size(None));
-        let _file = writable(&tmpfs, "file");
+        let past = Tmpfs::DEFAULT_SIZE + 1;
         assert_eq!(
-            tmpfs.truncate("file", Tmpfs::DEFAULT_SIZE as u64 + 1),
-            Ok(()),
+            writable(&tmpfs, "file").write_iter(&mut Kiocb::new(0), &vec![b'x'; past]),
+            Ok(past),
             "a Tmpfs given no limit through Tmpfs::with_size(None) must grow past 4 MiB"
         );
     }
@@ -1472,29 +1452,174 @@ mod tests {
         );
     }
 
-    // A length past `isize::MAX` is one no allocator can hand out, so the
-    // refusal does not depend on how much the host has free.
-    // @behavior FS-026
+    /// What `path` holds of `len` bytes from `pos`.
+    fn read_at(fs: &KernPath, path: &str, pos: u64, len: usize) -> Vec<u8> {
+        let how = OpenHow {
+            read: true,
+            ..OpenHow::default()
+        };
+        let mut buf = vec![b'?'; len];
+        let read = fs
+            .open(path, &how)
+            .and_then(|mut file| file.read_iter(&mut Kiocb::new(pos), &mut buf))
+            .expect("the file must read");
+        buf.truncate(read);
+        buf
+    }
+
+    // @behavior FS-261
     #[test]
-    fn a_file_grown_past_what_can_be_allocated_is_refused() {
-        let tmpfs: Tmpfs = [("file", "x")].into_iter().collect();
-        let tmpfs = at(tmpfs.with_size(None));
+    fn a_file_past_a_tmpfs_size_takes_a_write_over_what_it_holds() {
+        let tmpfs: Tmpfs = [("file", "x".repeat(100))].into_iter().collect();
+        let tmpfs = at(tmpfs.with_size(Some(10)));
         let mut file = writable(&tmpfs, "file");
-        let unallocatable = isize::MAX as u64 + 1;
         assert_eq!(
             (
-                tmpfs.truncate("file", unallocatable),
-                file.write_iter(&mut Kiocb::new(unallocatable), b"x"),
-                read_all(&tmpfs, "file")
+                file.write_iter(&mut Kiocb::new(0), b"y"),
+                file.write_iter(&mut Kiocb::new(100), b"y")
+            ),
+            (Ok(1), Err(Errno::StorageFull)),
+            "a file seeded with 100 bytes in a Tmpfs of 10 must take a write over a byte it \
+             holds, which needs no more room, and refuse one past its end with ENOSPC"
+        );
+    }
+
+    // @behavior FS-256
+    #[test]
+    fn a_hole_takes_none_of_a_tmpfs_size() {
+        let tmpfs = at(Tmpfs::new().with_size(Some(3 * 4096)).with_nr_inodes(None));
+        let far = 1 << 40;
+        drop(writable(&tmpfs, "extended"));
+        assert_eq!(
+            (
+                tmpfs.truncate("extended", far),
+                writable(&tmpfs, "written").write_iter(&mut Kiocb::new(far), b"x"),
+                writable(&tmpfs, "rest").write_iter(&mut Kiocb::new(0), &[b'x'; 2 * 4096]),
+            ),
+            (Ok(()), Ok(1), Ok(2 * 4096)),
+            "a Tmpfs of 12 KiB must take a file extended to 1 TiB and one written a byte there, \
+             and still have room for 8 KiB"
+        );
+        assert_eq!(
+            (
+                tmpfs.vfs_lstat("extended").map(|stat| stat.size),
+                read_at(&tmpfs, "extended", far - 5000, 9000),
+                read_at(&tmpfs, "written", far - 2, 9000),
+            ),
+            (Ok(far), vec![0; 5000], vec![0, 0, b'x']),
+            "a Tmpfs file must report the size it was extended to and read zeros where nothing \
+             was written"
+        );
+    }
+
+    // @behavior FS-257
+    #[test]
+    fn a_write_into_a_hole_takes_the_room_of_its_page() {
+        let tmpfs = at(Tmpfs::new().with_size(Some(4096)).with_nr_inodes(None));
+        let mut file = writable(&tmpfs, "file");
+        file.write_iter(&mut Kiocb::new(2 * 4096), &[b'x'; 4096])
+            .expect("the last page must fit");
+        assert_eq!(
+            (
+                file.write_iter(&mut Kiocb::new(5), b"y"),
+                read_at(&tmpfs, "file", 0, 8193)
             ),
             (
                 Err(Errno::StorageFull),
-                Err(Errno::StorageFull),
-                b"x".to_vec()
+                [vec![0; 8192], vec![b'x']].concat()
             ),
-            "a length no allocator can hand out through TmpfsRegular::setattr and TmpfsFile::write_iter must \
-             answer StorageFull rather than abort"
+            "a byte written into the hole of a Tmpfs file whose size is spent must answer ENOSPC \
+             and leave the hole reading zeros"
         );
+    }
+
+    // @behavior FS-258
+    #[test]
+    fn a_file_outgrowing_its_last_page_takes_the_rest_of_it() {
+        let tmpfs = at(Tmpfs::new().with_size(Some(100)).with_nr_inodes(None));
+        let mut file = writable(&tmpfs, "file");
+        file.write_iter(&mut Kiocb::new(0), &[b'x'; 100])
+            .expect("the file must fit");
+        assert_eq!(
+            (
+                tmpfs.truncate("file", 5000),
+                file.write_iter(&mut Kiocb::new(5000), b"y"),
+                tmpfs.vfs_lstat("file").map(|stat| stat.size),
+            ),
+            (Err(Errno::StorageFull), Err(Errno::StorageFull), Ok(100)),
+            "a Tmpfs file of 100 bytes filling its size must refuse to grow past its page with \
+             ENOSPC, by a truncate or a write, and keep its size"
+        );
+    }
+
+    // @behavior FS-259
+    #[test]
+    fn a_file_cut_short_and_extended_again_reads_zeros() {
+        let tmpfs = at(Tmpfs::new());
+        writable(&tmpfs, "file")
+            .write_iter(&mut Kiocb::new(0), &[b'x'; 9000])
+            .expect("the file must fit");
+        tmpfs.truncate("file", 4100).expect("the file must shrink");
+        tmpfs.truncate("file", 9000).expect("the file must grow");
+        assert_eq!(
+            read_at(&tmpfs, "file", 0, 9001),
+            [vec![b'x'; 4100], vec![0; 4900]].concat(),
+            "a Tmpfs file of 9000 bytes cut to 4100 and extended back must read zeros past 4100"
+        );
+    }
+
+    // Any order of writes and resizes leaves a file reading as one buffer would, and
+    // counting the bytes of the pages it holds, each whole but the last.
+    // @behavior FS-256
+    #[test]
+    fn a_tmpfs_file_reads_as_one_buffer_would() {
+        let tmpfs = Tmpfs::new().with_size(None);
+        let content = Content::create(&tmpfs.tree).expect("the file must make");
+        let mut data = lock(&content);
+        let mut model: Vec<u8> = Vec::new();
+        let mut seed = 0x9E37_79B9_7F4A_7C15_u64;
+        let mut below = |bound: u64| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed % bound
+        };
+        let index = |at: u64| usize::try_from(at).expect("within the pages the test spans");
+        for step in 0..4000_u32 {
+            let (at, len) = (below(8 * 4096), below(3 * 4096));
+            let (from, count) = (index(at), index(len));
+            if below(4) == 0 {
+                data.resize(at).expect("no size bounds it");
+                model.resize(from, 0);
+            } else if count > 0 {
+                let bytes = vec![step.to_le_bytes()[0] | 1; count];
+                data.write(&bytes, at).expect("no size bounds it");
+                model.resize(model.len().max(from + count), 0);
+                model[from..from + count].copy_from_slice(&bytes);
+            }
+            let mut read = vec![b'?'; model.len() + 1];
+            let pos = index(below(8 * 4096));
+            let mut part = vec![b'?'; count];
+            let partial = data.pages.read(pos as u64, &mut part);
+            let expected: Vec<u8> = model.iter().copied().skip(pos).take(count).collect();
+            assert_eq!(
+                (
+                    data.pages.read(0, &mut read),
+                    &read[..model.len()],
+                    &part[..partial]
+                ),
+                (model.len(), &model[..], &expected[..]),
+                "a Tmpfs file must read what was last written to it, at step {step}"
+            );
+            assert_eq!(
+                (
+                    tmpfs.tree.space.bytes.used.load(Ordering::Relaxed),
+                    data.pages.allocated()
+                ),
+                (data.pages.held_bytes(), data.pages.held_bytes()),
+                "a Tmpfs must count the memory its file's pages hold, at step {step}"
+            );
+        }
     }
 
     #[test]

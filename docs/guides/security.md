@@ -91,7 +91,7 @@ leaves the host exposed in its own way.
 | `open_file_limit`, with a network | sockets bounded only by `open_connection_limit`, and host memory for each header list and request |
 | `open_connection_limit` | host sockets bounded only by the process's limit, none by default |
 | `connection_limit` | a run dialing and looking names up again and again, each closed connection making room |
-| a `Tmpfs`'s `size:` | host memory without bound; one write far past a file's end fills the gap |
+| a `Tmpfs`'s `size:` | host memory without bound, for every byte it writes |
 | a `Tmpfs`'s `nr_inodes:` | an entry for every file and directory it makes |
 
 An uncapped output is the sharpest: a guest writing one buffer in a loop grows the

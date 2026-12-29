@@ -27,7 +27,7 @@ use super::path::OverlayPath;
 use super::super::{Errno, FileOperations, FileType, Filesystem, Kiocb};
 use crate::cred::Cred;
 use crate::sched::stop_if_fatal;
-use crate::vfs::{Dentry, Identity};
+use crate::vfs::{Dentry, Identity, Whence};
 
 /// The directories of the upper Tmpfs holding the view's changes and the
 /// changes being built, as overlayfs's `upperdir` and `workdir`.
@@ -109,26 +109,40 @@ fn presence_of(dir: &OverlayPath, name: &str) -> Result<Presence, Errno> {
     }
 }
 
-/// Copy the `len` bytes the lower file held when asked, a chunk at a time, as
-/// `ovl_copy_up_file` does: a signal is handled between chunks, a run past its
-/// deadline or interrupted stops there with EINTR, and a file that ended
-/// sooner stops the copy.
-fn copy_whole(
+/// Copy the data in the `len` bytes the lower file held when asked, a chunk at a
+/// time, as `ovl_copy_up_file` does: a hole is skipped where the lower file, which
+/// `dentry` names, says one is, a signal is handled between chunks, a run past its
+/// deadline or interrupted stops there with EINTR, and a file that ended sooner
+/// stops the copy.
+fn copy_data(
     source: &mut dyn FileOperations,
+    dentry: &Dentry,
     target: &mut dyn FileOperations,
     len: u64,
 ) -> Result<(), Errno> {
     let mut buf = vec![0; 64 * 1024];
     let (mut from, mut to) = (Kiocb::new(0), Kiocb::new(0));
-    let mut left = len;
-    while left > 0 {
+    let mut skip_hole = true;
+    while from.pos < len {
         stop_if_fatal()?;
-        let chunk = buf.len().min(usize::try_from(left).unwrap_or(usize::MAX));
+        if skip_hole {
+            let offset = i64::try_from(from.pos).map_err(|_| Errno::InvalidInput)?;
+            match source.llseek(dentry, from.pos, offset, Whence::Data) {
+                Ok(data) if data > from.pos => {
+                    (from.pos, to.pos) = (data, data);
+                    continue;
+                }
+                Ok(_) => {}
+                Err(Errno::NoSuchDeviceOrAddress) => return Ok(()),
+                Err(_) => skip_hole = false,
+            }
+        }
+        let left = usize::try_from(len - from.pos).unwrap_or(usize::MAX);
+        let chunk = buf.len().min(left);
         let read = source.read_iter(&mut from, &mut buf[..chunk])?;
         if read == 0 {
             return Ok(());
         }
-        left -= read as u64;
         let mut written = 0;
         while written < read {
             match target.write_iter(&mut to, &buf[written..read])? {
