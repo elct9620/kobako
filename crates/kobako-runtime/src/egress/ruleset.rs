@@ -5,6 +5,7 @@
 
 use std::fmt;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
+use std::sync::Arc;
 
 use super::{
     Action, Addresses, Endpoint, EntryError, HttpRule, Protocol, Scheme, ensure_nonzero_port,
@@ -331,7 +332,6 @@ fn is_within_net(ip: IpAddr, net: IpAddr, prefix: u8) -> bool {
     }
 }
 
-#[derive(Clone)]
 struct Rule {
     host: Pattern,
     port: u16,
@@ -441,9 +441,11 @@ impl Rule {
     }
 }
 
-/// Every endpoint one Invocation's entries let the guest reach.
+/// Every endpoint one Invocation's entries let the guest reach. Each is shared
+/// with the rulesets a request narrows this one to, which the guest asks for
+/// as often as it sends one.
 pub struct Ruleset {
-    rules: Vec<Rule>,
+    rules: Vec<Arc<Rule>>,
 }
 
 impl Ruleset {
@@ -494,13 +496,13 @@ impl Ruleset {
                     )));
                 }
                 endpoint.rules.iter().try_for_each(HttpRule::validate)?;
-                Ok(Rule {
+                Ok(Arc::new(Rule {
                     host,
                     port: endpoint.port,
                     protocol: endpoint.protocol,
                     addresses,
                     rules: endpoint.rules,
-                })
+                }))
             })
             .collect::<Result<_, EntryError>>()?;
         Ok(Self { rules })
@@ -1016,18 +1018,21 @@ mod tests {
                 admit("api.example.com", "GET", "/repos/a/secrets/"),
                 admit("api.example.com", "GET", "/repos/a/SECRETS"),
                 admit("api.example.com", "GET", "/STATUS"),
+                admit("api.example.com", "GET", "/status-page"),
+                admit("api.example.com", "GET", "/my-status"),
+                admit("api.example.com", "GET", "/repos-old/a"),
                 admit("open.example.com", "PUT", "/anything/at/all"),
             ],
             [
                 true, false, true, false, false, false, false, false, false, true, false, false,
-                false, true
+                false, false, false, false, true
             ],
             "http endpoints must pass only a request their rules allow and none denies, refuse a \
              path servers may split or normalize differently (a . segment, an empty one, an \
              encoded unreserved character) while passing an encoded space and a trailing slash, \
              refuse a denied path however a lenient server spells it (a trailing slash, another \
-             case) while an allow matches exactly, and pass any request to an endpoint with no \
-             rules"
+             case) while an allow matches exactly, never a segment holding more than its text, \
+             and pass any request to an endpoint with no rules"
         );
     }
 

@@ -494,9 +494,9 @@ impl HttpRule {
 enum PatternSegment<'a> {
     /// `**`, which takes any number of segments.
     AnyNumber,
-    /// The texts a segment holds in turn, any text standing between two, so a
-    /// lone `*` is two empty ones.
-    Texts(Vec<Cow<'a, [u8]>>),
+    /// The texts a segment holds in turn, the first and those after each `*`,
+    /// any text standing between two, so a lone `*` is two empty ones.
+    Texts(Cow<'a, [u8]>, Vec<Cow<'a, [u8]>>),
 }
 
 impl<'a> PatternSegment<'a> {
@@ -505,21 +505,23 @@ impl<'a> PatternSegment<'a> {
     fn new(own: &'a str, read: fn(&'a str) -> Cow<'a, [u8]>) -> Self {
         match own {
             "**" => Self::AnyNumber,
-            _ => Self::Texts(own.split('*').map(read).collect()),
+            _ => {
+                let mut texts = own.split('*').map(read);
+                Self::Texts(texts.next().unwrap_or_default(), texts.collect())
+            }
         }
     }
 }
 
-/// Whether `segment` holds `texts` in turn, from its start to its end. Each is
-/// taken where it first stands, so it is walked once for each.
-fn holds_in_turn(texts: &[Cow<'_, [u8]>], segment: &[u8]) -> bool {
-    let (first, last, between) = match texts {
-        [first, between @ .., last] => (first, last, between),
-        [only] => return **only == *segment,
-        [] => return false,
+/// Whether `segment` holds `first` and then `others` in turn, from its start
+/// to its end. Each is taken where it first stands, so it is walked once for
+/// each.
+fn holds_in_turn(first: &[u8], others: &[Cow<'_, [u8]>], segment: &[u8]) -> bool {
+    let Some((last, between)) = others.split_last() else {
+        return first == segment;
     };
     let Some(mut rest) = segment
-        .strip_prefix(&**first)
+        .strip_prefix(first)
         .and_then(|rest| rest.strip_suffix(&**last))
     else {
         return false;
@@ -554,7 +556,9 @@ fn glob_matches<'a>(pattern: &'a str, path: &'a str, read: fn(&'a str) -> Cow<'a
                 last_any = Some((at + 1, segment));
                 at += 1;
             }
-            Some(PatternSegment::Texts(texts)) if holds_in_turn(texts, &path[segment]) => {
+            Some(PatternSegment::Texts(first, others))
+                if holds_in_turn(first, others, &path[segment]) =>
+            {
                 at += 1;
                 segment += 1;
             }
