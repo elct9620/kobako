@@ -8,6 +8,8 @@ use std::fs;
 use std::io;
 #[cfg(unix)]
 use std::os::unix::ffi::OsStrExt;
+use std::rc::Rc;
+use std::vec;
 
 /// The `File::Constants` matching flags, with CRuby's values on Linux. A glob
 /// reads only `FNM_NOESCAPE` and `FNM_DOTMATCH`; Linux matches case
@@ -66,19 +68,18 @@ pub(super) fn glob(
             None => (&b""[..], &spelling[..]),
         };
         let mut walk = Walk {
-            nodes: compile(rest, options.escape),
             base: base.filter(|base| root.is_empty() && !base.is_empty()),
             options,
             paths: &mut paths,
             error: None,
         };
         let start = Place {
-            path: root,
+            path: root.into(),
             joined: walk.base.is_some(),
             known: false,
             listed: false,
         };
-        walk.visit(start, &[0]);
+        walk.run(Step::new(start, rest, options));
         if let Some(error) = walk.error {
             return Err(error);
         }
@@ -87,44 +88,68 @@ pub(super) fn glob(
 }
 
 /// Each pattern `pattern`'s braces spell, in order, as `ruby_brace_expand`
-/// spells them; a pattern whose brace never closes spells none.
+/// spells them; a pattern whose brace never closes spells none. Those whose
+/// braces are not all spelled wait here rather than on the guest's stack, so
+/// no depth of nesting uses it up.
 fn brace_expand(pattern: &[u8], escape: bool) -> Vec<Vec<u8>> {
-    let (mut lbrace, mut rbrace, mut nest, mut i) = (None, None, 0usize, 0);
+    let mut spellings = Vec::new();
+    let mut unspelled = vec![pattern.to_vec()];
+    while let Some(pattern) = unspelled.pop() {
+        match find_first_brace(&pattern, escape) {
+            FirstBrace::None => spellings.push(pattern),
+            FirstBrace::Unclosed => {}
+            FirstBrace::Closed(lbrace, rbrace) => {
+                let alternatives = alternatives(&pattern, lbrace, rbrace, escape);
+                unspelled.extend(alternatives.into_iter().rev());
+            }
+        }
+    }
+    spellings
+}
+
+/// Where a pattern's first brace opens, and where it closes.
+enum FirstBrace {
+    None,
+    Unclosed,
+    Closed(usize, usize),
+}
+
+fn find_first_brace(pattern: &[u8], escape: bool) -> FirstBrace {
+    let (mut lbrace, mut nest, mut i) = (None, 0usize, 0);
     while i < pattern.len() {
-        match pattern[i] {
-            b'{' => {
-                if nest == 0 && lbrace.is_none() {
-                    lbrace = Some(i);
-                }
+        match (pattern[i], lbrace) {
+            (b'{', _) => {
+                lbrace.get_or_insert(i);
                 nest += 1;
             }
-            b'}' if lbrace.is_some() => {
+            (b'}', Some(lbrace)) => {
                 nest -= 1;
                 if nest == 0 {
-                    rbrace = Some(i);
-                    break;
+                    return FirstBrace::Closed(lbrace, i);
                 }
             }
-            b'\\' if escape => i += 1,
+            (b'\\', _) if escape => i += 1,
             _ => {}
         }
         i += 1;
     }
-    let (Some(lbrace), Some(rbrace)) = (lbrace, rbrace) else {
-        return match lbrace {
-            Some(_) => Vec::new(),
-            None => vec![pattern.to_vec()],
-        };
-    };
+    match lbrace {
+        Some(_) => FirstBrace::Unclosed,
+        None => FirstBrace::None,
+    }
+}
+
+/// `pattern` with the brace from `lbrace` to `rbrace` replaced by each of its
+/// alternatives in turn.
+fn alternatives(pattern: &[u8], lbrace: usize, rbrace: usize, escape: bool) -> Vec<Vec<u8>> {
     let (prefix, suffix) = (&pattern[..lbrace], &pattern[rbrace + 1..]);
-    let mut spellings = Vec::new();
+    let mut alternatives = Vec::new();
     let mut start = lbrace + 1;
     let (mut nest, mut i) = (0usize, start);
     while i <= rbrace {
         match pattern[i] {
             b',' | b'}' if nest == 0 => {
-                let alternative = [prefix, &pattern[start..i], suffix].concat();
-                spellings.extend(brace_expand(&alternative, escape));
+                alternatives.push([prefix, &pattern[start..i], suffix].concat());
                 start = i + 1;
             }
             b'{' => nest += 1,
@@ -134,7 +159,7 @@ fn brace_expand(pattern: &[u8], escape: bool) -> Vec<Vec<u8>> {
         }
         i += 1;
     }
-    spellings
+    alternatives
 }
 
 /// One step of a compiled pattern, as `glob_make_pattern` classifies it.
@@ -335,9 +360,9 @@ fn bracket(pattern: &[u8], start: usize, ch: u32, options: Options) -> Option<us
 }
 
 /// Where a walk stands, as an answer spells it.
-#[derive(Clone, Copy)]
-struct Place<'a> {
-    path: &'a [u8],
+#[derive(Clone)]
+struct Place {
+    path: Rc<[u8]>,
     /// A separator goes between `path` and what is joined onto it.
     joined: bool,
     /// `path` is known to exist.
@@ -346,22 +371,99 @@ struct Place<'a> {
     listed: bool,
 }
 
-impl Place<'_> {
+impl Place {
     /// `name` joined onto the path. A name beneath the base is spelled
     /// without the separator after it.
-    fn join(&self, name: &[u8]) -> Vec<u8> {
+    fn join(&self, name: &[u8]) -> Rc<[u8]> {
         if self.joined && !self.path.is_empty() {
-            [self.path, b"/", name].concat()
+            [&self.path, &b"/"[..], name].concat().into()
         } else {
-            [self.path, name].concat()
+            [&self.path, name].concat().into()
+        }
+    }
+}
+
+/// A place the walk goes to, and the nodes of a pattern to meet there.
+struct Step {
+    nodes: Rc<[Node]>,
+    pending: Vec<usize>,
+    place: Place,
+}
+
+impl Step {
+    /// Meet the whole of `pattern` from `place` on.
+    fn new(place: Place, pattern: &[u8], options: Options) -> Self {
+        Step {
+            nodes: compile(pattern, options.escape).into(),
+            pending: vec![0],
+            place,
+        }
+    }
+}
+
+/// The steps that go on from a place, each made as the walk comes to it.
+struct Frame {
+    nodes: Rc<[Node]>,
+    place: Place,
+    children: Children,
+}
+
+enum Children {
+    /// To each entry one of the nodes meets.
+    Entries(Vec<usize>, vec::IntoIter<(Vec<u8>, bool)>),
+    /// To the name each of the nodes spells.
+    Plain(vec::IntoIter<usize>),
+    /// From the same place, with each pattern the braces spell.
+    Spellings(vec::IntoIter<Vec<u8>>),
+}
+
+impl Frame {
+    fn is_empty(&self) -> bool {
+        match &self.children {
+            Children::Entries(_, entries) => entries.len() == 0,
+            Children::Plain(nodes) => nodes.len() == 0,
+            Children::Spellings(spellings) => spellings.len() == 0,
+        }
+    }
+
+    fn next_step(&mut self, options: Options) -> Option<Step> {
+        match &mut self.children {
+            Children::Entries(here, entries) => entries.find_map(|(name, real_dir)| {
+                let pending = next_nodes(&self.nodes, here, &name, real_dir, options);
+                (!pending.is_empty()).then(|| Step {
+                    nodes: self.nodes.clone(),
+                    pending,
+                    place: Place {
+                        path: self.place.join(&name),
+                        joined: true,
+                        known: true,
+                        listed: true,
+                    },
+                })
+            }),
+            Children::Plain(nodes) => nodes.find_map(|node| {
+                let Node::Plain(segment) = &self.nodes[node] else {
+                    return None;
+                };
+                Some(Step {
+                    nodes: self.nodes.clone(),
+                    pending: vec![node + 1],
+                    place: Place {
+                        path: self.place.join(&unescape(segment, options.escape)),
+                        joined: true,
+                        known: false,
+                        listed: self.place.listed,
+                    },
+                })
+            }),
+            Children::Spellings(spellings) => spellings
+                .next()
+                .map(|spelling| Step::new(self.place.clone(), &spelling, options)),
         }
     }
 }
 
 struct Walk<'a> {
-    /// The pattern's nodes, then those of each brace being expanded where the
-    /// walk met it.
-    nodes: Vec<Node>,
     /// The directory a relative pattern is read from, when one is given.
     base: Option<&'a [u8]>,
     options: Options,
@@ -402,8 +504,9 @@ impl Walk<'_> {
     /// listing, and there only when `**/` is not pending or `FNM_DOTMATCH` is
     /// given, as `glob_helper`'s `skipdot` keeps a walk from answering each
     /// directory again as its own `.`.
-    fn entries(&mut self, place: Place<'_>, recursive: bool) -> Vec<(Vec<u8>, bool)> {
-        let listing = match host_os_str(&self.host_path(place.path)).and_then(super::read_entries) {
+    fn entries(&mut self, place: &Place, recursive: bool) -> Vec<(Vec<u8>, bool)> {
+        let listing = match host_os_str(&self.host_path(&place.path)).and_then(super::read_entries)
+        {
             Ok(listing) => listing,
             Err(err)
                 if matches!(
@@ -431,47 +534,79 @@ impl Walk<'_> {
         entries
     }
 
-    /// Meet each of the `pending` nodes at `place`, as `glob_helper` does:
-    /// expand the braces that no entry's name can settle, answer the ends
-    /// reached, then the entries the segments match, each walked in turn.
-    /// Expanding goes on with the first node pending alone, as `glob_helper`
-    /// does, so the paths any other would have met are not answered.
-    fn visit(&mut self, place: Place<'_>, pending: &[usize]) {
-        if self.error.is_some() {
-            return;
+    /// Walk from `step` on, each step whole before the one beside it. The
+    /// steps still to take wait here rather than on the guest's stack, so no
+    /// depth of directories or of pattern uses it up. A frame goes before its
+    /// last step is walked, so one path's length holds no frames.
+    fn run(&mut self, step: Step) {
+        let mut frames: Vec<Frame> = Vec::new();
+        let mut next = Some(step);
+        loop {
+            if let Some(step) = next {
+                frames.extend(self.visit(step));
+            }
+            let Some(frame) = frames.last_mut() else {
+                return;
+            };
+            next = frame.next_step(self.options);
+            if frame.is_empty() {
+                frames.pop();
+            }
+            if self.error.is_some() {
+                return;
+            }
         }
+    }
+
+    /// Meet each of the step's nodes at its place, as `glob_helper` does:
+    /// answer the ends reached, then where the walk goes from there, the
+    /// entries the segments match or the braces that no entry's name can
+    /// settle. Expanding goes on with the first node pending alone, as
+    /// `glob_helper` does, so the paths any other would have met are not
+    /// answered.
+    fn visit(&mut self, step: Step) -> Option<Frame> {
+        let Step {
+            nodes,
+            pending,
+            place,
+        } = step;
         let mut here = Vec::new();
         let (mut recursive, mut brace) = (false, false);
-        for &node in pending {
+        for &node in &pending {
             here.push(node);
             let mut met = node;
-            if matches!(self.nodes[node], Node::Recursive) {
+            if matches!(nodes[node], Node::Recursive) {
                 recursive = true;
                 met += 1;
                 here.push(met);
             }
-            brace |= matches!(&self.nodes[met], Node::Brace(segment, _)
+            brace |= matches!(&nodes[met], Node::Brace(segment, _)
                 if !recursive || segment.contains(&b'/'));
         }
         if brace {
-            self.expand(place, pending[0]);
-            return;
+            let rest = spelling_from(&nodes, pending[0]);
+            let spellings = brace_expand(&rest, self.options.escape).into_iter();
+            return Some(Frame {
+                nodes,
+                place,
+                children: Children::Spellings(spellings),
+            });
         }
         let on_path = !place.path.is_empty() || self.base.is_some();
         let (mut magical, mut plain, mut missing) = (false, false, false);
         for &node in &here {
-            match self.nodes[node] {
+            match nodes[node] {
                 Node::End if on_path => {
-                    if place.known || self.exists(place.path) {
+                    if place.known || self.exists(&place.path) {
                         self.paths.push(place.path.to_vec());
                     } else {
                         missing = true;
                     }
                 }
-                Node::DirEnd if on_path => match self.is_dir(place.path) {
+                Node::DirEnd if on_path => match self.is_dir(&place.path) {
                     Ok(true) => {
                         let separator: &[u8] = if place.joined { b"/" } else { b"" };
-                        self.paths.push([place.path, separator].concat());
+                        self.paths.push([&place.path, separator].concat());
                     }
                     Ok(false) => {}
                     Err(_) => missing = true,
@@ -485,91 +620,67 @@ impl Walk<'_> {
         // answering, so nothing is listed there, as `glob_helper` leaves at
         // `path_noent`.
         if missing {
-            return;
+            return None;
         }
-        if magical || recursive {
-            for (name, real_dir) in self.entries(place, recursive) {
-                let next = self.next_nodes(&here, &name, real_dir);
-                if !next.is_empty() {
-                    let child = Place {
-                        path: &place.join(&name),
-                        joined: true,
-                        known: true,
-                        listed: true,
-                    };
-                    self.visit(child, &next);
-                }
-            }
+        let children = if magical || recursive {
+            Children::Entries(here, self.entries(&place, recursive).into_iter())
         } else if plain {
-            for node in here {
-                if let Node::Plain(segment) = &self.nodes[node] {
-                    let child = Place {
-                        path: &place.join(&unescape(segment, self.options.escape)),
-                        joined: true,
-                        known: false,
-                        ..place
-                    };
-                    self.visit(child, &[node + 1]);
-                }
+            Children::Plain(here.into_iter())
+        } else {
+            return None;
+        };
+        Some(Frame {
+            nodes,
+            place,
+            children,
+        })
+    }
+}
+
+/// The pattern `node` and those after it were compiled from.
+fn spelling_from(nodes: &[Node], node: usize) -> Vec<u8> {
+    let mut segments: Vec<&[u8]> = Vec::new();
+    for node in &nodes[node..] {
+        match node {
+            Node::Plain(segment) | Node::Magic(segment) | Node::Brace(segment, _) => {
+                segments.push(segment);
+            }
+            Node::Recursive => segments.push(b"**"),
+            Node::End => break,
+            Node::DirEnd => {
+                segments.push(b"");
+                break;
             }
         }
     }
+    segments.join(&b'/')
+}
 
-    /// Walk on from `place` with each pattern the braces spell in what is left
-    /// of the pattern from `node`.
-    fn expand(&mut self, place: Place<'_>, node: usize) {
-        let rest = self.spelling_from(node);
-        for spelling in brace_expand(&rest, self.options.escape) {
-            let start = self.nodes.len();
-            self.nodes.extend(compile(&spelling, self.options.escape));
-            self.visit(place, &[start]);
-            self.nodes.truncate(start);
-        }
-    }
-
-    /// The pattern `node` and those after it were compiled from.
-    fn spelling_from(&self, node: usize) -> Vec<u8> {
-        let mut segments: Vec<&[u8]> = Vec::new();
-        for node in &self.nodes[node..] {
-            match node {
-                Node::Plain(segment) | Node::Magic(segment) | Node::Brace(segment, _) => {
-                    segments.push(segment);
-                }
-                Node::Recursive => segments.push(b"**"),
-                Node::End => break,
-                Node::DirEnd => {
-                    segments.push(b"");
-                    break;
-                }
+/// The nodes left to meet at the entry `name`, for each of `here` it meets.
+/// One that several lead to is met once, so a path answers once however
+/// many ways the pattern reaches it.
+fn next_nodes(
+    nodes: &[Node],
+    here: &[usize],
+    name: &[u8],
+    real_dir: bool,
+    options: Options,
+) -> Vec<usize> {
+    let is_match = |segment: &Vec<u8>| fnmatch(segment, name, options);
+    let mut next = Vec::new();
+    for &node in here {
+        let met = match &nodes[node] {
+            Node::Recursive => {
+                (real_dir && name != b"." && (options.dotmatch || name.first() != Some(&b'.')))
+                    .then_some(node)
             }
-        }
-        segments.join(&b'/')
+            Node::Plain(segment) | Node::Magic(segment) => is_match(segment).then_some(node + 1),
+            Node::Brace(_, alternatives) => alternatives.iter().any(is_match).then_some(node + 1),
+            Node::End | Node::DirEnd => None,
+        };
+        next.extend(met.filter(|met| !next.contains(met)));
     }
-
-    /// The nodes left to meet at the entry `name`, for each of `here` it meets.
-    /// One that several lead to is met once, so a path answers once however
-    /// many ways the pattern reaches it.
-    fn next_nodes(&self, here: &[usize], name: &[u8], real_dir: bool) -> Vec<usize> {
-        let is_match = |segment: &Vec<u8>| fnmatch(segment, name, self.options);
-        let mut next = Vec::new();
-        for &node in here {
-            let met = match &self.nodes[node] {
-                Node::Recursive => (real_dir
-                    && name != b"."
-                    && (self.options.dotmatch || name.first() != Some(&b'.')))
-                .then_some(node),
-                Node::Plain(segment) | Node::Magic(segment) => {
-                    is_match(segment).then_some(node + 1)
-                }
-                Node::Brace(_, alternatives) => {
-                    alternatives.iter().any(is_match).then_some(node + 1)
-                }
-                Node::End | Node::DirEnd => None,
-            };
-            next.extend(met.filter(|met| !next.contains(met)));
-        }
-        next
-    }
+    next
 }
 
 /// `path` as `std` takes one. A WASI host names a path in UTF-8 on every
