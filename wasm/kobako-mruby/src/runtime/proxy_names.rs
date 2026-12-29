@@ -257,13 +257,13 @@ fn methods_of(mrb: &Mrb, owner: *mut sys::RClass) -> Vec<(sys::mrb_sym, u32)> {
         method: sys::mrb_method_t,
         methods: *mut c_void,
     ) -> c_int {
-        // SAFETY: `methods` is the Vec the walk below was handed.
+        // SAFETY: `methods` is the Vec `mrb_mt_foreach` below was handed.
         unsafe { (*methods.cast::<Vec<(sys::mrb_sym, u32)>>()).push((name, method.flags)) };
         0
     }
     let mut methods = Vec::<(sys::mrb_sym, u32)>::new();
     // SAFETY: `owner` is a class of this live VM, and `collect` changes no
-    // method while mruby walks them.
+    // method while mruby goes through them.
     unsafe {
         sys::mrb_mt_foreach(
             mrb.as_ptr(),

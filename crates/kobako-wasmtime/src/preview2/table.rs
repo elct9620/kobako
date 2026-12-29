@@ -164,7 +164,7 @@ pub(crate) fn again<T: 'static>(handle: &Resource<T>) -> Resource<T> {
 
 /// `handle` given up, as a guest hands it to a call taking it as its own.
 #[cfg(test)]
-pub(crate) fn owned<T: 'static>(handle: &Resource<T>) -> Resource<T> {
+pub(crate) fn own<T: 'static>(handle: &Resource<T>) -> Resource<T> {
     Resource::new_own(handle.rep())
 }
 

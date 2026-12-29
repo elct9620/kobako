@@ -77,6 +77,7 @@ endpoint "api.example.com", port: 443
 - `test/e2e/test_network_http_edges.rb`
 - `test/e2e/test_network_http_empty_body.rb`
 - `test/e2e/test_network_http_headers.rb`
+- `test/e2e/test_network_http_malformed.rb`
 - `test/e2e/test_network_http_methods.rb`
 - `test/e2e/test_network_http_session.rb`
 - `test/e2e/test_network_http_timeout.rb`
@@ -3690,9 +3691,9 @@ endpoint "api.example.com", port: 443
 
 | Step | Statement |
 | --- | --- |
-| Given | stream failures for a part past its timeout, a body ended short, TLS failing, and a reset. A fifth no exchange makes |
+| Given | stream failures for a part past its timeout, a body ended short, and one breaking its framing. Then TLS failing, a reset, and one no exchange makes |
 | When | the guest asks `http-error-code` of each |
-| Then | they answer `connection-read-timeout`, `HTTP-response-incomplete`, `TLS-protocol-error`, `connection-terminated`, and none |
+| Then | they answer `connection-read-timeout`, `HTTP-response-incomplete`, `HTTP-protocol-error`, `TLS-protocol-error`, `connection-terminated`, and none |
 
 ## `NW-293` A script's Net::HTTP raises Net::ReadTimeout for a body that stalls past its read timeout
 
@@ -3924,8 +3925,8 @@ endpoint "api.example.com", port: 443
 | Step | Statement |
 | --- | --- |
 | Given | a request holding several headers |
-| When | the script walks them by `each_header`, its block making enough objects that the guest collects garbage. Then it deletes one ahead |
-| Then | the block takes each name with its own value. The one deleted is passed over, as CRuby's Hash walk does |
+| When | the script takes each by `each_header`, its block making enough objects that the guest collects garbage. Then it deletes one ahead |
+| Then | the block takes each name with its own value. The one deleted is passed over, as CRuby's `Hash#each` does |
 
 ## `NW-311` A socket its own block closes yields no more
 
@@ -4166,3 +4167,67 @@ endpoint "api.example.com", port: 443
 | Given | a TCP peer that closed, and a String buffer holding text |
 | When | the script calls `sysread` with the buffer |
 | Then | it raises `EOFError` and the buffer is empty |
+
+## `NW-330` A response body that breaks its chunk framing is a bad response
+
+| Attribute | Value |
+| --- | --- |
+| refines | `NW-304` |
+| relates | `NW-119`, `NW-292` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a server whose chunked body has a size that is no number, one too large, or bytes past a chunk |
+| When | the script reads the body, rescues, and reads it again |
+| Then | each read raises `Net::HTTPBadResponse`, never `EOFError`. CRuby raises either for the last two, by what the bytes after spell |
+
+## `NW-331` A folded header and a space before its colon are read
+
+| Attribute | Value |
+| --- | --- |
+| refines | `NW-062` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a response with a header folded over several lines, and headers with spaces or a tab before the colon |
+| When | the script reads each header and the body |
+| Then | a fold reads as one space, and the name goes without the space, as CRuby reads both. A length or a transfer coding written so frames the body as the plain one does |
+
+## `NW-332` A response read leniently holds no more than a plain one could
+
+| Attribute | Value |
+| --- | --- |
+| refines | `NW-331` |
+| relates | `NW-204`, `NW-279` |
+
+| Step | Statement |
+| --- | --- |
+| Given | folded or spaced responses with two lengths that differ, a space inside a name, or no name. Others fold a length, a CR, a NUL, or more than the buffer holds |
+| When | the script reads each |
+| Then | a length inside a fold is text of that header. Every other one raises `Net::HTTPBadResponse`. A folded or spaced header that echoes a credential never reaches the guest |
+
+## `NW-333` A response CRuby reads otherwise raises
+
+| Attribute | Value |
+| --- | --- |
+| refines | `NW-330` |
+| relates | `NW-331` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a head cut short, a trailer that is no header, and a `Content-Length` no number, or two that differ |
+| When | the script sends a request to each |
+| Then | the head raises `EOFError`, and the rest raise `Net::HTTPBadResponse`. CRuby reads a head cut at the end of a line as whole and ignores a trailer. It raises `Net::HTTPHeaderSyntaxError` for the length |
+
+## `NW-334` A header takes a value nested to any depth
+
+| Attribute | Value |
+| --- | --- |
+| refines | `NW-104` |
+| relates | `FL-127` |
+
+| Step | Statement |
+| --- | --- |
+| Given | an Array nested 20,000 levels deep, and one that holds itself |
+| When | the script sets a request's header to each |
+| Then | the first sets the text it holds. The second raises `SystemStackError`, as CRuby's does |

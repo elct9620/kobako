@@ -4,7 +4,7 @@
 //!
 //! The Services here are written against the bundled schema's overlay,
 //! which is what makes each case readable, so the file stands with that
-//! overlay. The byte-level path they share is walked in `byte_surface.rs`.
+//! overlay. The byte-level path they share is tested in `byte_surface.rs`.
 #![cfg(all(feature = "msgpack", feature = "wasmtime"))]
 
 use crate::common::{AnswersFixed, real_sandbox};

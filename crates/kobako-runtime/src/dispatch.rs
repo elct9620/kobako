@@ -27,7 +27,7 @@ pub fn unwritable_answer(reason: impl fmt::Display) -> Fault {
 /// `dispatch` receives the decoded Call plus a `Yielder` for re-entering
 /// the in-flight guest when a Service method yields to a block, and returns
 /// the Answer — or an error when the handler itself failed, in which case
-/// the runtime walks its 0-return wire-fault path. The bound handler is
+/// the runtime answers 0, its wire fault. The bound handler is
 /// contracted to fold application failures into the Reply's fault arm, so
 /// an error signals that the handler raised rather than a normal dispatch
 /// outcome. It carries the exception the host kept, for the run's trace,

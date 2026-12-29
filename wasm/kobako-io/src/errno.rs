@@ -307,6 +307,15 @@ pub(crate) fn no_memory_error(mrb: &Mrb) -> Error {
     to_error(mrb, mrb.exc_get(c"NoMemoryError"), "Out of memory")
 }
 
+/// The error for a value that holds itself where CRuby recurses into it.
+pub(crate) fn system_stack_error(mrb: &Mrb) -> Error {
+    to_error(
+        mrb,
+        mrb.exc_get(c"SystemStackError"),
+        "stack level too deep",
+    )
+}
+
 pub(crate) fn not_implemented(mrb: &Mrb, message: &str) -> Error {
     to_error(mrb, mrb.exception_not_imp_error(), message)
 }

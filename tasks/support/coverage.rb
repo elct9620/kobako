@@ -2,7 +2,7 @@
 
 require_relative "report"
 
-# Pure-Ruby reporter backing +tasks/coverage.rake+. Walks the stdlib
+# Pure-Ruby reporter backing +tasks/coverage.rake+. Turns the stdlib
 # +Coverage+ result into per-file line-coverage report lines scoped to
 # +lib/kobako/+, worst-covered first; the rake task owns the printing.
 # The scope is Ruby lines only — the Rust host and guest are measured

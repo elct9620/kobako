@@ -386,3 +386,16 @@ A glob of `**/` with `base:` leaves out the `/` CRuby answers for the base itsel
 | Given | a Mount holding a directory and a link to itself, and a name longer than a file system takes |
 | When | the script asks `Dir.glob` with the link and the name, each followed by `/`, `/**/`, and `/*` |
 | Then | the first two answer no path, alone or beside a directory in braces. The last raises `Errno::ELOOP` and `Errno::ENAMETOOLONG`, as CRuby's does |
+
+## `FL-133` A glob takes a pattern of any depth
+
+| Attribute | Value |
+| --- | --- |
+| refines | `FL-092` |
+| relates | `FL-120`, `FL-127` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a pattern naming 2,000 directories, one inside the next, and a pattern nesting 5,000 braces around a name |
+| When | the script globs each |
+| Then | each answers as CRuby's does, and neither ends the run |

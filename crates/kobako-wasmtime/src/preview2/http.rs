@@ -950,7 +950,7 @@ mod tests {
     use super::super::bindings::wasi::io::streams::{HostInputStream, HostOutputStream};
     use super::super::error::StreamError;
     use super::super::guest::call;
-    use super::super::table::{again, owned};
+    use super::super::table::{again, own};
     use super::*;
     use crate::waits::MAX_WAIT;
 
@@ -1203,7 +1203,7 @@ mod tests {
             .consume(response)
             .unwrap()
             .expect("the body is handed out once");
-        let trailers = HostIncomingBody::finish(&mut guest, owned(&body)).unwrap();
+        let trailers = HostIncomingBody::finish(&mut guest, own(&body)).unwrap();
         let ready = HostFutureTrailers::subscribe(&mut guest, again(&trailers)).unwrap();
         let answers = (
             guest.ready(ready).unwrap(),
@@ -1228,6 +1228,7 @@ mod tests {
         let codes = [
             code_of(Errno::TimedOut),
             code_of(Errno::ProtocolError),
+            code_of(Errno::IllegalSequence),
             code_of(Errno::BadMessage),
             code_of(Errno::ConnectionReset),
             code_of(Errno::BadDescriptor),
@@ -1238,6 +1239,7 @@ mod tests {
                 [
                     Some(ErrorCode::ConnectionReadTimeout),
                     Some(ErrorCode::HttpResponseIncomplete),
+                    Some(ErrorCode::HttpProtocolError),
                     Some(ErrorCode::TlsProtocolError),
                     Some(ErrorCode::ConnectionTerminated),
                     None
@@ -1245,8 +1247,8 @@ mod tests {
             ),
             "http-error-code of a body read past its between-bytes timeout must answer \
              connection-read-timeout, of one that ended short HTTP-response-incomplete, of one \
-             TLS failed inside TLS-protocol-error, of one whose connection was reset \
-             connection-terminated, and of a failure no exchange makes none; got {codes:?}"
+             that breaks its framing HTTP-protocol-error, of one TLS failed inside \
+             TLS-protocol-error, of one whose connection was reset connection-terminated, and of a failure no exchange makes none; got {codes:?}"
         );
     }
 
@@ -1314,7 +1316,7 @@ mod tests {
                 .expect("the answer is handed out once")
                 .err();
             HostPollable::drop(&mut guest, ready)?;
-            HostFutureIncomingResponse::drop(&mut guest, owned(&future))?;
+            HostFutureIncomingResponse::drop(&mut guest, own(&future))?;
             Ok::<_, wasmtime::Error>((read_back, answer))
         })
         .expect(
@@ -1670,9 +1672,9 @@ mod tests {
         let stream = HostOutgoingBody::write(&mut guest, again(&body))
             .unwrap()
             .expect("the stream is handed out once");
-        let dropped = HostOutgoingBody::drop(&mut guest, owned(&body)).is_err();
-        let finished = HostOutgoingBody::finish(&mut guest, owned(&body), None).is_err();
-        HostOutputStream::drop(&mut guest, owned(&stream)).unwrap();
+        let dropped = HostOutgoingBody::drop(&mut guest, own(&body)).is_err();
+        let finished = HostOutgoingBody::finish(&mut guest, own(&body), None).is_err();
+        HostOutputStream::drop(&mut guest, own(&stream)).unwrap();
         let after = HostOutgoingBody::finish(&mut guest, body, None)
             .into_answer()
             .unwrap();
@@ -1716,7 +1718,7 @@ mod tests {
                 .expect("handed out once")
                 .expect("the server answered");
             let headers = HostIncomingResponse::headers(&mut guest, again(&response))?;
-            let dropped = HostIncomingResponse::drop(&mut guest, owned(&response)).is_ok();
+            let dropped = HostIncomingResponse::drop(&mut guest, own(&response)).is_ok();
             let kind = guest
                 .entries(headers)?
                 .into_iter()
@@ -1904,7 +1906,7 @@ mod tests {
                 start_reading.send(()).unwrap();
             }
             HostPollable::drop(&mut guest, writable)?;
-            HostOutputStream::drop(&mut guest, owned(&output))?;
+            HostOutputStream::drop(&mut guest, own(&output))?;
             HostOutgoingBody::finish(&mut guest, body, None)
                 .into_answer()?
                 .expect("the body ends");
@@ -1993,7 +1995,7 @@ mod tests {
         let waiting = HostFutureIncomingResponse::get(&mut guest, again(&future))
             .unwrap()
             .is_none();
-        HostOutgoingBody::drop(&mut guest, owned(&body)).unwrap();
+        HostOutgoingBody::drop(&mut guest, own(&body)).unwrap();
         let answer = settled_error(&mut guest, &future);
         assert_same!(
             (waiting, answer),
@@ -2234,7 +2236,7 @@ mod tests {
             .unwrap()
             .unwrap();
         let handed = guest
-            .handle(owned(&request), None)
+            .handle(own(&request), None)
             .into_answer()
             .map(|answer| answer.is_ok());
         let after_handle = HostFields::new(&mut guest)

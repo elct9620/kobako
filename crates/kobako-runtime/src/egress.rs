@@ -514,7 +514,7 @@ impl<'a> PatternSegment<'a> {
 }
 
 /// Whether `segment` holds `first` and then `others` in turn, from its start
-/// to its end. Each is taken where it first stands, so it is walked once for
+/// to its end. Each is taken where it first stands, so it is read once for
 /// each.
 fn holds_in_turn(first: &[u8], others: &[Cow<'_, [u8]>], segment: &[u8]) -> bool {
     let Some((last, between)) = others.split_last() else {
@@ -537,7 +537,7 @@ fn holds_in_turn(first: &[u8], others: &[Cow<'_, [u8]>], segment: &[u8]) -> bool
 
 /// Whether `path` fits `pattern`, segment by segment as `read` reads each, as
 /// a path glob does: `**` takes any number of segments, and a `*` any text
-/// within one. It walks both once, going back only to the last `**`, as
+/// within one. It reads both once, going back only to the last `**`, as
 /// wildcard matching does, so a path the guest names costs at most its length
 /// times the pattern's.
 fn glob_matches<'a>(pattern: &'a str, path: &'a str, read: fn(&'a str) -> Cow<'a, [u8]>) -> bool {

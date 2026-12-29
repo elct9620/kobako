@@ -125,7 +125,7 @@ class KobakoReleaseWiringTest < Minitest::Test
 end
 
 # The third seat the readers hold: release-please rewrites a
-# version in +[dependencies]+ but walks no +[dev-dependencies]+ table, so a
+# version in +[dependencies]+ but reads no +[dev-dependencies]+ table, so a
 # version named there stays at the last release while the crate beside it
 # moves on — and the lockfile step is where that surfaces, one release later.
 class KobakoReleaseWiringDevDependencyTest < Minitest::Test

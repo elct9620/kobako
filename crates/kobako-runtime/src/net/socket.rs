@@ -186,7 +186,7 @@ impl BindHash {
 
     /// The first free port of `VIRTUAL_PORTS` from where the last search
     /// left off, as `inet_csk_find_open_port`, `inet_hash_connect`, and
-    /// `udp_lib_get_port` walk `ip_local_port_range` past each port held;
+    /// `udp_lib_get_port` search `ip_local_port_range` past each port held;
     /// `None` once every one is held.
     fn find_open_port(self: &Arc<Self>) -> Option<BoundPort> {
         let mut ports = self.ports();

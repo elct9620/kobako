@@ -169,7 +169,7 @@ impl Error {
     /// raises. A guest cannot fabricate a Handle, so such an id means a
     /// corrupted runtime, attributed to the Sandbox.
     ///
-    /// Public for the same reason as `invalid_result`: walking a result for
+    /// Public for the same reason as `invalid_result`: searching a result for
     /// Handles is the codec's, wherever that codec lives.
     pub fn unknown_handle(id: u32) -> Self {
         Error::Sandbox(Box::new(Failure::host(

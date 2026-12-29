@@ -51,4 +51,21 @@ class TestE2EDirGlobBraces < Minitest::Test
                  "Dir.glob with base: must answer the base itself as \"/\" for **/ and as \"\" for an empty " \
                  "pattern, and join each name with one separator, as CRuby does"
   end
+
+  # Each deeper than a walk calling itself for every level fits on the guest's
+  # stack.
+  DEEP = <<~RUBY
+    Dir.chdir("/t")
+    [Dir.glob("a/" * 2_000), Dir.glob("{" * 5_000 + "d" + "}" * 5_000)]
+  RUBY
+
+  # @behavior FL-133
+  def test_a_glob_takes_a_pattern_of_any_depth
+    sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM)
+                             .mount("/t", Kobako::Filesystem::Tmpfs.new("d/note" => "x"))
+
+    assert_equal [[], %w[d]], sandbox.eval(DEEP).value,
+                 "Dir.glob must answer no path for a pattern naming 2,000 directories that are missing, and the " \
+                 "directory 5,000 nested braces spell, as CRuby does"
+  end
 end

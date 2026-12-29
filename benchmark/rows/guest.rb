@@ -32,7 +32,7 @@ empty = { step: code_mode.call("nil") }
 end
 
 # A call on a Handle answering another Handle, then a call on that one, as
-# a script walks from one record to the next.
+# a script goes from one record to the next.
 Kobako::Bench.row(
   id: "micro/handle-chain-k20", title: "A call on a Handle another Handle call answered", unit: "time per chain",
   sandbox: ->(rate) { workloads.code_mode_sandbox(rate).bind("Org::Teams", guest::Teams.new) },

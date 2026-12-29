@@ -96,7 +96,7 @@ impl Kobako {
         }
         encoder.write_map_len(kwargs.len()).map_err(malformed)?;
         let mut first_refusal = None;
-        let walk = kwargs.foreach(self.mrb(), |key: Value, value: Value| {
+        let iteration = kwargs.foreach(self.mrb(), |key: Value, value: Value| {
             match self.write_kwarg(&mut encoder, key, value) {
                 Ok(()) => Ok(ForEach::Continue),
                 Err(err) => {
@@ -108,7 +108,7 @@ impl Kobako {
         if let Some(err) = first_refusal {
             return Err(err);
         }
-        walk?;
+        iteration?;
         Ok(encoder.into_bytes())
     }
 
@@ -222,7 +222,7 @@ impl Kobako {
             let hash = RHash::from_value(value).ok_or(Refusal::Unrepresentable)?;
             encoder.write_map_len(hash.len())?;
             let mut first_refusal = None;
-            let walk = hash.foreach(mrb, |key: Value, item: Value| {
+            let iteration = hash.foreach(mrb, |key: Value, item: Value| {
                 // Keys flow through the same walk, so a `Symbol` key and a
                 // `String` key keep distinct encodings.
                 match self
@@ -238,7 +238,7 @@ impl Kobako {
             });
             return match first_refusal {
                 Some(refusal) => Err(refusal),
-                None => Ok(walk?),
+                None => Ok(iteration?),
             };
         }
         Err(Refusal::Unrepresentable)

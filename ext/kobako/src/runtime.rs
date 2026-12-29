@@ -460,51 +460,51 @@ fn dup_refusal(ruby: &Ruby, err: &std::io::Error) -> MagnusError {
 /// Windows, where Ruby's descriptors live in its C runtime.
 mod pipe_end {
     #[cfg(unix)]
-    pub(super) type Owned = std::os::fd::OwnedFd;
+    pub(super) type End = std::os::fd::OwnedFd;
     #[cfg(windows)]
-    pub(super) type Owned = std::os::windows::io::OwnedHandle;
+    pub(super) type End = std::os::windows::io::OwnedHandle;
 
     /// An end held for a run yet to start, which a forked child closes.
     #[cfg(unix)]
-    pub(super) type HeldEnd = kobako_runtime::fork::CloseOnFork<Owned>;
+    pub(super) type HeldEnd = kobako_runtime::fork::CloseOnFork<End>;
     #[cfg(windows)]
-    pub(super) type HeldEnd = Owned;
+    pub(super) type HeldEnd = End;
 
     /// Hold `end` for a run yet to start.
     #[cfg(unix)]
-    pub(super) fn hold(end: Owned) -> HeldEnd {
+    pub(super) fn hold(end: End) -> HeldEnd {
         HeldEnd::new(end)
     }
 
     /// Hold `end` for a run yet to start. Windows forks no child to close it.
     #[cfg(windows)]
-    pub(super) fn hold(end: Owned) -> HeldEnd {
+    pub(super) fn hold(end: End) -> HeldEnd {
         end
     }
 
     /// The end for the run that starts, no fork going on meanwhile, and none
     /// in a forked child.
     #[cfg(unix)]
-    pub(super) fn release(end: HeldEnd) -> Option<Owned> {
+    pub(super) fn release(end: HeldEnd) -> Option<End> {
         end.into_inner()
     }
 
     /// The end for the run that starts.
     #[cfg(windows)]
-    pub(super) fn release(end: HeldEnd) -> Option<Owned> {
+    pub(super) fn release(end: HeldEnd) -> Option<End> {
         Some(end)
     }
 
     /// A duplicate of the pipe end `fd` names.
     #[cfg(unix)]
-    pub(super) fn dup(fd: i32) -> std::io::Result<Owned> {
+    pub(super) fn dup(fd: i32) -> std::io::Result<End> {
         // SAFETY: the caller's IO holds `fd` open across this call.
         unsafe { std::os::fd::BorrowedFd::borrow_raw(fd) }.try_clone_to_owned()
     }
 
     /// A duplicate of the handle behind Ruby's descriptor `fd`.
     #[cfg(windows)]
-    pub(super) fn dup(fd: i32) -> std::io::Result<Owned> {
+    pub(super) fn dup(fd: i32) -> std::io::Result<End> {
         unsafe extern "C" {
             // Ruby's own, declared in `ruby/win32.h`.
             fn rb_w32_get_osfhandle(fd: std::ffi::c_int) -> usize;

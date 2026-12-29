@@ -1,10 +1,10 @@
 # Journeys
 
-The walks a Host App takes end to end, each one reaching what it set out for.
+What a Host App sets out to do, taken end to end until it is reached.
 
 ### Step composition
 
-Every step in these walks is declared somewhere else, and that is the point. A journey settles that the steps compose. No scenario about one step can say that. Three correct pieces can still leave a Host App unable to run model-generated code:
+Every step in these journeys is declared somewhere else, and that is the point. A journey settles that the steps compose. No scenario about one step can say that. Three correct pieces can still leave a Host App unable to run model-generated code:
 
 - A dispatch that works.
 - A taxonomy that separates.
@@ -12,13 +12,13 @@ Every step in these walks is declared somewhere else, and that is the point. A j
 
 Composing them is its own thing to get wrong.
 
-So each journey is written as one walk with one destination, and the observation is arrival rather than mechanism.
+So each journey has one destination, and the observation is arrival rather than mechanism.
 
-### Walk destinations
+### Journey destinations
 
-A walk may have more than one thing to reach. A failure, for example, must carry both a class and a backtrace. Each such thing is its own scenario. A single observation would hide a walk arriving half way.
+A journey may have more than one thing to reach. A failure, for example, must carry both a class and a backtrace. Each such thing is its own scenario. A single observation would hide a journey arriving half way.
 
-A walk that reuses one Sandbox across requests arrives somewhere a Sandbox scenario also states. So the lifecycle test that walks it claims both: the Sandbox scenario for the step, the journey for the arrival.
+A journey that reuses one Sandbox across requests arrives somewhere a Sandbox scenario also states. So the lifecycle test that takes it claims both: the Sandbox scenario for the step, the journey for the arrival.
 
 ## Includes
 

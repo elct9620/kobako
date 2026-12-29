@@ -16,7 +16,7 @@ class TestE2EFileLinesByName < Minitest::Test
      File.readlines("/m/note", ""), File.readlines("/m/note", 2), File.readlines("/m/note", 2.9)]
   RUBY
 
-  LINE_WALKS = <<~RUBY
+  EACH_LINE = <<~RUBY
     lines = []
     chomped = []
     answer = File.foreach("/m/note") { |line| lines << line }
@@ -30,9 +30,9 @@ class TestE2EFileLinesByName < Minitest::Test
   RUBY
 
   CHOMPS = <<~RUBY
-    walked = []
-    File.foreach("/m/crlf", chomp: true) { |line| walked << line }
-    [File.readlines("/m/crlf", chomp: true), walked, File.readlines("/m/crlf", "", chomp: true),
+    yielded = []
+    File.foreach("/m/crlf", chomp: true) { |line| yielded << line }
+    [File.readlines("/m/crlf", chomp: true), yielded, File.readlines("/m/crlf", "", chomp: true),
      File.open("/m/crlf") { |f| [f.gets(chomp: true), f.gets("\\n", chomp: true), f.gets("x", chomp: true)] }]
   RUBY
 
@@ -53,9 +53,9 @@ class TestE2EFileLinesByName < Minitest::Test
   end
 
   # @behavior FL-090
-  def test_a_script_walks_a_files_lines_by_its_name
+  def test_a_script_takes_a_files_lines_in_turn_by_its_name
     assert_equal [nil, %W[a\n bb\n \n ccc\n], ["a", "bb", "", "ccc"], "ArgumentError"],
-                 sandbox.eval(ATTEMPT + LINE_WALKS).value,
+                 sandbox.eval(ATTEMPT + EACH_LINE).value,
                  "File.foreach of a mounted file through the bundled guest must yield each line and " \
                  "answer nil, and raise ArgumentError without a block"
   end

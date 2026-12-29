@@ -23,7 +23,7 @@ module Kobako
         def keys = @store.keys
 
         # Hand each of the first +count+ keys to the caller's block, as a
-        # tool walking its records does.
+        # tool going through its records does.
         def each_key(count, &block)
           keys.first(count).each(&block)
           nil

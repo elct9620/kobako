@@ -36,8 +36,8 @@ use super::io::{self, Error, InputStream, OutputStream, Pollable, SharedFile, So
 use super::to_nanos;
 use crate::invocation::Invocation;
 
-/// A UDP socket, its file made as the socket is, and where WASI's state
-/// machine has walked it.
+/// A UDP socket, its file made as the socket is, and the state
+/// WASI's state machine has it in.
 pub struct UdpSocket {
     pub(crate) socket: SocketFile<UdpSock>,
     pub(crate) state: UdpState,
@@ -88,8 +88,8 @@ pub struct OutgoingDatagramStream {
     pub(crate) permit: u64,
 }
 
-/// A TCP socket, its file made as the socket is, and where WASI's state
-/// machine has walked it.
+/// A TCP socket, its file made as the socket is, and the state
+/// WASI's state machine has it in.
 pub struct TcpSocket {
     pub(crate) socket: SocketFile<TcpSock>,
     pub(crate) state: TcpState,
@@ -1216,7 +1216,7 @@ mod tests {
     };
     use super::super::error::{IntoAnswer, StreamError};
     use super::super::guest::{call, grow, guest, instantiate, read, write};
-    use super::super::table::{again, owned};
+    use super::super::table::{again, own};
     use super::*;
     use crate::run_task;
     use crate::waits::MAX_WAIT;
@@ -1668,18 +1668,18 @@ mod tests {
                 .expect("an endpoint names the address");
             let connecting = HostTcpSocket::subscribe(&mut guest, again(&tcp))?;
             guest.block(again(&connecting))?;
-            HostPollable::drop(&mut guest, owned(&connecting))?;
+            HostPollable::drop(&mut guest, own(&connecting))?;
             let (input, output) = guest
                 .finish_connect(again(&tcp))
                 .into_answer()?
                 .expect("the listener accepts");
-            let streams_held = HostTcpSocket::drop(&mut guest, owned(&tcp)).is_err();
-            HostInputStream::drop(&mut guest, owned(&input))?;
-            HostOutputStream::drop(&mut guest, owned(&output))?;
+            let streams_held = HostTcpSocket::drop(&mut guest, own(&tcp)).is_err();
+            HostInputStream::drop(&mut guest, own(&input))?;
+            HostOutputStream::drop(&mut guest, own(&output))?;
             let ready = HostTcpSocket::subscribe(&mut guest, again(&tcp))?;
-            let pollable_held = HostTcpSocket::drop(&mut guest, owned(&tcp)).is_err();
+            let pollable_held = HostTcpSocket::drop(&mut guest, own(&tcp)).is_err();
             HostPollable::drop(&mut guest, ready)?;
-            let tcp_late = HostTcpSocket::drop(&mut guest, owned(&tcp)).is_ok();
+            let tcp_late = HostTcpSocket::drop(&mut guest, own(&tcp)).is_ok();
 
             let udp = guest
                 .create_udp_socket(IpAddressFamily::Ipv4)
@@ -1700,18 +1700,18 @@ mod tests {
                 .stream(again(&udp), Some(at(udp_port)))
                 .into_answer()
                 .is_err();
-            let udp_early = HostUdpSocket::drop(&mut guest, owned(&udp)).is_err();
-            HostIncomingDatagramStream::drop(&mut guest, owned(&incoming))?;
-            HostOutgoingDatagramStream::drop(&mut guest, owned(&outgoing))?;
+            let udp_early = HostUdpSocket::drop(&mut guest, own(&udp)).is_err();
+            HostIncomingDatagramStream::drop(&mut guest, own(&incoming))?;
+            HostOutgoingDatagramStream::drop(&mut guest, own(&outgoing))?;
             let again_late = guest
                 .stream(again(&udp), Some(at(udp_port)))
                 .into_answer()?
                 .map(|(incoming, outgoing)| {
-                    HostIncomingDatagramStream::drop(&mut guest, owned(&incoming))?;
-                    HostOutgoingDatagramStream::drop(&mut guest, owned(&outgoing))
+                    HostIncomingDatagramStream::drop(&mut guest, own(&incoming))?;
+                    HostOutgoingDatagramStream::drop(&mut guest, own(&outgoing))
                 })
                 .is_ok_and(|dropped| dropped.is_ok());
-            let udp_late = HostUdpSocket::drop(&mut guest, owned(&udp)).is_ok();
+            let udp_late = HostUdpSocket::drop(&mut guest, own(&udp)).is_ok();
             Ok::<_, wasmtime::Error>([
                 streams_held,
                 pollable_held,
@@ -1915,23 +1915,23 @@ mod tests {
                 .expect("the udp endpoint names the peer");
             let readable = HostIncomingDatagramStream::subscribe(&mut guest, again(&incoming))?;
             let writable = HostOutgoingDatagramStream::subscribe(&mut guest, again(&outgoing))?;
-            let datagrams_held = HostIncomingDatagramStream::drop(&mut guest, owned(&incoming))
+            let datagrams_held = HostIncomingDatagramStream::drop(&mut guest, own(&incoming))
                 .is_err()
-                && HostOutgoingDatagramStream::drop(&mut guest, owned(&outgoing)).is_err();
-            HostPollable::drop(&mut guest, owned(&readable))?;
-            HostPollable::drop(&mut guest, owned(&writable))?;
-            let datagrams_late = HostIncomingDatagramStream::drop(&mut guest, owned(&incoming))
+                && HostOutgoingDatagramStream::drop(&mut guest, own(&outgoing)).is_err();
+            HostPollable::drop(&mut guest, own(&readable))?;
+            HostPollable::drop(&mut guest, own(&writable))?;
+            let datagrams_late = HostIncomingDatagramStream::drop(&mut guest, own(&incoming))
                 .is_ok()
-                && HostOutgoingDatagramStream::drop(&mut guest, owned(&outgoing)).is_ok();
+                && HostOutgoingDatagramStream::drop(&mut guest, own(&outgoing)).is_ok();
 
             let lookup = guest
                 .resolve_addresses(again(&network), "localhost".to_string())
                 .into_answer()?
                 .expect("an endpoint names localhost");
             let resolved = HostResolveAddressStream::subscribe(&mut guest, again(&lookup))?;
-            let lookup_held = HostResolveAddressStream::drop(&mut guest, owned(&lookup)).is_err();
+            let lookup_held = HostResolveAddressStream::drop(&mut guest, own(&lookup)).is_err();
             HostPollable::drop(&mut guest, resolved)?;
-            let lookup_late = HostResolveAddressStream::drop(&mut guest, owned(&lookup)).is_ok();
+            let lookup_late = HostResolveAddressStream::drop(&mut guest, own(&lookup)).is_ok();
 
             let headers = HostFields::new(&mut guest)?;
             let request = HostOutgoingRequest::new(&mut guest, headers)?;
@@ -1945,13 +1945,13 @@ mod tests {
                 .body(again(&request))?
                 .expect("a request hands out its body once");
             let future = guest
-                .handle(owned(&request), None)
+                .handle(own(&request), None)
                 .into_answer()?
                 .expect("an http endpoint names the authority");
-            HostOutgoingBody::drop(&mut guest, owned(&body))?;
+            HostOutgoingBody::drop(&mut guest, own(&body))?;
             let arrived = HostFutureIncomingResponse::subscribe(&mut guest, again(&future))?;
-            let future_held = HostFutureIncomingResponse::drop(&mut guest, owned(&future)).is_err();
-            HostPollable::drop(&mut guest, owned(&arrived))?;
+            let future_held = HostFutureIncomingResponse::drop(&mut guest, own(&future)).is_err();
+            HostPollable::drop(&mut guest, own(&arrived))?;
             let future_late = HostFutureIncomingResponse::drop(&mut guest, future).is_ok();
             Ok::<_, wasmtime::Error>([
                 datagrams_held,
@@ -2329,7 +2329,7 @@ mod tests {
             while batches.iter().sum::<usize>() < 20 {
                 let arrived = HostIncomingDatagramStream::subscribe(&mut guest, again(&incoming))?;
                 guest.block(again(&arrived))?;
-                HostPollable::drop(&mut guest, owned(&arrived))?;
+                HostPollable::drop(&mut guest, own(&arrived))?;
                 batches.push(
                     guest
                         .receive(again(&incoming), 100)
@@ -2388,7 +2388,7 @@ mod tests {
                     .expect("the udp endpoint names the peer");
                 let room = HostOutgoingDatagramStream::subscribe(&mut guest, again(&outgoing))?;
                 guest.block(again(&room))?;
-                HostPollable::drop(&mut guest, owned(&room))?;
+                HostPollable::drop(&mut guest, own(&room))?;
                 guest
                     .check_send(again(&outgoing))
                     .into_answer()?
@@ -2410,19 +2410,19 @@ mod tests {
                 // moves on; the second stream reads until its own arrives.
                 let arrived = HostIncomingDatagramStream::subscribe(&mut guest, again(&incoming))?;
                 guest.block(again(&arrived))?;
-                HostPollable::drop(&mut guest, owned(&arrived))?;
+                HostPollable::drop(&mut guest, own(&arrived))?;
                 while port == ports[1] && received.is_empty() {
                     let arrived =
                         HostIncomingDatagramStream::subscribe(&mut guest, again(&incoming))?;
                     guest.block(again(&arrived))?;
-                    HostPollable::drop(&mut guest, owned(&arrived))?;
+                    HostPollable::drop(&mut guest, own(&arrived))?;
                     received = guest
                         .receive(again(&incoming), 100)
                         .into_answer()?
                         .expect("the stream's peer is read");
                 }
-                HostIncomingDatagramStream::drop(&mut guest, owned(&incoming))?;
-                HostOutgoingDatagramStream::drop(&mut guest, owned(&outgoing))?;
+                HostIncomingDatagramStream::drop(&mut guest, own(&incoming))?;
+                HostOutgoingDatagramStream::drop(&mut guest, own(&outgoing))?;
             }
             Ok::<_, wasmtime::Error>(received)
         })
@@ -2783,7 +2783,7 @@ mod tests {
             let failed = loop {
                 let readable = HostInputStream::subscribe(&mut guest, again(&input))?;
                 guest.block(again(&readable))?;
-                HostPollable::drop(&mut guest, owned(&readable))?;
+                HostPollable::drop(&mut guest, own(&readable))?;
                 match guest.read(again(&input), 8).into_answer()? {
                     Ok(bytes) if bytes.is_empty() => continue,
                     answer => break answer.is_err(),
@@ -3476,7 +3476,7 @@ mod tests {
             let guest = store.data_mut();
             let readable = HostInputStream::subscribe(guest, again(&input))?;
             guest.block(again(&readable))?;
-            HostPollable::drop(guest, owned(&readable))
+            HostPollable::drop(guest, own(&readable))
         })
         .expect("the bytes arrive");
         store.data().memory_budget().arm(0);
