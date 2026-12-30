@@ -18,11 +18,25 @@ module Kobako
         super
       end
 
+      # Most arguments are plain data, and the packer tells so for less than
+      # the walk costs, so only what it refuses is walked.
+      def encode_payload(handles)
+        encode_unwrapped || encode_wrapped(handles)
+      end
+
+      private
+
+      def encode_unwrapped
+        Payload::Arguments.new(args:, kwargs:).encode
+      rescue Codec::Error
+        nil
+      end
+
       # A leaf with no wire form becomes a Capability Handle in the
       # invocation's table. The walk starts one level down, since +args+ and
       # +kwargs+ ride inside the payload document the wire's nesting bound
       # is counted from.
-      def encode_payload(handles)
+      def encode_wrapped(handles)
         Payload::Arguments.new(
           args: ArgumentWrap.wrap(args, handles, 1),
           kwargs: ArgumentWrap.wrap(kwargs, handles, 1)
@@ -32,8 +46,6 @@ module Kobako
       rescue Codec::UnsupportedTypeError => e
         raise TypeError, "a #run argument cannot cross the sandbox boundary: #{e.message}"
       end
-
-      private
 
       def validate_args(args)
         raise TypeError, "arguments must be an Array" unless args.is_a?(Array)

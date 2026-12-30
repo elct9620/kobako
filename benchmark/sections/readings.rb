@@ -53,6 +53,7 @@ module Kobako
                          { "1000" => "micro/handle-call-held-1000-k1000",
                            "10000" => "micro/handle-call-held-10000-k10000" }),
                     PAYLOAD,
+                    ELEMENT,
                     list("The time that each level of Array nesting adds to a 1 KiB String result.", "Arrays deep",
                          "Time per level", { "1" => "micro/result-depth-1", "64" => "micro/result-depth-64" }),
                     list("The time that 32 bound Services add to a step.", "Names", "Time added",

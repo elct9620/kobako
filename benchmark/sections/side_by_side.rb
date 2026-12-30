@@ -35,6 +35,14 @@ module Kobako
         "micro/#{way}-#{size}"
       end
 
+      # An Array of one type crossing the boundary, by that type and its way
+      # across.
+      ELEMENT = grid("The time that one Array of 1000 elements, as an argument or a result, adds to a step.",
+                     "Element", ELEMENTS.invert,
+                     { "Argument" => "argument", "Result" => "result" }) do |element, way|
+        "micro/#{way}-#{element}-1000"
+      end
+
       # Idle Sandboxes, by their number.
       IDLE_SANDBOXES = list("The memory that each idle Sandbox does not share.",
                             "Idle Sandboxes", "Memory per Sandbox",

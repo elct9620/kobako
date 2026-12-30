@@ -13,6 +13,10 @@ module Kobako
 
       private
 
+      def encode_unwrapped: () -> String?
+
+      def encode_wrapped: (Kobako::Codec::_HandleTable handles) -> String
+
       def validate_args: (Array[untyped] args) -> void
 
       def validate_kwargs: (Hash[untyped, untyped] kwargs) -> void

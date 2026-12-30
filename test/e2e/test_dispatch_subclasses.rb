@@ -41,6 +41,12 @@ class TestE2EDispatchSubclasses < Minitest::Test
     def respond_to?(*) = false
   end
 
+  # Refuses to be asked anything by the methods +names+, which Ruby's own type
+  # answers.
+  def self.unasked(type, *names)
+    Class.new(type) { names.each { |name| define_method(name) { |*| raise "#{name} was asked" } } }
+  end
+
   # Hands the guest one value, as an answer or to its block.
   class Holder
     def initialize(value) = @value = value
@@ -50,14 +56,19 @@ class TestE2EDispatchSubclasses < Minitest::Test
 
   TEXTS = {
     "a String of a subclass" => Text.new("secret"),
-    "a String with a method of its own" => "secret".dup.tap { |text| def text.own = 1 }
+    "a String with a method of its own" => "secret".dup.tap { |text| def text.own = 1 },
+    "a String whose singleton class was opened" => "secret".dup.tap(&:singleton_class),
+    "a String with its own valid_encoding?" => unasked(String, :valid_encoding?).new("secret"),
+    "a String of a subclass that is not UTF-8" => Text.new("\xFF")
   }.freeze
 
   COLLECTIONS = {
     "an Array of a subclass" => [List.new([1]), ["Array", [1]]],
     "a Hash of a subclass" => [Table.new.merge!("a" => 1), ["Hash", { "a" => 1 }]],
     "an Array answering for any name" => [DynamicList.new([1]), ["Array", [1]]],
-    "a Hash answering for any name" => [DynamicTable.new.merge!("a" => 1), ["Hash", { "a" => 1 }]]
+    "a Hash answering for any name" => [DynamicTable.new.merge!("a" => 1), ["Hash", { "a" => 1 }]],
+    "an Array with its own each" => [unasked(Array, :each, :all?, :any?, :empty?).new(["a"]), ["Array", ["a"]]],
+    "a Hash with its own keys" => [unasked(Hash, :keys, :values, :empty?).new.merge!("a" => 1), ["Hash", { "a" => 1 }]]
   }.freeze
 
   EXTENDED = TEXTS.merge(COLLECTIONS.transform_values(&:first)).freeze
@@ -104,9 +115,10 @@ class TestE2EDispatchSubclasses < Minitest::Test
 
   # @behavior T-475
   def test_a_string_of_a_subclass_keys_no_entrypoint_argument
-    assert_raises(TypeError, "a String of a subclass keying a Hash handed to #run must be refused as a TypeError") do
-      run_with({ Text.new("secret") => 1 })
-    end
+    err = assert_raises(TypeError) { run_with({ Text.new("secret") => 1 }) }
+
+    assert_match(/key that cannot cross the sandbox boundary \(#{Text}\)/, err.message,
+                 "a String of a subclass keying a Hash handed to #run must be refused naming the key's class")
   end
 
   # @behavior T-476
