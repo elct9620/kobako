@@ -305,6 +305,13 @@ impl OutgoingRequest {
 /// most one socket buffer of it, so a server slow to take the body stops the
 /// guest's writes and the TCP window pushes back, as wasi-http's
 /// backpressure does.
+///
+/// A server may never read, so each wait on the body must have an end: the
+/// buffer has room or the flush is done; the request fails, is cancelled, or
+/// is dropped, sent or not, which closes the body; the connect's or the
+/// head's deadline passes; the guest's own clock beside the stream is due; or
+/// the run ends. Once the head arrived, only the last two end a wait on a
+/// server that stopped reading. A new way to wait owes every one of them.
 pub struct RequestBody {
     pipe: Mutex<Pipe>,
     /// Writers waiting for room, as a pipe's `wr_wait`.
