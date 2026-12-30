@@ -10,7 +10,7 @@ Which endpoints, which requests, and which secrets is the host app's choice.
 | outbound connections only | which requests the rules allow |
 | a credential's secret on the host | which credential to set |
 
-The isolation boundary around egress is in [Security Model](security.md#network).
+What each endpoint lets a script send out is in [Security Model](security.md#network).
 
 ## Egress Entries
 
@@ -67,6 +67,24 @@ sandbox.egress(:api) { |egress| egress.endpoint("api.example.com", port: 80, pro
 mock.hold("slow.example") { sandbox.eval(script) }   # lookups of the name wait for the block
 mock.lookups; mock.dialed_addresses                  # what the guest asked, in order
 ```
+
+A mock given `trusted_ca:` trusts only those CAs. Sign the server's certificate
+with one of them: the CA's own certificate, as `openssl req -x509` makes, is
+refused.
+
+## Trusted Certificates
+
+HTTPS trusts what the host's OS trusts, read once as the first egress entry is
+made. `SSL_CERT_FILE` names another bundle on Linux. A container image without
+one refuses every HTTPS request:
+
+| Image | Do |
+|---|---|
+| Debian, Ubuntu, Alpine | install `ca-certificates` |
+| `scratch` | copy a CA bundle in, and set `SSL_CERT_FILE` |
+
+macOS and Windows also ask online whether a certificate was revoked. No `timeout`
+ends that wait, and it goes out past your endpoints. Linux does not ask.
 
 ## Rust SDK
 
