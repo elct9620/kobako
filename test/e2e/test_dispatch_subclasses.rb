@@ -114,9 +114,10 @@ class TestE2EDispatchSubclasses < Minitest::Test
 
   # @behavior T-475
   def test_a_string_of_a_subclass_keys_no_entrypoint_argument
-    assert_raises(TypeError, "a String of a subclass keying a Hash handed to #run must be refused as a TypeError") do
-      run_with({ Text.new("secret") => 1 })
-    end
+    err = assert_raises(TypeError) { run_with({ Text.new("secret") => 1 }) }
+
+    assert_match(/key that cannot cross the sandbox boundary \(#{Text}\)/, err.message,
+                 "a String of a subclass keying a Hash handed to #run must be refused naming the key's class")
   end
 
   # @behavior T-476

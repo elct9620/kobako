@@ -5,22 +5,20 @@ require_relative "exposure"
 
 module Kobako
   module Transport
-    # The walk a #run argument takes on its way to the guest: a leaf with no
-    # wire form becomes a Capability Handle in the invocation's table, and
-    # the rest crosses as it stands. An argument the walk refuses is the
-    # Host App's mistake, raised as +Marshal.dump+ raises it: +TypeError+
-    # for what has no form to cross as, +ArgumentError+ past the depth.
+    # The walk a #run argument the codec refuses takes on its way to the
+    # guest: a leaf with no wire form becomes a Capability Handle in the
+    # invocation's table, and the rest crosses as it stands. An argument the
+    # walk refuses is the Host App's mistake, raised as +Marshal.dump+ raises
+    # it: +TypeError+ for what has no form to cross as, +ArgumentError+ past
+    # the depth.
     module ArgumentWrap # :nodoc:
       # Only Hash values are wrapped: a non-representable key raises rather
       # than crossing as a token the guest→host restore walk could not
       # round-trip.
       def self.wrap(value, handles, depth = 0)
         refuse_past_nesting(depth)
-        return wrap_leaf(value, handles) if narrows_itself?(value)
-
         case value
-        when ::Array then value.map { |element| wrap(element, handles, depth + 1) }
-        when ::Hash  then wrap_hash(value, handles, depth)
+        when ::Array, ::Hash then wrap_container(value, handles, depth)
         else
           Codec::HandleWalk.representable?(value) ? value : wrap_leaf(value, handles)
         end
@@ -40,17 +38,20 @@ module Kobako
                 "and cannot cross the sandbox boundary (possible reference cycle)"
         end
 
-        # Whether +value+ is an Array or a Hash that says what the guest may
-        # call, so what it holds stays with the host. Any other is walked
-        # whatever its class. Kernel's own method asks, since the value could
-        # answer for itself; the cheap +respond_to?+ only spares most values
-        # the method tables, as a catch-all +respond_to_missing?+ passes it.
+        # What an Array or a Hash that says what the guest may call holds
+        # stays with the host. Any other is walked whatever its class.
+        def wrap_container(value, handles, depth)
+          return wrap_leaf(value, handles) if narrows_itself?(value)
+          return wrap_hash(value, handles, depth) if value in ::Hash
+
+          value.map { |element| wrap(element, handles, depth + 1) }
+        end
+
+        # Kernel's own method asks, since the value could answer for itself;
+        # the cheap +respond_to?+ only spares most values the method tables,
+        # as a catch-all +respond_to_missing?+ passes it.
         def narrows_itself?(value)
-          case value
-          when ::Array, ::Hash
-            Reflection::RESPOND_TO.bind_call(value, :respond_to_guest?, true) && Exposure.narrows_itself?(value)
-          else false
-          end
+          Reflection::RESPOND_TO.bind_call(value, :respond_to_guest?, true) && Exposure.narrows_itself?(value)
         end
 
         def wrap_leaf(value, handles)
