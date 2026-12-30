@@ -1,90 +1,89 @@
 # Commands
 
-A command is a WebAssembly program with an entry of its own, such as a Rust `main`
-compiled for `wasm32-wasip2`. A sandbox runs one in place of the bundled guest, under
-the same mounts, egress entries, and caps.
+A command is a finished program compiled to WebAssembly, in Rust, C, or another language.
 
-```ruby
-sandbox = Kobako::Sandbox.new(wasm_path: "wordcount.wasm")
-                         .mount("/data", Kobako::Filesystem::Bind.new("reports"), access: :read)
-_, _, _, waiter = sandbox.open("/data/may.txt", in: :null, out: :capture, err: :capture)
-waiter.value.exitstatus       # => 0
-waiter.value.execution.stdout # => what the program printed
+A sandbox runs it in place of a script, under the same rules.
+
+## Run a Program
+
+Take an ordinary program, such as this word counter in Rust:
+
+```rust
+fn main() {
+    let path = std::env::args().nth(1).expect("usage: wordcount FILE");
+    let text = std::fs::read_to_string(&path).expect("cannot read the file");
+    println!("{}", text.split_whitespace().count());
+}
 ```
 
-## Accepted Programs
+Compile it with `cargo build --release --target wasm32-wasip2`. Then load the file, and start it with `open`:
 
-The sandbox picks the entry from what the binary exports.
+```ruby
+reports = Kobako::Filesystem::Bind.new("reports")
+sandbox = Kobako::Sandbox.new(wasm_path: "wordcount.wasm")
+                         .mount("/data", reports, access: :read)
 
-| The binary | Runs by |
+_, _, _, waiter = sandbox.open("/data/may.txt", in: :null, out: :capture, err: :capture)
+
+waiter.value.exitstatus       # => 0
+waiter.value.execution.stdout # => "3\n"
+```
+
+A program has no script to take, so `eval` and `run` raise `Kobako::SandboxError`. Piping its streams works as in [Run a Process](invocations.md#run-a-process).
+
+## Give It Access
+
+A program starts with nothing but its arguments:
+
+| It uses | You give it with |
 |---|---|
-| a component exporting `wasi:cli/run` | `#open` |
-| a preview1 module exporting `_start` | `#open` |
-| any of these that also exports the ABI's downcall | the downcall, as the bundled guest does |
+| files | [`mount`](mounts.md) |
+| the network | [`egress`](network.md) |
+| arguments | `open("a", "b")`; its own name is `kobako` |
+| environment variables | nothing: there are none, so pass arguments |
 
-`#eval` and `#run` hand a guest a script or an entrypoint, which a command has none
-of. Each raises `SandboxError` and never starts it.
+It cannot call your services, and never sees a snippet. Those need kobako's [own interface](../wire/abi.md).
 
-## Program Surroundings
+## Raise the Limits
 
-A command meets the host through WASI, so what you configure on the sandbox reaches it
-as any program expects.
+The defaults suit a small script. A program often needs more:
 
-| It reads | From |
+```ruby
+Kobako::Sandbox.new(
+  wasm_path: "report.wasm",
+  memory_limit: 64 << 20,  # 64 MiB; the default is 4 MiB
+  profile: :permissive     # a clock that moves
+)
+```
+
+By default the clock stands still. A sleep ends at once, and a program that waits by watching the clock runs until its `timeout`. Use `:permissive` for a program that needs the time.
+
+[Resource Limits](limits.md) covers the rest.
+
+## Read the Result
+
+`waiter.value` answers how the program ended:
+
+| The program | You get |
 |---|---|
-| arguments | `kobako` as the program name, then the words given to `#open` |
-| standard streams | the pipes and captures of [Run a Process](invocations.md#run-a-process) |
-| files | the sandbox's mounts |
-| sockets | the sandbox's egress entries |
-| environment variables | none |
+| ends normally | `exitstatus` 0 |
+| exits with a status | that `exitstatus` |
+| panics or crashes | `Kobako::TrapError` raised |
+| reaches a limit | `Kobako::TimeoutError` or `Kobako::MemoryLimitError` raised |
 
-### Kobako Interface
+What it printed is still there after an error, in `error.execution.stderr`.
 
-Services, snippets, and flags belong to kobako's own interface, so a command meets them
-only by importing it. [`wire/abi.md`](../wire/abi.md) defines that interface.
-
-| You configure | A command without the import |
-|---|---|
-| a service | never calls it |
-| a snippet or an advisory flag | never sees it |
-| a critical flag | is refused with `UnsupportedFlagError` before it starts |
-
-A service call needs `upcall`, while a snippet and a flag arrive through `preamble`.
-
-## Exit Status
-
-`waiter.value.exitstatus` is the status the program ends with, and a trap raises as it
-does for a script.
-
-| The program | Ends with |
-|---|---|
-| returns from its entry | 0, or 1 for a failure |
-| exits through `wasi:cli/exit`'s `exit-with-code` | that status |
-| exits through `exit`, or preview1's `proc_exit` | 0, or 1 for any other status |
-| traps, as a Rust panic does | `TrapError` from `waiter.value` |
-
-Many toolchains still build the third row, so `std::process::exit(7)` in Rust may
-arrive as 1. Write a finer result to the standard output.
-
-## Command Limits
-
-The defaults fit a small script, and a compiled program may need more.
-
-| Setting | Adjust it when |
-|---|---|
-| `memory_limit:` | the program carries a runtime; CRuby grows about 28 MiB |
-| `profile: :permissive` | the program sleeps or reads the clock |
-
-The hermetic clock never moves, so a sleep there ends at once. A program that watches
-the clock to sleep, as CRuby does, spins until `timeout` instead.
-[Resource Limits](limits.md) covers every cap.
+A program from an older toolchain may turn every failing status into 1. If the exact number matters, print it instead.
 
 ## Rust SDK
 
-`Sandbox::open` runs a command the same way, and `ExitStatus::code` reads its status.
+`Sandbox::open` starts a program the same way:
 
 ```rust
-let sandbox = Sandbox::new("wordcount.wasm", Options::default())?;
+let mut sandbox = Sandbox::new("wordcount.wasm", Options::default())?;
+let reports = Filesystem::new(Bind::new("reports")?).expect("a Bind stands");
+sandbox.mount("/data", reports, Access::Read)?;
+
 let child = sandbox
     .open(["/data/may.txt"])
     .stdin(Stdio::Null)
@@ -92,8 +91,7 @@ let child = sandbox
     .stderr(Stdio::Capture)
     .spawn()?;
 let status = child.wait()?;
-println!("{:?}", status.code());
+println!("{:?}", status.code()); // Some(0)
 ```
 
-A command writes no payload, so `ExitStatus::execution` carries every status it ends
-with as `Err(Exit)`.
+`status.code()` is `None` when the program crashed or reached a limit; `status.execution()` then says why.
