@@ -1,163 +1,131 @@
 # Extensions
 
-An **extension** teaches guest code a native-style constant. It bundles a guest idiom
-(mruby `source`) with an optional host `backend`. Pure operations such as `Storage.join`
-stay in-guest; privileged ones such as `Storage.read` dispatch to the host backend like
-any bound service.
+An extension gives scripts a Ruby class of your design. Part of it runs with the script, and the rest calls your host.
 
-| Part | Lives in |
-|---|---|
-| behavior, setup refusals included | [`spec/behavior/extension.md`](../spec/behavior/extension.md) |
-| the contract in use, a worked example | this document |
-| a concrete extension | the host app or a third-party gem |
+Use one when a plain [service](services.md) is awkward to call, or when several apps should share the same class.
 
-kobako ships no concrete extension, only the contract and the `#install` consumer.
-The [DSL example](../../examples/dsl/) is a worked builder idiom whose every dialect lives on the host.
-The `Storage` used below is illustrative; a guest binary's own `File` is reached
-through a mount instead.
+## Write an Extension
 
-## Extension Contract
-
-An extension is any object exposing four readers. `Kobako::Extension` is the bundled
-value type; a conforming object of your own is equally valid.
-
-| Reader | Type | Meaning |
-|---|---|---|
-| `name` | `Symbol` or `String` matching `/\A[A-Z]\w{0,65533}\z/` | snippet name and `depends_on` key |
-| `source` | `String`, mandatory | the mruby idiom, preloaded as a snippet |
-| `backend` | `Kobako::Extension::Backend` or `nil` | the host attachment; `nil` stays pure-guest |
-| `depends_on` | `Array` of `Symbol` or `String` | extensions that must also be installed |
-
-The idiom's locally defined methods run in the guest, and the rest fall through to
-the backend. The `name` is the extension's identity, independent of any bound path.
-
-## Backend Kinds
-
-A backend pairs a `path`, the guest constant the idiom routes to, with how the object
-behind it is found. `Kobako::Extension::Backend` is the bundled type; `install`
-duck-types on `path`, `object`, and `provider`.
-
-| Declaration | Bound object | Choose it for |
-|---|---|---|
-| `object:` | the object itself | a shared read-only backend |
-| `provider:` | a no-argument callable's return value | writable state, fresh each invocation |
-| neither | `Kobako::Unresolved` | a per-invocation `ctx.bind` to fill |
-
-The kind is a keyword, never inferred from whether the value is callable, so a
-callable static object is simply `object:`. Per-invocation freshness is a correctness
-tool: a writable backend uses `provider:` so its state cannot leak across
-invocations. Pass one `provider:` to several extensions to share one resource
-across their paths.
-
-## Composition
-
-An installed extension is a snippet and, when it has a backend, a service, both
-held in the sandbox's catalog. It adds no wire, codec, or guest binary surface.
-
-```text
-Extension            Catalog
-  name, source  --->   Snippet
-  backend       --->   Service at path
-```
-
-Install every extension before the first invocation, which seals `#bind`,
-`#preload`, `#install`, `#mount`, and `#flag` and checks each `depends_on`. The seal and the dependency
-check are specified in [extension](../spec/behavior/extension.md).
-
-## Design Boundaries
-
-Two rules keep an extension one idiom over at most one host object.
-
-| Rule | Otherwise |
-|---|---|
-| `source` is mandatory | bind a host object with `#bind` directly |
-| at most one backend per extension | link several extensions by `depends_on` |
-
-The first rule is the `install` / `bind` divide. A capability spanning several
-host-backed constants composes as one idiom and one backend each, joined by
-reference rather than a single aggregate.
-
-## Storage Example
-
-The guest idiom `extend`s `Kobako::Proxy` for host-forwarding. The capability is
-mixed in rather than inherited, so `Storage` keeps its own superclass free. It runs path
-arithmetic locally and routes I/O to the host.
+An extension has a name, the Ruby code scripts see, and an object on the host:
 
 ```ruby
-STORAGE_SOURCE = <<~RUBY
-  class Storage
+SOURCE = <<~RUBY
+  class Notes
     extend Kobako::Proxy
 
-    def self.join(*parts) = parts.join("/")
-    def self.basename(p)  = p.split("/").last || ""
-    # read / write are not defined locally, so they dispatch to the host
+    def self.add(text) = append(text.strip)
+  end
+RUBY
 
-    def self.open(path, mode = "r")
-      buf = Buffer.new(read(path))   # one host round-trip, then all-local
-      return buf unless block_given?
-      begin  yield buf ensure buf.close end
-    end
+class NoteStore
+  def initialize = @notes = []
+  def append(text) = (@notes << text).size
+  def all = @notes
+end
 
-    class Buffer
-      def initialize(content) = (@s = content; @pos = 0)
-      def read       = @s
-      def each_line(&blk) = @s.each_line(&blk)
-      def close      = nil
-    end
+notes = Kobako::Extension.new(
+  name: :Notes,
+  source: SOURCE,
+  backend: Kobako::Extension::Backend.new(path: "Notes", provider: -> { NoteStore.new })
+)
+sandbox.install(notes)
+
+sandbox.eval('Notes.add("  milk "); Notes.all').value # => ["milk"]
+```
+
+`Notes.add` is defined in the source, so it runs with the script. `append` and `all` are not, so `Kobako::Proxy` sends them to the `NoteStore`.
+
+Write `class`, not `module`, and give `path` the same name as the class. Install everything before the first run.
+
+The [dsl example](../../examples/dsl/) builds a whole language for scripts this way.
+
+## Choose the Object's Life
+
+The backend decides how long the host object lives:
+
+| You give | The object |
+|---|---|
+| `provider: -> { NoteStore.new }` | is new for each run |
+| `object: store` | is shared by every run |
+| neither | is what `ctx.bind` gives that run |
+
+Take `provider:` when scripts can change the object. With `object:`, what one script writes, the next can read.
+
+The provider is called at the start of every run, even one that never uses it. To share one object between extensions, give them the same provider.
+
+## Check on the Host
+
+A script can skip or rewrite your source, since both run in the same place:
+
+```ruby
+Notes.append("   ")                # skips the strip in add
+def Notes.add(text) = append(text) # replaces it
+```
+
+So use the source for convenience only. Put every check that matters in the host object, as in the [Security Model](security.md#check-every-argument).
+
+## Leave Out the Host
+
+An extension without a backend is a class that runs with the script alone:
+
+```ruby
+money = Kobako::Extension.new(name: :Money, source: <<~RUBY)
+  class Money
+    def initialize(cents) = @cents = cents
+    def to_s = format("$%d.%02d", @cents / 100, @cents % 100)
   end
 RUBY
 ```
 
-The host backend is an ordinary duck-typed object, here a fresh in-memory store per
-invocation so writes never leak.
+## Build on Another
+
+Name what your source needs in `depends_on`:
 
 ```ruby
-storage_ext = Kobako::Extension.new(
-  name: :Storage,
-  source: STORAGE_SOURCE,
-  backend: Kobako::Extension::Backend.new(
-    path: "Storage",
-    provider: -> { InMemoryStore.new },  # provider: → fresh each invocation
-  ),
-)
-
-sandbox.install(storage_ext)
-
-sandbox.eval(<<~RUBY)
-  Storage.write("a.txt", "hello")
-  Storage.join("dir", Storage.basename("x/a.txt"))  #=> "dir/a.txt"  (local, no round-trip)
+lists = Kobako::Extension.new(name: :Lists, depends_on: [:Notes], source: <<~RUBY)
+  class Lists
+    def self.add(*items) = items.each { |item| Notes.add(item) }
+  end
 RUBY
+
+sandbox.install(lists, notes)
 ```
 
-A read-only, shared backend supplies a static object with `object:` instead.
+Their order does not matter. A missing one stops the first run.
 
-```ruby
-backend: Kobako::Extension::Backend.new(path: "Storage", object: read_only_store)
-```
+## Errors
+
+Most mistakes show as you install, or at the first run:
+
+| Error | When |
+|---|---|
+| `ArgumentError` | the name is no constant, or is taken; or `depends_on` names one not installed |
+| `TypeError` | `source` is no `String` |
+| `FrozenError` | the sandbox has already run |
+| `Kobako::SandboxError` | the source does not compile, or uses `module` for its backend's name |
+| your provider's error | it raised; the script did not start |
+
+When the script calls the backend, it sees [a service's errors](services.md#errors).
 
 ## Rust SDK
 
-The Rust SDK, `crates/kobako`, reifies the same contract idiomatically. Behavior is
-parity-pinned to the Ruby frontend; only the API shape differs.
+Implement the `Extension` trait, and install it in an `Arc`:
 
 ```rust
-pub trait Extension: Send + Sync {
-    fn name(&self) -> &str;
-    fn source(&self) -> &str;
-    fn depends_on(&self) -> &[&str] { &[] }
-    fn backend(&self) -> Option<Backend> { None }
+struct Notes;
+
+impl Extension for Notes {
+    fn name(&self) -> &str { "Notes" }
+    fn source(&self) -> &str { "class Notes; extend Kobako::Proxy; end" }
+    fn backend(&self) -> Option<Backend> {
+        Some(Backend {
+            path: "Notes".into(),
+            lifetime: Lifetime::PerInvocation(Arc::new(|| NoteStore::default().into_receiver())),
+        })
+    }
 }
 
-pub struct Backend { pub path: String, pub lifetime: Lifetime }
-
-pub enum Lifetime {
-    Static(Arc<dyn Receiver>),                                       // fixed
-    PerInvocation(Arc<dyn Fn() -> Arc<dyn Receiver> + Send + Sync>), // fresh each invocation
-    Fillable,                                                        // unresolved until ctx.bind fills it
-}
-
-// Sandbox::install(&mut self, extension: Arc<dyn Extension>) -> Result<(), Error>
+sandbox.install(Arc::new(Notes))?;
 ```
 
-As in Ruby, one provider is one resource: extensions handed the same `Arc` share one
-object per invocation, and distinct providers yield distinct objects.
+`Lifetime::Static` is Ruby's `object:`, and `Lifetime::Fillable` is giving neither.
