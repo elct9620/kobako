@@ -69,7 +69,7 @@ wasmparser = "0.264.0"
 # the versions wasmparser is.
 wit-component = "0.264.0"
 wit-parser = "0.264.0"
-wasi-preview1-component-adapter-provider = "51.0.1"
+wasi-preview1-component-adapter-provider = "52.0.1"
 # wasmtime-wasi holds what a guest reads of its process: its arguments,
 # environment, and working directory, its clocks, and its entropy, which
 # kobako's WASI 0.2 hosts answer from. `p2` is the only feature kobako asks
