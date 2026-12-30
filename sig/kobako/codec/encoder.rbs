@@ -1,6 +1,10 @@
 module Kobako
   module Codec
     module Encoder
+      VALID_ENCODING: UnboundMethod
+      KEYS: UnboundMethod
+      VALUES: UnboundMethod
+
       def self.encode: (untyped value) -> String
 
       private

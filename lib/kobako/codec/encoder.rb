@@ -9,6 +9,13 @@ require_relative "handle_walk"
 module Kobako
   module Codec
     module Encoder # :nodoc:
+      # Ruby's own answers, bound onto each value, since one of a subclass may
+      # answer for itself before the packer refuses it.
+      VALID_ENCODING = ::String.instance_method(:valid_encoding?)
+      KEYS = ::Hash.instance_method(:keys)
+      VALUES = ::Hash.instance_method(:values)
+      private_constant :VALID_ENCODING, :KEYS, :VALUES
+
       # The rescue maps the two violations the factory's +BasicObject+ guard
       # does not reach: an integer outside i64..u64 (+RangeError+) and any
       # packer-internal +NoMethodError+. A String the packer cannot convert to
@@ -38,8 +45,8 @@ module Kobako
 
         def nests_past_bound?(value, depth)
           members = case value
-                    when ::Array then value
-                    when ::Hash then value.keys + value.values
+                    when ::Array then [*value]
+                    when ::Hash then KEYS.bind_call(value) + VALUES.bind_call(value)
                     else return false
                     end
           return false if members.empty?
@@ -60,16 +67,16 @@ module Kobako
         # guest would refuse without saying whose it was.
         def assert_encodable(value, depth)
           case value
-          when ::String then raise ::EncodingError unless value.valid_encoding?
-          when ::Array then assert_members_encodable(value, depth)
+          when ::String then raise ::EncodingError unless VALID_ENCODING.bind_call(value)
+          when ::Array then assert_members_encodable([*value], depth)
           when ::Hash
-            assert_members_encodable(value.keys, depth)
-            assert_members_encodable(value.values, depth)
+            assert_members_encodable(KEYS.bind_call(value), depth)
+            assert_members_encodable(VALUES.bind_call(value), depth)
           end
         end
 
         # Check the members of one container at +depth+, each sitting one
-        # level deeper. Members that are all numbers or all Symbols hold
+        # level deeper, as an Array of Ruby's own whatever held them. Members that are all numbers or all Symbols hold
         # nothing to check.
         def assert_members_encodable(members, depth)
           return if members.empty?
@@ -85,7 +92,7 @@ module Kobako
         def assert_each_encodable(members, depth)
           members.each do |member|
             case member
-            when ::String then raise ::EncodingError unless member.valid_encoding?
+            when ::String then raise ::EncodingError unless VALID_ENCODING.bind_call(member)
             when ::Array, ::Hash then assert_encodable(member, depth)
             end
           end

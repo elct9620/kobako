@@ -2,6 +2,8 @@ module Kobako
   module Codec
     module HandleWalk
       MSGPACK_INT_RANGE: Range[Integer]
+      CLASS_OF: UnboundMethod
+      SINGLETON_METHODS: UnboundMethod
 
       def self.representable?: (untyped value, ?Integer depth) -> bool
 
@@ -13,7 +15,11 @@ module Kobako
 
       def self.primitive_type?: (untyped value) -> bool
 
+      def self.authored?: (untyped value, Class type) -> bool
+
       def self.container_representable?: (untyped value, Integer depth) -> bool
+
+      def self.all_representable?: (Array[untyped] members, Integer depth) -> bool
     end
   end
 end

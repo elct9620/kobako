@@ -16,7 +16,7 @@ module Kobako
       # round-trip.
       def self.wrap(value, handles, depth = 0)
         refuse_past_nesting(depth)
-        return wrap_leaf(value, handles) if authored?(value)
+        return wrap_leaf(value, handles) if narrows_itself?(value)
 
         case value
         when ::Array then value.map { |element| wrap(element, handles, depth + 1) }
@@ -40,17 +40,13 @@ module Kobako
                 "and cannot cross the sandbox boundary (possible reference cycle)"
         end
 
-        # Whether +value+, of a type the wire carries, is an object of its
-        # author's own, so what it holds stays with the host. The codec takes
-        # no String of a subclass or with a method of its own. An Array or a
-        # Hash is walked whatever its class, unless it narrows itself. Kernel's
-        # own methods ask, since the value could answer for itself; the cheap
-        # +respond_to?+ only spares most values the method tables, as a
-        # catch-all +respond_to_missing?+ passes it.
-        def authored?(value)
+        # Whether +value+ is an Array or a Hash that says what the guest may
+        # call, so what it holds stays with the host. Any other is walked
+        # whatever its class. Kernel's own method asks, since the value could
+        # answer for itself; the cheap +respond_to?+ only spares most values
+        # the method tables, as a catch-all +respond_to_missing?+ passes it.
+        def narrows_itself?(value)
           case value
-          when ::String
-            Reflection::CLASS_OF.bind_call(value) != ::String || Reflection::SINGLETON_METHODS.bind_call(value).any?
           when ::Array, ::Hash
             Reflection::RESPOND_TO.bind_call(value, :respond_to_guest?, true) && Exposure.narrows_itself?(value)
           else false

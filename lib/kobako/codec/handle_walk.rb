@@ -16,6 +16,11 @@ module Kobako
       # represents a different concept entirely.
       MSGPACK_INT_RANGE = (-(2**63)..((2**64) - 1))
 
+      # Kernel's own, since a value of a subclass could answer for itself.
+      CLASS_OF = Kernel.instance_method(:class)
+      SINGLETON_METHODS = Kernel.instance_method(:singleton_methods)
+      private_constant :CLASS_OF, :SINGLETON_METHODS
+
       # Whether +value+ falls in the codec's closed type set. The +depth+ bound
       # makes a self-referential container —
       # reachable as a cyclic Hash key on the +#run+ argument path — read as
@@ -57,18 +62,30 @@ module Kobako
 
         def primitive_type?(value)
           case value
-          when ::NilClass, ::TrueClass, ::FalseClass, ::Float, ::String, ::Symbol, Kobako::Handle then true
+          when ::NilClass, ::TrueClass, ::FalseClass, ::Float, ::Symbol, Kobako::Handle then true
+          when ::String then !authored?(value, ::String)
           when ::Integer then MSGPACK_INT_RANGE.cover?(value)
           else false
           end
         end
 
+        # Whether +value+, a kind of +type+, is an object of its author's own,
+        # of a subclass or with a method of its own, so what it holds stays
+        # with the host.
+        def authored?(value, type)
+          CLASS_OF.bind_call(value) != type || SINGLETON_METHODS.bind_call(value).any?
+        end
+
         def container_representable?(value, depth)
           case value
-          when ::Array then value.all? { |element| representable?(element, depth + 1) }
-          when ::Hash  then value.all? { |pair| pair.all? { |member| representable?(member, depth + 1) } }
+          when ::Array then !authored?(value, ::Array) && all_representable?(value, depth + 1)
+          when ::Hash  then !authored?(value, ::Hash) && all_representable?(value.keys + value.values, depth + 1)
           else false
           end
+        end
+
+        def all_representable?(members, depth)
+          members.all? { |member| representable?(member, depth) }
         end
       end
     end

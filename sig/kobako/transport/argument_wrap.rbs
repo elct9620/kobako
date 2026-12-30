@@ -7,7 +7,7 @@ module Kobako
 
       def self.refuse_past_nesting: (Integer depth) -> void
 
-      def self.authored?: (untyped value) -> bool
+      def self.narrows_itself?: (untyped value) -> bool
 
       def self.wrap_leaf: (untyped value, Kobako::Codec::_HandleTable handles) -> untyped
 
