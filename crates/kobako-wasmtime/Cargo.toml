@@ -74,7 +74,7 @@ wasi-preview1-component-adapter-provider = "51.0.1"
 # environment, and working directory, its clocks, and its entropy, which
 # kobako's WASI 0.2 hosts answer from. `p2` is the only feature kobako asks
 # for, while `p0`, `p1`, and `p3` stay off.
-wasmtime-wasi = { version = "51.0.0", default-features = false, features = ["p2"] }
+wasmtime-wasi = { version = "52.0.1", default-features = false, features = ["p2"] }
 # rand names the generator wasmtime-wasi takes for a guest's entropy;
 # `sys_rng` asks the OS on each draw, so a forked child holds no state that
 # repeats its parent's draws, as a thread's ThreadRng does.
