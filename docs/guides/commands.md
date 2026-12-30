@@ -33,7 +33,7 @@ as any program expects.
 | It reads | From |
 |---|---|
 | arguments | `kobako` as the program name, then the words given to `#open` |
-| standard streams | the pipes and captures of [Processes](invocations.md#processes) |
+| standard streams | the pipes and captures of [Run a Process](invocations.md#run-a-process) |
 | files | the sandbox's mounts |
 | sockets | the sandbox's egress entries |
 | environment variables | none |
