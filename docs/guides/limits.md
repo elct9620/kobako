@@ -1,178 +1,162 @@
 # Resource Limits
 
-Each invocation runs under caps fixed when the sandbox is built. A cap reached
-affects that run alone, and the sandbox serves the next one unharmed.
+A script may loop for ever, fill memory, or open too many connections.
+
+This guide shows how to bound each run, how much your host needs, and what
+happens once a limit is reached.
+
+## Set the Limits
+
+Every limit is an option of the sandbox and has a default, so set only what your
+scripts need:
 
 ```ruby
 sandbox = Kobako::Sandbox.new(
-  timeout: 5.0,                   # seconds
-  cpu_timeout: 1.0,               # seconds
-  setup_timeout: 2.0,             # seconds
-  memory_limit: 10 * 1024 * 1024, # bytes
-  stdout_limit: 64 * 1024,        # bytes
-  stderr_limit: 64 * 1024,        # bytes
-  open_file_limit: 16             # descriptors
+  timeout: 5,                     # seconds
+  cpu_timeout: 1,                 # seconds
+  memory_limit: 10 * 1024 * 1024  # bytes
 )
 ```
 
-Pass `nil` to any cap to switch it off. [Security Model](security.md) says
-which caps stay uncapped either way.
+Each run starts from zero, so reusing a sandbox never uses a limit up. Reaching
+one affects that run alone. `nil` switches a limit off; [Security
+Model](security.md) says what a script can then cost you.
 
-## Two Timeouts
+## Limit Time
 
-`timeout` caps the whole run, and `cpu_timeout` caps only the time the guest
-itself runs. Set both: a short `cpu_timeout` stops a script that computes too
-long, and a longer `timeout` leaves room for a slow service or network.
+`timeout` counts the whole run. `cpu_timeout` counts only the script's own
+computing, not its waits or your services. Set both: a short `cpu_timeout` stops
+a busy loop early, and a longer `timeout` leaves room for a slow API.
 
-| Time spent | `timeout` | `cpu_timeout` |
-|---|---|---|
-| the guest computing, a block a service yields to included | counts | counts |
-| starting the guest, and a built-in filesystem's work | counts | counts |
-| a guest's sleep, and a wait on the network, a pipe, or a lock | counts | does not |
-| a service, a Ruby filesystem, a mount block, a network policy | counts | does not |
-
-Only `timeout` ends a guest that waits, so a run with `cpu_timeout` alone can
-wait without end. The guest rescues neither. Relay one message for both to a
-script's author, so the cap that ended a run tells them nothing of the host.
-
-## Cap Defaults
-
-Every cap but `setup_timeout` measures one run, so a reused sandbox never
-accumulates against one.
-
-| Cap | Default | Measures | Reached |
-|---|---|---|---|
-| `timeout` | 60.0 s | the whole run | `Kobako::TimeoutError` |
-| `cpu_timeout` | none | `usage.cpu_time` | `Kobako::CpuTimeoutError`, a `Kobako::TimeoutError` |
-| `setup_timeout` | 10.0 s | starting a guest binary the first time it loads, without compiling | `Kobako::SetupError` at `new` |
-| `memory_limit` | 4 MiB | growth past what the guest binary declares | `Kobako::MemoryLimitError` |
-| `stdout_limit`, `stderr_limit` | 1 MiB each | what the guest writes there | output clipped; `Errno::EPIPE` in the guest |
-| `open_file_limit` | 16 | descriptors held at once | `Errno::EIO` in the guest, `Errno::EMFILE` for a socket |
-| `open_connection_limit` | 6 | sockets, requests, and lookups open at once | `Errno::EAGAIN` in the guest |
-| `connection_limit` | 50 | lookups, dials, and requests made | `Errno::EAGAIN` in the guest |
-
-## Host Overhead
-
-What the host holds for a run sits outside `memory_limit`. Add these up for one
-run's worst case, then multiply by the runs you let in at once.
-
-| Held for the run | Count | Each at most |
-|---|---|---|
-| a socket's queues | `open_connection_limit` | 64 KiB each way |
-| an HTTP response body | `open_connection_limit` | 192 KiB |
-| an HTTP request body | `open_file_limit` | 64 KiB |
-| a header list, or a response's head | `open_file_limit` | 128 KiB |
-| a listing | `open_file_limit` | the directory's names |
-| a stream `#open` pipes | up to three | 64 KiB |
-| a WASI handle on no file | 1,000,000 | about 130 bytes |
-| a copy of guest data in one host call | one | `memory_limit`, or 128 MiB with none |
-| a message to or from the guest | one each way per call | 16 MiB |
-
-A run a service starts is counted apart. The host kernel's own socket buffers
-come on top, up to about 10 MiB per connection on Linux's defaults.
-
-## Host Descriptors
-
-Every run and the host app share one process's descriptors, so
-`open_file_limit` keeps one run from taking them all.
-
-| Held by the run | Counts |
-|---|---|
-| the standard streams and the root | 4 |
-| a file, a socket, an HTTP request, a lookup | 1 each |
-| a directory a script is listing | 2 |
-
-So the default of 16 leaves six files open beside six connections. The host
-holds more than the count for an overlay directory: one for each `Bind` layer
-holding it.
-
-Besides its runs, the process keeps up to 64 directories for its `Bind`s and up
-to 64 connections [past their runs](#unsent-bytes). Set the process's own limit,
-as `ulimit -n`, above all of these together.
-
-## Network Caps
-
-A connection past a cap raises `Errno::EAGAIN` in the guest, and a lookup
-`Socket::ResolutionError`. The script goes on.
-
-`connection_limit` counts each attempt that leaves the host, failed ones
-included. One your rules refuse never leaves, so it spends nothing.
-`open_connection_limit` counts what is open now. A connection closed with bytes
-unsent stays open until its peer takes them.
-
-| Use | Spends | Fits in 50 |
-|---|---|---|
-| a request to a name | 1, and 1 more for each further address tried | 50 requests |
-| a socket to a new name | 2, its lookup and dial | 25 sockets |
-| a socket to a name already looked up | 1 | 49 sockets in all, the first included |
-
-No default bounds the connections of every sandbox together. In Ruby, bound the
-runs you let in at once. A Rust host app can set the process's limit, past which
-the next connection is refused:
-
-```rust
-kobako::net::process_connections().set_limit(Some(2048));
+```ruby
+begin
+  sandbox.eval(script)
+rescue Kobako::TimeoutError
+  "The script took too long."
+end
 ```
 
-### Unsent Bytes
+`Kobako::CpuTimeoutError` is a `Kobako::TimeoutError`, so one `rescue` takes
+both. A script cannot rescue either. With `cpu_timeout` alone, a script that
+waits never ends.
 
-A run ends without waiting for a slow peer, and the process goes on sending what
-its connections still hold.
+## Limit Memory
 
-| What cuts it short | The peer reads |
+`memory_limit` bounds what a script allocates, 4 MiB by default. Past it, the run
+raises `Kobako::MemoryLimitError`, unless the script rescues `NoMemoryError` and
+goes on with less.
+
+The host holds more than that for a run. Add these up, then multiply by the runs
+you allow at once:
+
+| For each | The host holds at most |
 |---|---|
-| about 102 seconds pass since the run ended | a reset |
-| 64 other connections already send past their runs | a reset |
-| the host app's process exits | a plain end, with up to 64 KiB missing |
+| run | `memory_limit` twice, `stdout_limit`, `stderr_limit`, and 32 MiB for each call in progress |
+| open connection | 320 KiB, and the kernel's own socket buffers |
+| open file or HTTP request | 192 KiB, or the names of a directory it lists |
 
-A script that must know its bytes arrived reads its peer's answer before it ends.
+A script set on filling the host can also make a million WASI handles, about
+130 MB. Leave room for that when you run hostile scripts.
 
-## Usage Report
+## Limit Output
 
-`Execution#usage` reports what a run consumed. After a failure, read it from the
-error's `execution`, which is `nil` when the guest never started.
+`stdout_limit` and `stderr_limit` keep 1 MiB each by default. What a script
+writes past it is dropped, and the script gets `Errno::EPIPE`.
+
+```ruby
+execution = sandbox.eval(script)
+execution.stdout            # what fit
+execution.stdout_truncated? # => true once the limit was reached
+```
+
+## Limit Files
+
+`open_file_limit` is how many descriptors a script holds at once, 16 by default.
+The standard streams and the root take four. Each file, socket, HTTP request, or
+lookup takes one, and a directory being listed two.
+
+```ruby
+sandbox = Kobako::Sandbox.new(open_file_limit: 32)
+```
+
+All runs share your process's own limit. Set `ulimit -n` above `open_file_limit`
+times the runs you allow at once, plus 128 that kobako keeps, and what your app
+uses. An overlay's directory needs one more for each further `Bind` layer.
+
+## Limit Connections
+
+Two limits bound a script's network use:
+
+| Limit | Default | Counts |
+|---|---|---|
+| `open_connection_limit` | 6 | what is open at once |
+| `connection_limit` | 50 | every request, dial, and name lookup, failed ones too |
+
+An HTTP request spends one of the 50. A `TCPSocket` to a new name spends two, its
+lookup and its dial. An address your rules refuse spends nothing.
+
+No limit covers all sandboxes together in Ruby, so bound the runs you allow at
+once. In Rust, `kobako::net::process_connections().set_limit(Some(2048))` does.
+
+### Unsent Data
+
+A run ends without waiting for a slow peer. kobako goes on sending for about 102
+seconds, for up to 64 connections, and only while your process lives. So a
+script that must know its data arrived reads the peer's answer before it ends.
+
+```ruby
+socket.write(data)
+socket.gets # the peer answers once it has the data
+```
+
+## Measure a Run
+
+`usage` tells what a run spent, so you can choose limits from real scripts:
 
 ```ruby
 usage = sandbox.eval(script).usage
-usage.wall_time   # => Float seconds from setting the guest up to its return
-usage.memory_peak # => Integer bytes grown, never past memory_limit
-usage.cpu_time    # => Float seconds of the wall time the guest ran
-usage.delays      # => { io: { count: 1, total: 0.02 }, lock: { ... }, gvl: { ... } }
+usage.wall_time   # => 0.35, seconds in all
+usage.cpu_time    # => 0.02, seconds the script computed
+usage.memory_peak # => 524288, bytes
+usage.delays      # => { io: { count: 1, total: 0.3 }, lock: { ... }, gvl: { ... } }
 ```
 
-The wall time less the cpu time is the time the guest waited: its delays, its
-own sleeps, and callbacks. The cpu time is elapsed time too, so a busy host
-raises it.
+After a failure, read it from `error.execution&.usage`. A run that feels slow but
+has a short `wall_time` waited before it started. [Concurrency](concurrency.md)
+says how to allow more runs.
 
-| Delay | A wait on |
-|---|---|
-| `:io` | a socket, a pipe, an HTTP exchange, or a lookup |
-| `:lock` | a lock another run holds |
-| `:gvl` | the GVL, to take it back under `gvl: :hold`; Ruby only |
+## Choose a Profile
 
-A run slow from outside but short in wall time waited before its guest started,
-as for a guest thread. [Concurrency](concurrency.md) sets how many there are.
+The bundled guest gives scripts no clock and no randomness. The profile matters
+for a program you run with [`#open`](commands.md), or a guest binary of your own:
 
-## Isolation Profile
-
-`profile:` requests the isolation profile, and the default `:hermetic` is the
-strictest. Construction raises `Kobako::SetupError` on a runtime weaker than
-the request.
-
-```
-:permissive   <   :hermetic (default)
-live clock        frozen clock
-live entropy      constant entropy
+```ruby
+sandbox = Kobako::Sandbox.new(profile: :permissive)
 ```
 
-Neither profile gives the guest an ambient filesystem, environment, or network.
-What each profile reveals is in [Security Model](security.md).
+The default, `:hermetic`, freezes the clock and makes randomness constant, so a
+run repeats and learns nothing of the host. Use `:permissive` for a program that
+sleeps, tells the time, or needs real randomness.
+
+## Errors
+
+The first four reach your code. The script meets the rest, and may rescue them
+and go on.
+
+| Limit | Default | Raised |
+|---|---|---|
+| `timeout` | 60 s | `Kobako::TimeoutError` |
+| `cpu_timeout` | none | `Kobako::CpuTimeoutError` |
+| `memory_limit` | 4 MiB | `Kobako::MemoryLimitError` |
+| `setup_timeout` | 10 s | `Kobako::SetupError` from `new`, when a guest binary is slow to start |
+| `stdout_limit`, `stderr_limit` | 1 MiB each | `Errno::EPIPE` |
+| `open_file_limit` | 16 | `Errno::EIO`, or `Errno::EMFILE` for a socket |
+| `open_connection_limit`, `connection_limit` | 6, 50 | `Errno::EAGAIN`, or `Socket::ResolutionError` for a lookup |
 
 ## Rust SDK
 
-`Options` holds the same caps as `Option` fields of its `limits`, and
-`Options::default()` carries the Ruby defaults. `None` switches a cap off.
-`Options` is non-exhaustive, so start from the default and set each field.
+`Options::default()` carries the same defaults. Start from it and set each field;
+`None` switches a limit off.
 
 ```rust
 let mut options = Options::default();
