@@ -19,7 +19,7 @@ A guest reaches out in two ways, a socket or an HTTP request. Both end at one so
 ```
 guest             TCPSocket, UDPSocket        Net::HTTP
                           |                       |
-kobako-wasmtime      wasi:sockets             wasi:http
+Wasm Driver          wasi:sockets             wasi:http
                           |                       |
                           v                       v
 kobako-runtime       socket layer <--dials--- L7 proxy
@@ -28,7 +28,7 @@ kobako-runtime       socket layer <--dials--- L7 proxy
 host                 network stack
 ```
 
-`kobako-wasmtime` only translates WASI. Every answer the guest sees is decided in `kobako-runtime`, so another Wasm Driver would answer alike.
+The Wasm Driver, `kobako-wasmtime` by default, only translates WASI. Every answer the guest sees is decided in `kobako-runtime`, so another Wasm Driver would answer alike.
 
 HTTP has its own path because the host must read the request, to judge its method and path and to add a credential. On a socket, the host sees only bytes.
 
