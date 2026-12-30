@@ -1,165 +1,112 @@
 # Guest Binary Variants
 
-The guest binary ships in named variants that compose optional
-capability gems onto a common base. Variants are the artifacts we ship;
-the interfaces a third party replaces are in
-[customization](customization.md).
+A guest binary is the Ruby your scripts run in. The gem brings the smallest one, without Regexp or JSON.
 
+If your scripts need those, download another and load it instead.
+
+## Choose a Variant
+
+Pick the one that has what your scripts use:
+
+| File | Regexp | JSON |
+|---|---|---|
+| `kobako.wasm`, in the gem | | |
+| `kobako+regexp.wasm` | ASCII | |
+| `kobako+regexp-unicode.wasm` | Unicode | |
+| `kobako+json.wasm` | | yes |
+| `kobako+full.wasm` | ASCII | yes |
+
+All of them have files, sockets, `Net::HTTP`, and `URI`. Those reach nothing until you [mount](mounts.md) or [open](network.md) something.
+
+## Load It
+
+Download the file from the [release](https://github.com/elct9620/kobako/releases) of your gem's version:
+
+```bash
+version=$(bundle exec ruby -rkobako -e 'puts Kobako::VERSION')
+curl -LO "https://github.com/elct9620/kobako/releases/download/v$version/kobako+full-$version.wasm"
 ```
-base -+- alone ------------ kobako.wasm
-      +- + regexp --------- kobako+regexp.wasm
-      +- + regexp-unicode - kobako+regexp-unicode.wasm
-      +- + json ----------- kobako+json.wasm
-      +- + regexp + json -- kobako+full.wasm
-```
 
-## Base Surface
-
-Every variant, including the default, links the same base. The opt-in
-axes are the Regexp capability ([regexp](../spec/behavior/regexp.md)) and
-the JSON capability ([json](../spec/behavior/json.md)).
-
-| Part | Role |
-|---|---|
-| mruby core | the interpreter |
-| curated mrbgem allowlist | the standard-library subset |
-| `IO` / `Kernel` write ([io](../spec/behavior/io.md)) | the base capability, never an opt-in axis |
-| `File` and `Dir` ([file](../spec/behavior/file.md), [dir](../spec/behavior/dir.md)) | the guest's half of a mount, reaching nothing until one is mounted |
-| `TCPSocket`, `UDPSocket`, and `Net::HTTP` ([network](../spec/behavior/network.md)) | the guest's half of an egress entry, reaching nothing until one is given |
-| `URI` ([uri](../spec/behavior/uri.md)) | building addresses and query strings, compute the guest does on its own |
-
-## Variant Matrix
-
-Each variant names the capabilities it adds beyond the base.
-
-| Variant | Artifact | Capabilities beyond the base |
-|---------|----------|------------------------------|
-| default | `kobako.wasm` | none; files and sockets reach only what a sandbox grants |
-| regexp | `kobako+regexp.wasm` | ASCII Regexp / MatchData |
-| regexp-unicode | `kobako+regexp-unicode.wasm` | Regexp / MatchData with Unicode case-insensitive matching |
-| json | `kobako+json.wasm` | JSON parse / generate |
-| full | `kobako+full.wasm` | ASCII Regexp + JSON |
-
-Choose `regexp-unicode` when guest code needs case-insensitive patterns, word
-boundaries outside `(?a)`, `\p{...}` properties beyond ASCII, POSIX brackets
-beyond ASCII, or `(?u)`.
-[regexp](../spec/behavior/regexp.md) states what each ASCII variant
-refuses.
-
-## Guest Surface
-
-Each capability is a chosen subset of CRuby, followed as closely as the guest
-can. A difference the guest cannot avoid stays, and the capability's spec
-states it; the sections below show where each subset ends.
-
-| Surface | Present in |
-|---|---|
-| Base Gems | every variant |
-| Regexp | `regexp`, `regexp-unicode`, `full` |
-| JSON | `json`, `full` |
-
-### Base Gems
-
-The base holds mruby core and an allowlist of core gems. No I/O, network,
-sleep, or random-seed gem enters it.
-
-| Area | Gems |
-|---|---|
-| compiling and errors | `mruby-compiler`, `mruby-error`, `mruby-exit`, `mruby-metaprog` |
-| numbers | `mruby-bigint`, `mruby-numeric-ext`, `mruby-sprintf` |
-| collections | `mruby-array-ext`, `mruby-hash-ext`, `mruby-enum-ext`, `mruby-range-ext` |
-| objects and text | `mruby-object-ext`, `mruby-proc-ext`, `mruby-string-ext`, `mruby-symbol-ext` |
-
-Guest `IO` writes to stdout, stderr, and the files and sockets it opened, and to
-no other descriptor.
-
-### Regexp Surface
-
-The Regexp capability gives `Regexp`, `MatchData`, and the pattern methods on
-`String`. A pattern never crosses to the host; only its result does.
-
-| Has | Lacks |
-|---|---|
-| `/pattern/imx`, `Regexp.new`, `escape`, `last_match` | `Encoding` objects, `Regexp.version` |
-| `match`, `match?`, `=~`, `===`, `named_captures` | switches turning the match globals off |
-| `$~`, `$1`..`$9`, `` $` ``, `$'`, `$+` | case-insensitive patterns on the ASCII builds |
-
-Common patterns answer as CRuby does, unless the spec states otherwise. An
-unusual pattern may answer differently, as the matching engine is not CRuby's.
-
-Offsets count bytes. On `regexp` and `full`, a case-insensitive pattern raises
-`RegexpError` rather than match narrower.
-
-### JSON Surface
-
-The JSON capability gives a `JSON` module for reading and building bodies. A
-value crosses to the host as any other value does.
-
-| Has | Lacks |
-|---|---|
-| `parse(str, symbolize_names:)` | `dump`, `load`, `unsafe_load`, `load_file` |
-| `generate`, `pretty_generate` | `parse!`, `JSON[]` |
-| `Object#as_json` | a `to_json` string splice |
-
-It refuses a value with no JSON form, such as a non-finite number, bytes that
-are not text, or a non-scalar key. Parsing never yields a handle, and
-generating refuses one wherever it sits.
-
-## Artifact Naming
-
-The suffix encodes capability composition, not a version.
-
-| Name | Names |
-|---|---|
-| `kobako.wasm` | the default, fixed name |
-| `kobako-<version>.wasm` | the default as a Release asset |
-| `kobako+<cap>.wasm` | a capability variant |
-| `kobako+<cap>-<version>.wasm` | that variant as a Release asset |
-
-`<cap>` names an opt-in capability axis (`regexp`, `regexp-unicode`,
-`json`) or a composition shorthand (`full` = ASCII regexp + JSON).
-
-## Packaging Policy
-
-The published gem bundles exactly one guest binary, `data/kobako.wasm`.
-This keeps the install
-footprint minimal; a host app that needs a capability downloads the
-matching variant.
-
-| Guest Binary | Ships as |
-|---|---|
-| `data/kobako.wasm` | bundled in the gem, and a Release asset |
-| capability variants | [Release](https://github.com/elct9620/kobako/releases) assets, or a local build |
-
-## Variant Selection
-
-A host app selects a variant per sandbox by pointing `wasm_path:` at the
-chosen binary. The binary fixes the capability surface a guest sees;
-there is no runtime capability negotiation.
+Then give each sandbox its path:
 
 ```ruby
-Kobako::Sandbox.new(wasm_path: "path/to/kobako+json.wasm")
+sandbox = Kobako::Sandbox.new(wasm_path: "kobako+full-#{Kobako::VERSION}.wasm")
+sandbox.eval('JSON.parse("[1, 2]").sum').value # => 3
 ```
 
-## Build Tasks
+Download it again whenever you update the gem. The [vshell example](../../examples/vshell/) runs on a downloaded variant.
 
-Every variant passes through the canonical boot bake
-([mruby](../spec/behavior/mruby.md)). Re-baking the same inputs yields a
-byte-identical artifact; a build that cannot reproduce its bake fails.
+## Use Regexp
 
-| Task | Produces |
+Common patterns work as in Ruby, with `match`, `gsub`, `scan`, and `$~`. Three things need the Unicode variant, and raise `RegexpError` on an ASCII one:
+
+| Pattern | Without Unicode |
 |---|---|
-| `rake wasm:build` | `kobako.wasm` |
-| `rake wasm:build:regexp` | `kobako+regexp.wasm` |
-| `rake wasm:build:regexp_unicode` | `kobako+regexp-unicode.wasm` |
-| `rake wasm:build:json` | `kobako+json.wasm` |
-| `rake wasm:build:full` | `kobako+full.wasm` |
+| `/abc/i` | write `/abc/`, and match `text.downcase` |
+| `/\bword\b/` | write `/(?a)\bword\b/` |
+| `/\p{Han}/`, `/[[:alpha:]]/` | list the characters, as `[a-zA-Z]` |
+
+Positions count bytes: `"héllo" =~ /l/` answers 3, not 2.
+
+## Use JSON
+
+Scripts get `JSON.parse`, `JSON.generate`, and `JSON.pretty_generate`:
+
+```ruby
+JSON.parse('{"a": 1}', symbolize_names: true) # => {a: 1}
+JSON.generate({ a: [1, nil] })                # => '{"a":[1,null]}'
+```
+
+There is no `to_json`, `JSON.dump`, or `JSON.load`. An object of the script's own class needs `as_json`:
+
+```ruby
+class Point
+  def initialize(x) = @x = x
+  def as_json = { "x" => @x }
+end
+```
+
+## Missing Ruby
+
+Scripts run on mruby with a chosen part of Ruby's library. These are in no variant:
+
+| Missing | Do this |
+|---|---|
+| `Time`, `rand`, `sleep` | pass the value in, or bind a service |
+| `require` | [preload](snippets.md) the code |
+| `Struct`, `Set`, `Data` | use a class or a `Hash` |
+| `Math`, `Integer("12")` | bind a service, or use `"12".to_i` |
+| `each_slice(2)` with no block, `lazy` | pass a block |
+| `Thread`, `Fiber` | [run several at once](concurrency.md) |
+
+If a model writes your scripts, put this list in its prompt.
+
+## Errors
+
+A script that uses what its variant lacks fails like this:
+
+| Error | Cause |
+|---|---|
+| `uninitialized constant Regexp` | a pattern, on a variant without Regexp |
+| `uninitialized constant JSON` | `JSON`, on a variant without it |
+| `RegexpError` | the pattern needs the Unicode variant, or takes too long to match |
+| `JSON::GeneratorError` | a value JSON cannot write, or an object without `as_json` |
+
+These come from the file itself:
+
+| Error | Cause |
+|---|---|
+| `Kobako::GuestBinaryNotFoundError` | nothing is at `wasm_path` |
+| `Kobako::SetupError` | the file is no guest binary, or is for another version |
+
+## Build Your Own
+
+From a clone of kobako, `rake wasm:build:full` builds the same file; `regexp`, `regexp_unicode`, and `json` work too. For other contents, see [Customization](customization.md#replace-the-guest).
 
 ## Rust SDK
 
-The Rust SDK bundles no guest binary, so every sandbox names the variant it
-loads.
+The crate brings no guest binary, so download one first. Take it from the gem release published with your crate, as the two count versions apart:
 
 ```rust
-let sandbox = Sandbox::new("path/to/kobako+json.wasm", Options::default())?;
+let sandbox = Sandbox::new("kobako+json.wasm", Options::default())?;
 ```
