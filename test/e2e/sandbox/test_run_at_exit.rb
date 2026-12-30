@@ -110,4 +110,22 @@ class TestE2ERunAtExit < Minitest::Test
                  "as the process exits, a Sandbox#eval in another Thread's ensure must raise while a _fork hook " \
                  "keeps a Kernel#fork of the main Thread under way, and the process must exit"
   end
+
+  # Ruby frees the Fiber's run as its last step, so the guest's thread ends
+  # the run beside it. How the two fall together differs by process, so the
+  # test starts several.
+  LEFT_IN_A_SERVICE = <<~RUBY
+    KEPT = Fiber.new { suspending.eval("Host::Suspend.call") }
+    KEPT.resume
+    $stdout.syswrite("exits")
+  RUBY
+
+  # @behavior S-351
+  def test_a_process_exits_cleanly_past_a_run_its_fiber_never_came_back_to
+    4.times do
+      assert_equal "exits", run_suspended_runs_child(LEFT_IN_A_SERVICE),
+                   "a process must exit cleanly while a Fiber of its main Thread stays suspended in a Service " \
+                   "a Sandbox#eval called"
+    end
+  end
 end

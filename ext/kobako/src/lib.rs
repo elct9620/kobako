@@ -7,6 +7,7 @@ use magnus::{
     Error, RClass, RModule, RString, Ruby, Symbol, TryConvert, TypedData, Value, prelude::*,
 };
 
+mod allocator;
 mod caller;
 mod codec;
 mod current;
@@ -27,11 +28,8 @@ mod testing;
 mod waiting;
 mod wire;
 
-// Native memory a Ruby object owns, as a Tmpfs's files, goes only when Ruby
-// collects that object, so Ruby's GC must count it to know when to collect.
-// Every allocation reports its size, from any thread; what a run or the
-// process frees on its own nets out.
-rb_sys::set_global_tracking_allocator!();
+#[global_allocator]
+static ALLOCATOR: allocator::TrackingAllocator = allocator::TrackingAllocator;
 
 #[magnus::init]
 fn init(ruby: &Ruby) -> Result<(), Error> {

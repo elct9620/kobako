@@ -3618,3 +3618,16 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 | Given | a Sandbox whose memory cap is 4 MiB, and a script filling it while `any?` goes through an Array |
 | When | an entrypoint does so, and a block a Service yields to |
 | Then | each run raises `Kobako::MemoryLimitError`, at whichever element the memory ran out. A script rescuing it around the Service meets no other error |
+
+## `S-351` A process exits cleanly past a run its Fiber left
+
+| Attribute | Value |
+| --- | --- |
+| refines | `S-226` |
+| relates | `S-331`, `S-336` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a Fiber of the main Thread suspended in a Service a run called, never resumed |
+| When | the process exits |
+| Then | it exits with the status it would have without that run |
