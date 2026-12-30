@@ -15,6 +15,8 @@ module Kobako
 
       def self.primitive_type?: (untyped value) -> bool
 
+      def self.packable?: (String value) -> bool
+
       def self.authored?: (untyped value, Class type) -> bool
 
       def self.container_representable?: (untyped value, Integer depth) -> bool

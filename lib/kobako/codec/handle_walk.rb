@@ -63,10 +63,22 @@ module Kobako
         def primitive_type?(value)
           case value
           when ::NilClass, ::TrueClass, ::FalseClass, ::Float, ::Symbol, Kobako::Handle then true
-          when ::String then !authored?(value, ::String)
+          when ::String then packable?(value)
           when ::Integer then MSGPACK_INT_RANGE.cover?(value)
           else false
           end
+        end
+
+        # Whether the packer takes the String +value+ for one of Ruby's own,
+        # which only it can tell: Ruby has no question for a singleton class
+        # holding no method. One it cannot convert to UTF-8 still is.
+        def packable?(value)
+          FACTORY.dump(value)
+          true
+        rescue UnsupportedTypeError
+          false
+        rescue ::EncodingError
+          true
         end
 
         # Whether +value+, a kind of +type+, is an object of its author's own,

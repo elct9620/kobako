@@ -57,6 +57,7 @@ class TestE2EDispatchSubclasses < Minitest::Test
   TEXTS = {
     "a String of a subclass" => Text.new("secret"),
     "a String with a method of its own" => "secret".dup.tap { |text| def text.own = 1 },
+    "a String whose singleton class was opened" => "secret".dup.tap(&:singleton_class),
     "a String with its own valid_encoding?" => unasked(String, :valid_encoding?).new("secret"),
     "a String of a subclass that is not UTF-8" => Text.new("\xFF")
   }.freeze

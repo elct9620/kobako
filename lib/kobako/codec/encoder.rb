@@ -76,8 +76,8 @@ module Kobako
         end
 
         # Check the members of one container at +depth+, each sitting one
-        # level deeper, as an Array of Ruby's own whatever held them. Members that are all numbers or all Symbols hold
-        # nothing to check.
+        # level deeper, as an Array of Ruby's own whatever held them. Members
+        # that are all numbers or all Symbols hold nothing to check.
         def assert_members_encodable(members, depth)
           return if members.empty?
           raise too_deep if depth >= MAX_NESTING_DEPTH
