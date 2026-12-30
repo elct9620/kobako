@@ -45,35 +45,23 @@ Kobako.max_guest_threads        # => 16
 Kobako.max_guest_threads = 64
 ```
 
-Raising it starts the waiting runs at once. Lowering it ends no run: the next
-one waits, and the threads past it end once idle. It is the process's, shared
-by every sandbox.
+The number is the process's, shared by every sandbox. Raising it starts the
+waiting runs at once, and lowering it ends no run. One below two raises
+`ArgumentError`. A run `#open` starts counts as any other.
 
 | A run started | While every guest thread carries a run |
 |---|---|
-| by a `Thread` running nothing else | waits, as for a Ruby `Mutex` |
-| on a `Fiber` under a `Fiber` scheduler, with either `gvl:` | waits, as the `Thread`'s other `Fiber`s run |
+| by a `Thread` running nothing else | waits its turn |
+| on a `Fiber` under a `Fiber` scheduler | waits, as the `Thread`'s other `Fiber`s run |
 | inside a service or a mount's block | raises `Kobako::TrapError` |
 | in a trap handler, while the run it interrupts waits | raises `Kobako::TrapError` |
 | on another `Fiber` of a `Thread` with no scheduler | raises `Kobako::TrapError` |
-| on another `Fiber`, on Windows, under a scheduler without `blocking_operation_wait` | raises `Kobako::TrapError` |
 
-Windows has no wait such a scheduler can take. A `Fiber` waiting there would
-keep the `Thread`'s other `Fiber`s from ending their runs.
+A trap handler or a finalizer may land while a guest computes. A run it starts
+there raises `Kobako::TrapError`, even with a guest thread free.
 
-A run's `timeout` counts from its guest's start, so the wait is no part of it.
-An interrupt ends the wait, and `Sandbox#stat(:waiting_runs)` counts it.
-
-### Process Waiters
-
-`#open` starts its run on a `Thread` of its own, the waiter it returns.
-
-| Concern | The waiter's run |
-|---|---|
-| run count | counts as any other run |
-| `waiter.raise` | interrupts it, as § Interrupts says |
-| a failure | raises from `waiter.join` and `waiter.value` alone, even under `Thread.abort_on_exception` |
-| a wait on a pipe | an `:io` delay, counted in `:waiting_runs`, as a socket's |
+The wait is no part of the run's `timeout`. An interrupt ends it, and
+`Sandbox#stat(:waiting_runs)` counts it.
 
 ### Held Threads
 
@@ -83,21 +71,11 @@ A run keeps its guest thread until it ends, whatever it waits on meanwhile.
 |---|---|
 | waits in a service, as on a remote API | for as long as the service takes |
 | never ends, with `timeout: nil` | for good, once as many as the guest threads |
-| starts another run in a callback | while that run is refused or runs |
-| is on a suspended `Fiber` whose `Thread` ended | until another run finds no thread free |
-| is on a suspended `Fiber` you dropped, its `Thread` living | until Ruby collects it, which may be never in an idle process |
+| starts another run in a callback | while that run goes on |
+| is left on a suspended `Fiber` | until you resume it to its end, or Ruby collects it |
 
-kobako never has Ruby collect garbage to free a thread, as that stops every
-`Thread` of the process. So finish a `Fiber` you suspend in a run rather than
-drop it.
-
-The run a callback starts under keeps its thread until the callback returns.
-So waiting there would never end, and the nested run raises instead. A limit
-below two is refused, as one run and its nested run need a thread each.
-
-A trap handler or a finalizer can land while a run's guest computes. A run it
-starts on that `Fiber` raises `Kobako::TrapError`: no callback holds the guest,
-so the new run has nothing to nest in.
+Ruby may never collect a `Fiber` in an idle process. So resume each one you
+suspend in a run until the run ends.
 
 ### Limit Size
 
@@ -114,8 +92,8 @@ Past the number of CPUs, runs that compute slow each other down.
 
 ### Host Limits
 
-A run also takes address space from the process, and the first on a guest
-thread starts that thread. One the process has no room for raises at once.
+A run the process has no room for raises at once, and the next goes on once
+room is free.
 
 | Out of | Raises |
 |---|---|
@@ -124,97 +102,73 @@ thread starts that thread. One the process has no room for raises at once.
 | address space, starting a run | `Kobako::TrapError` |
 | descriptors, starting a run under a `Fiber` scheduler | `Kobako::TrapError` |
 
-The next run goes on once room is free. The process holds your own `Thread`s and
-the guest threads together. On Ruby 3.3, a refused `Thread.new` hangs the whole
-process (Ruby Bug #20779). So keep your `Thread`s below that limit, or move to
-Ruby 3.4.
+Your own `Thread`s and the guest threads share the process's limit. On Ruby 3.3,
+a `Thread.new` past it hangs the whole process (Ruby Bug #20779). Stay below the
+limit there, or move to Ruby 3.4.
 
 ## GVL Modes
 
-By default an invocation holds Ruby's GVL while its guest runs. It hands the GVL
-to a waiting `Thread` each quantum, as Ruby's own `Thread`s do. The quantum is
-100 ms, or `RUBY_THREAD_TIMESLICE` on Ruby 3.4 and later. Set that before Ruby
-starts, as Ruby reads it then and kobako as it loads. A guest goes on while
-another `Thread` holds the GVL. So a long run under `:hold` may overlap others
-and use more than one core. Each wait on the host gives the GVL up in either mode,
-so a sleeping guest never stalls other `Thread`s. `gvl: :release`
-drops the GVL while the guest runs and takes it back for each service call.
+`gvl:` says whether a guest keeps Ruby's GVL as it computes. It is fixed per
+sandbox, and changes nothing else about a run.
 
 ```ruby
 sandbox = Kobako::Sandbox.new(gvl: :release)
 ```
 
-| Mode | Throughput | Pays |
+| Mode | Suits | Pays |
 |---|---|---|
-| `:hold` (default) | runs at once take as long as one by one, at any `Thread` count | a long run waits for its turn at the GVL |
-| `:release` | scales compute-bound scripts with `Thread`s, about 8× on 16 cores | a handoff at every service call |
+| `:hold` (default) | scripts that mostly call services | runs that compute take turns, as Ruby's own `Thread`s do |
+| `:release` | scripts that mostly compute, each on a core of its own | a handoff at every service call |
 
-The mode is fixed per sandbox. Isolation, handles, captures, and outcomes stay
-the same. Dispatch-heavy scripts match or trail `:hold` under `:release`;
-`rake bench:row[id]` with the `headline/h3-parallel-*` rows measures both on
-your hardware.
+Under `:hold` a guest hands the GVL to a waiting `Thread` every 100 ms. On Ruby
+3.4 and later, `RUBY_THREAD_TIMESLICE` sets another time, read as Ruby starts.
+In either mode, a guest that waits on the host gives the GVL up.
 
 ### Interrupts
 
-A run takes what Ruby delivers while the guest runs, within a quantum under
-`:hold`, and stops the guest at what raises. A callback takes interrupts as the
-host app's own mask allows.
+A `Thread#raise`, a `Thread#kill`, or a `trap` block that raises ends a run.
 
 | Arrives | In either mode |
 |---|---|
-| while the guest runs, as a raising `trap` block does | the guest stops, and the run raises it; no callback sees it |
-| while a service or a mount's block runs | that callback takes it, as its mask allows |
+| while the guest runs | the guest stops, and the run raises it; no callback sees it |
+| while a service or a mount's block runs | that callback takes it, as its `Thread.handle_interrupt` mask allows |
 
-A run waiting on the host goes on through a `Thread#wakeup` or a
-trap that raises nothing. A wakeup that raises ends the run's waits, and the run
-raises it once it ends.
-
-A `Thread` of your own may wait for a lock too, as `Overlay.new` waits for a
-`Tmpfs` a run writes. It waits as it would for a Ruby `Mutex`. What raises is
-raised by that call, and an exception your `Thread.handle_interrupt` defers
-stays deferred.
+To stop a run `#open` started, raise into its waiter.
 
 ### M:N Scheduler
 
-Ruby's M:N scheduler (`RUBY_MN_THREADS=1`) may move a `Thread` between native
-threads. A run follows its `Thread` wherever Ruby moves it. A `Thread` waiting
-for its guest or for a lock waits in a wait of Ruby's own.
-
-The scheduler itself fails some processes, with or without kobako loaded.
-kobako adds no failure of its own and keeps no `Thread` off the scheduler.
+kobako runs under Ruby's M:N scheduler (`RUBY_MN_THREADS=1`). The scheduler
+itself fails on some Rubies, with or without kobako.
 
 | Ruby | The scheduler's own failure |
 |---|---|
-| 3.3 | a crash as a `Thread` starts, seen rarely |
-| 3.4 | a crash or a process stopped for good, seen rarely |
-| 4.0.0 to 4.0.10 | a crash as the process ends |
-| 4.1.0 | none seen |
-
-On Ruby 4.0 the crash comes after every run answered. A process that ends
-through `exit!` showed none.
+| 3.3 and 3.4 | a rare crash; on 3.4 a rare hang too |
+| 4.0.0 to 4.0.10 | a crash as the process ends, unless through `exit!` |
+| 4.1.0 | none known |
 
 ## Fiber Schedulers
 
-Each guest runs on a thread kobako keeps, so `Fiber`s of one `Thread` overlap their
-runs where a `Fiber` scheduler can switch them.
+`Fiber`s of one `Thread` overlap their runs where a `Fiber` scheduler can switch
+them.
 
 | While a run | Other `Fiber`s of the `Thread` |
 |---|---|
 | is in a service doing scheduler-aware I/O | run |
-| waits on a guest releasing the GVL, off Windows | run |
-| waits on a guest releasing the GVL, on Windows, under a scheduler with `blocking_operation_wait` | run |
-| waits on a guest releasing the GVL, on Windows, under another scheduler | wait, until the run ends |
-| waits on a guest keeping the GVL | wait, until the run ends |
+| waits on a guest under `gvl: :release` | run |
+| waits on a guest under `gvl: :hold` | wait, until the run ends |
 
-A run waits for its guest in a wait of Ruby's own, which Ruby hands to any
-scheduler. A scheduler stopping the waiting `Fiber` ends the run, which raises
-what the scheduler raised.
+A scheduler stopping the waiting `Fiber` ends the run, which raises what the
+scheduler raised.
+
+On Windows, use a scheduler with `blocking_operation_wait`. Without it, the other
+`Fiber`s wait under `gvl: :release` too. A run on another `Fiber` then raises
+`Kobako::TrapError` while every guest thread carries a run.
 
 ### Waiting Fibers
 
-Off Windows, each run a `Fiber` waits on holds two descriptors, queued for a guest
-thread or on its guest. A process out of them refuses the next run, as § Host
-Limits says. A semaphore keeps the `Fiber`s past its limit waiting with none:
+Off Windows, each run a `Fiber` waits on holds two descriptors, and a process out
+of them refuses the next run. A semaphore keeps the `Fiber`s past its limit
+waiting with none:
 
 ```ruby
 limit = Async::Semaphore.new(Kobako.max_guest_threads * 4)
@@ -223,14 +177,9 @@ Sync do |task|
 end
 ```
 
-| Semaphore's limit | Effect |
-|---|---|
-| below the guest threads | some stay idle, so throughput falls |
-| from the guest threads up | throughput stays as without one |
-| past half the free descriptors | runs may be refused |
-
-Acquire it around the outermost run alone. A run nested in a callback would wait
-for a place its outer run keeps.
+Keep its limit between the guest threads and half the free descriptors. Acquire
+it around the outermost run alone, as a nested run would wait for the place its
+outer run keeps.
 
 ### Awaited Tasks
 
@@ -242,77 +191,36 @@ Once such services hold every guest thread, the runs they await never start.
 | starts a run itself | raises `Kobako::TrapError` at once |
 | awaits a run another task or `Thread` starts | waits for good, until something interrupts it |
 
-kobako cannot see what a service awaits, and `timeout` ends no wait of a
-service's own. So give that wait a deadline, or bound the outer runs below
-`Kobako.max_guest_threads` with a semaphore.
+`timeout` ends no wait of a service's own. So give that wait a deadline, or
+bound the outer runs below `Kobako.max_guest_threads` with a semaphore.
 
 ## Waits in Callbacks
 
-A Ruby filesystem's callback, or a mount's block, runs while the run holds
-that filesystem's directory lock. Waiting there on another `Thread` that may
-reach the same filesystem deadlocks both.
+A Ruby filesystem's callback, or a mount's block, runs while the run holds that
+filesystem's directory lock. Waiting there on a `Thread` that needs the same
+filesystem stops both, until a run's `timeout` or an interrupt.
 
-The lock is shared only where the filesystem is. One mounted directly is built
-afresh for each run, so no other `Thread` reaches its lock. One stacked as an
-overlay's layer is built once with the overlay and shared by every run.
+Only a filesystem runs share is at risk, as an overlay's layer is. One mounted
+directly is built afresh for each run.
 
 | In a callback | Effect |
 |---|---|
-| a `Mutex` another `Thread` holds while it runs a sandbox on the filesystem | both `Thread`s wait |
-| `Thread#join` or `Queue#pop` on such a `Thread` | the same |
-| a run whose mounts lead back to this filesystem's callbacks | two such runs may wait on each other |
-| a run on another `Fiber` of this `Thread` | as [Other Fibers](#other-fibers) sets |
 | work on the calling `Thread` alone | safe |
+| a `Mutex`, `Thread#join`, or `Queue#pop` on a `Thread` running a sandbox on the filesystem | both `Thread`s wait |
+| a run whose mounts lead back to this filesystem | two such runs may wait on each other |
+| a run on another `Fiber`, with no `Fiber` scheduler, reaching this filesystem | refused at once as a deadlock |
+| the same under a scheduler, resumed and waited on | waits until its `timeout` |
 
-Either side ends such a wait: the waiting run at its `timeout`, or an interrupt
-of either `Thread`. The callback's own wait never ends alone.
+Either of these keeps a callback safe:
 
-### Other Fibers
-
-A run a callback starts on another `Fiber` of its `Thread` holds locks as the
-callback's run. CRuby refuses a `Mutex` another `Fiber` of the `Thread` owns the same
-way. Where a `Fiber` scheduler takes the run's waits, the run holds locks of its
-own, as CRuby leaves a `Mutex` wait to the scheduler.
-
-| The `Fiber`, reaching this filesystem | Effect |
-|---|---|
-| an `Enumerator`, or any `Fiber` with no such scheduler | refused at once as a deadlock |
-| one the scheduler runs, left running | waits until the callback returns |
-| one the scheduler runs, resumed and waited on | waits, until its `timeout` |
-
-The scheduler cannot switch back to the `Fiber` that resumed the waiting one. So
-neither goes on until the run's `timeout`.
-
-### Wait Conditions
-
-Two `Thread`s wait on each other only while all four hold. Taking any one away
-lets both finish.
-
-| Condition | Taken away by |
-|---|---|
-| the runs share one filesystem instance | each run mounting its own |
-| the callback waits as it changes a directory | a callback that never waits |
-| a `Thread` runs a sandbox holding what the callback waits for | holding nothing, or every run taking it first |
-| that run reaches the directory being changed | a sibling or parent directory |
-
-A Ruby filesystem's callback runs under the lock even to look a name up, so
-there the second condition is wider.
-
-### Safe Callbacks
-
-Each way takes one condition, or its wait, away.
-
-| Way | Cost |
-|---|---|
-| run no sandbox while holding a lock the callback takes | the host app shapes its own critical section |
-| give the callback's wait a deadline of its own | that change is refused once it passes |
+- run no sandbox while holding a lock the callback takes
+- give the callback's wait a deadline, past which its change is refused
 
 ## Forking
 
 A forked child keeps only the `Thread` that forked, so a lock a run held would
-stay held in the child. Once a sandbox is built, every fork through Ruby
-raises while any run is in progress. `Kernel#fork`, `IO.popen("-")`, and
-`Process.daemon` are all checked.
+stay held there. Once a sandbox is built, `Kernel#fork`, `IO.popen("-")`, and
+`Process.daemon` raise while any run is in progress.
 
 | Fork | Outcome |
 |---|---|
@@ -321,38 +229,23 @@ raises while any run is in progress. `Kernel#fork`, `IO.popen("-")`, and
 | while a run of the same `Thread` waits for a guest thread or a fork | the same |
 | on macOS, after a guest's HTTPS | raises `RuntimeError` naming that server |
 
-A run is in progress until its guest ends, its caller collected or not. The
-refusals raise `RuntimeError`, not a `Kobako::Error`. A `rescue` for a
-failed run never catches one by mistake.
+The error is no `Kobako::Error`, so a `rescue` for a failed run never takes it.
+A run left on a suspended `Fiber` is in progress still.
 
-macOS verifies a certificate through system services whose threads a child
-does not inherit. A child that touches them crashes. So a preloading server
-forks before any guest makes an HTTPS request. Under Pitchfork, kobako calls
-`Pitchfork::Info.no_longer_fork_safe!` once the first such run ends, and
-Pitchfork forks from another worker.
+On macOS, a preloading server forks before any guest makes an HTTPS request.
+Under Pitchfork, kobako calls `Pitchfork::Info.no_longer_fork_safe!` once the
+first such run ends, and Pitchfork forks from another worker.
 
 ### Runs During Forks
 
-A fork under way holds new runs back until it returns.
-
-| A run started meanwhile | Outcome |
-|---|---|
-| on another `Thread` | waits for the fork |
-| on another `Fiber` a scheduler runs | the same |
-| on the forking `Thread`, by a trap handler, a finalizer, or a `_fork` hook | raises `Kobako::TrapError`, as the fork waits for it |
-
-### Fork Hooks
-
-A fork can still meet a wait, or skip the check, in these places.
+A run started while a fork is under way waits for it. One on the forking
+`Thread` raises `Kobako::TrapError`, as the fork waits for it.
 
 | Watch for | Because |
 |---|---|
 | a `fork(2)` another C extension makes | it skips the check; make it while no run is in progress |
-| a `_fork` hook prepended after the first sandbox that stops a service | it runs before the check; restart the service in `ensure` |
-| a `_fork` hook prepended before the first sandbox that awaits another `Thread`'s run | that run waits for the fork, which waits for it |
-| a trap handler on the forking `Thread` that awaits another `Thread`'s run | the same |
-| a `Fiber` left suspended in a run | every fork raises until the `Fiber` is collected and its guest ends |
-| `Thread`s forking so often their forks always overlap | a starting run waits until they stop |
+| a `_fork` hook that stops a service | the fork may still raise; restart the service in `ensure` |
+| a `_fork` hook or a trap handler awaiting another `Thread`'s run | that run waits for the fork, which waits for it |
 
 ## Rust SDK
 
