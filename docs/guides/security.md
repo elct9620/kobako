@@ -24,7 +24,7 @@ end
 ```
 
 One sandbox may [serve many users](../../examples/multi-tenant/) when the run's own block adds what differs, as
-in [Services](services.md#per-invocation-bindings).
+in [Services](services.md#bind-per-run).
 
 ## Bind Small Objects
 

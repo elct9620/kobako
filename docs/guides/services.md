@@ -1,25 +1,12 @@
 # Services
 
-A service is a host object the guest reaches by a constant name. It is the
-guest's only route to host code, so what you bind is what the guest may call.
+A service is an object of yours that a script can call. It is the only way a script reaches your Ruby code.
 
-```
-   Host App                        guest script
-+-------------+   bind    +---------------------------+
-| any object  |---------->| MyService::KV (proxy)     |
-+-------------+           +---------------------------+
-       ^                     |
-       |   call over wire    |
-       +---------------------+
-```
+What to bind safely is in [Security Model](security.md#bind-small-objects).
 
-Which methods a bound object exposes, and how to narrow them, is in
-[Security Model](security.md).
+## Bind an Object
 
-## Binding Paths
-
-`bind` places an object at a constant path, and the guest calls its public
-methods through a proxy of that name.
+Give the object a constant name. The script then calls its public methods:
 
 ```ruby
 class User
@@ -31,105 +18,33 @@ end
 sandbox.bind("Project::User", User.new(name: "alice"))
 sandbox.bind("KV::Lookup", ->(key) { redis.get(key) })
 
-sandbox.eval(<<~RUBY)
-  Project::User.name         # => "alice"
-  KV::Lookup.call("user_42") # => "..."
-RUBY
+sandbox.eval("Project::User.name").value          # => "alice"
+sandbox.eval('KV::Lookup.call("user_42")').value  # => what redis holds
 ```
 
-`Symbol` keyword arguments reach the host method's keywords unchanged.
+Bind everything before the first run, as the sandbox takes no new names after it.
 
-| A path that | Raises |
-|---|---|
-| has a segment not matching `/\A[A-Z]\w{0,65533}\z/` | `ArgumentError` |
-| sits under `Kobako`, kept by the guest binary | `ArgumentError` |
-| arrives after the first invocation | `FrozenError` |
+One name cannot sit inside another: with `KV::Lookup` bound, `KV` is refused. Names under `Kobako` are kept for kobako.
 
-## Per-Invocation Bindings
+## Bind per Run
 
-Some objects belong to one run: the current request, the acting user, a
-per-tenant store. `bind(path)` without an object declares a fillable, and the
-`#eval`, `#run`, or `#open` block fills it through the `Context`.
+Some objects belong to one run, such as the current request. Bind the name alone, then fill it in the block:
 
 ```ruby
-sandbox.bind("Req::Current")  # declared, unfilled
+sandbox.bind("Req::Current")
 
 sandbox.eval("Req::Current.user_id") { |ctx| ctx.bind("Req::Current", request) }
 ```
 
-| Binding | Lives for | Unfilled call |
-|---|---|---|
-| `bind(path, object)` | the sandbox | — |
-| `bind(path)` | nothing until filled | `Kobako::ServiceError` |
-| `ctx.bind(path, object)` | one invocation, shadowing either | — |
+The object is gone when the run ends, so [one sandbox can serve many tenants](../../examples/multi-tenant/). The block can also replace an object you bound earlier, for that run only.
 
-The `Context` is spent once the block returns, so a `ctx` kept past it raises
-`ArgumentError`. The [multi-tenant example](../../examples/multi-tenant/) runs
-this shape end to end.
+If a run leaves the name unfilled, the script's call raises `Kobako::NoServiceError`.
 
-## Service Blocks
+## Pass Values
 
-A service method may take a guest block with `&blk` and `yield` into it. The
-block runs inside the guest, and its `break`, `next`, `return`, and exceptions
-land where they would through a plain method.
+These cross as themselves, in both directions: `nil`, `true`, `false`, `Float`, an `Integer` of up to 64 bits, `String`, `Symbol`, and an `Array` or `Hash` of them.
 
-```ruby
-sandbox.bind("Seq::Map", ->(items, &blk) { items.map(&blk) })
-
-sandbox.eval("Seq::Map.call([1, 2, 3]) { |x| x * 2 }").value # => [2, 4, 6]
-```
-
-A `yield` that cannot complete raises at the service's call site, so the
-service may rescue it. Left unrescued, or raised again after later yields, a
-`BlockError` hands the guest its own exception back. The bundled guest keeps the
-newest sixteen, and an older one fails the service call. A `TrapError` for an oversized answer reaches the guest as
-`Kobako::Transport::Error`, and the others fail the service call.
-
-| Class | Raised at `yield` when |
-|---|---|
-| `Kobako::BlockError` | the guest block raised |
-| `Kobako::YieldValueError` | an argument cannot cross to the guest, as one past the message cap |
-| `Kobako::UnsupportedError` | the guest binary supports no block |
-| `Kobako::TrapError` | the guest trapped in the block, by the run's own subclass, as `Kobako::TimeoutError` |
-| `Kobako::TrapError` | the block's answer is past the message cap; the run goes on |
-| `ThreadError` | the block runs off the calling `Fiber` |
-| what another `Thread` raised | it landed while the block ran, which ends the run |
-
-The guest cannot go on after such a raise. The run raises it again when it is
-outside `StandardError` and the service lets it go, and `Kobako::TrapError`
-otherwise.
-
-### Block Differences
-
-A block's arguments cross as a list, and what it raises arrives as a
-`StandardError`. Two things a plain method does therefore differ.
-
-| The service writes | A plain Ruby block | A guest block |
-|---|---|---|
-| `yield(1, k: 2)` | takes `k:` as a keyword | takes `{ k: 2 }` as its last argument |
-| `yield` under a bare `rescue` | `exit` passes it by | `exit` stops there as a `BlockError`, and the script goes on |
-
-Raise a `BlockError` again to let a guest's `exit` end its run.
-
-### Block Fiber
-
-A block runs only on the `Fiber` that called the service. The guest's open call
-belongs to that `Fiber`, so kobako narrows what CRuby allows.
-
-```
-calling Fiber
-  +-- blk.call / yield                 --> guest runs
-  +-- Thread.new { blk.call }          --> ThreadError
-  +-- Enumerator.new { blk.call }.next --> ThreadError
-```
-
-`Enumerator#next` counts as another `Fiber`, because it runs the body on one.
-Internal iteration such as `each` or `map` stays on the calling `Fiber`.
-
-## Handles
-
-A host object the wire cannot carry [crosses as an opaque `Kobako::Handle`](../../examples/line-flex-message/). It
-is restored to the original object before host code sees it again.
+Any other object of yours stays on the host. The script gets a handle, and can [call it or pass it back](../../examples/line-flex-message/):
 
 ```ruby
 class Greeter
@@ -140,60 +55,110 @@ end
 sandbox.bind("Factory::Make", ->(name) { Greeter.new(name) })
 
 sandbox.eval('Factory::Make.call("Bob").greet').value # => "hi, Bob"
-sandbox.eval('Factory::Make.call("Bob")').value       # => #<Greeter @name="Bob">
+sandbox.eval('Factory::Make.call("Bob")').value       # => the Greeter itself
 ```
 
-| Where it crosses | Becomes |
+A handle works only in the run that made it. A script cannot send objects of its own; that raises `TypeError` there.
+
+### Lists of Objects
+
+An `Array` or `Hash` holding such an object becomes one handle as a whole, and the script cannot read it:
+
+```ruby
+sandbox.bind("User::All", -> { [User.new(name: "alice")] })
+sandbox.eval("User::All.call.first.name") # raises Kobako::NoServiceError
+```
+
+Return plain values instead, such as `users.map { |user| { name: user.name } }`.
+
+## Take a Block
+
+A service can call the script's block:
+
+```ruby
+sandbox.bind("Seq::Map", ->(items, &block) { items.map(&block) })
+
+sandbox.eval("Seq::Map.call([1, 2, 3]) { |x| x * 2 }").value # => [2, 4, 6]
+```
+
+`break`, `next`, and exceptions work as they do in Ruby. Three things differ:
+
+1. Keywords you yield arrive as a `Hash` in the last argument.
+2. The block runs only on the `Fiber` that called the service. A new `Thread`, or `Enumerator#next`, raises `ThreadError`.
+3. An object a handle would stand for cannot be yielded. Yield plain values.
+
+### Rescue Carefully
+
+An error in the script's block reaches your service as `Kobako::BlockError`. So does the script's `exit`, and a bare `rescue` would swallow it. Raise it again:
+
+```ruby
+def each_row
+  yield @db.next_row
+rescue Kobako::BlockError
+  raise # the script's own error, or its exit
+rescue => error
+  @logger.warn(error.message)
+end
+```
+
+## Errors
+
+When a call fails, the script sees one of these, and may rescue it:
+
+| The script gets | When |
 |---|---|
-| a service's return, or a `#run` argument | a handle |
-| a value the guest returns | the original object |
-| any other value the wire cannot carry | `Kobako::SandboxError` |
+| `Kobako::ServiceError` | your method raised; the message holds its class and text |
+| `Kobako::NoServiceError` | no such public method, or the name was left unfilled |
+| `Kobako::ServiceArgumentError` | your method refused the arguments, or raised `ArgumentError` |
+| `TypeError` | the script passed an object of its own |
 
-A handle names its object only within the invocation that issued it. A `break`
-value from a guest block stays in the guest, so a handle in it stays a handle.
+Keep secrets out of your exception messages, as the script can read them. An error the script does not rescue [ends the run](invocations.md#handle-failures).
 
-### Per-dispatch Handles
+These are raised to you as you bind:
 
-Each dispatch that returns an object allocates a new handle, never deduplicated
-by identity. A fluent chain such as an `ActiveRecord::Relation` binds one per hop.
-
-```
-guest chain                       host (one invocation)
-User.where(active: true) --call--> Relation 1 --> Handle 1
-    .order(:created_at)  --call--> Relation 2 --> Handle 2
-    .limit(10)           --call--> Relation 3 --> Handle 3
-```
-
-| Consequence | Why |
+| You get | When |
 |---|---|
-| one object returned twice is two handles | the guest cannot tell they alias |
-| every handle stays live to the invocation's end | there is no per-handle release |
-| IDs run to 2^31 - 1, reset per invocation | deep chains stay far inside the range |
+| `ArgumentError` | the name is no constant path, is taken, or is kept by kobako |
+| `ArgumentError` | `ctx.bind` names something never bound, or runs after its block |
+| `FrozenError` | the sandbox has already run |
+
+These are raised to your service as it yields:
+
+| Your service gets | When |
+|---|---|
+| `Kobako::BlockError` | the script's block raised, or called `exit` |
+| `Kobako::YieldValueError` | a value you yield cannot cross |
+| `ThreadError` | you yield from another `Thread` or `Fiber` |
+| `Kobako::TrapError` | the block reached a limit, such as the timeout |
 
 ## Rust SDK
 
-The Rust SDK binds an `Arc<dyn Receiver>`. A `msgpack::ValueReceiver` speaks the
-bundled payload shape, and `into_receiver` presents it at that seam.
-
-| Ruby | Rust |
-|---|---|
-| `bind(path, object)` | `bind(path, object.into_receiver())` |
-| `bind(path)` | `bind_fillable(path)` |
-| `eval(code) { \|ctx\| ctx.bind(...) }` | `eval_with(code, \|ctx\| ctx.bind(...))` |
-| `yield` / `blk.call` | `Yielder::call_values` on the `block` argument |
-| a returned object becoming a handle | `Handles::alloc`, answered as `Value::Handle(id)` |
-| a private `respond_to_guest?` | `Receiver::responds_to_guest` |
+Implement `ValueReceiver`, and match on the method's name:
 
 ```rust
+use kobako::msgpack::{Value, ValueReceiver};
+use kobako::{Fault, FaultKind, Handles, Yielder};
+
+struct Lookup;
+
 impl ValueReceiver for Lookup {
     fn call(&self, method: &str, args: &[Value], _kwargs: &[(String, Value)],
             _block: Option<&mut Yielder<'_>>, _handles: &Handles<'_>) -> Result<Value, Fault> {
-        match method {
-            "call" => Ok(self.get(&args[0])),
+        match (method, args) {
+            ("call", [key]) => Ok(key.clone()),
             _ => Err(Fault::new(FaultKind::Undefined, method)),
         }
     }
 }
 
-sandbox.bind("KV::Lookup", Lookup::new().into_receiver())?;
+sandbox.bind("KV::Lookup", Lookup.into_receiver())?;
 ```
+
+| Ruby | Rust |
+|---|---|
+| `bind(path)` | `bind_fillable(path)` |
+| `eval(code) { \|ctx\| ctx.bind(...) }` | `eval_with(code, \|ctx\| ctx.bind(...))` |
+| `yield` | `Yielder::call_values` |
+| returning an object | `Handles::alloc`, then `Value::Handle(id)` |
+
+The [plugin-rs example](../../examples/plugin-rs/) takes a block and returns an object.
