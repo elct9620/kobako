@@ -171,7 +171,7 @@ A group edge is an edge that leaves a group. Each states what the group holds as
 
 ### Release Before Wait
 
-A thread holding the GVL that must wait for a sleeping lock sleeps without the GVL. The `Parker` the Ruby gem registers does this for every sleep, under [`:hold`](../guides/concurrency.md#gvl-modes) too. There a guest's thread has its caller give the GVL up for the sleep.
+A thread holding the GVL that must wait for a sleeping lock sleeps without the GVL. The `Parker` the Ruby gem registers does this for every sleep, under [`:hold`](../guides/concurrency.md#choose-a-gvl-mode) too. There a guest's thread has its caller give the GVL up for the sleep.
 
 A sleeping thread holds no GVL, so the sleep itself crosses no edge. [Sleep and Wake](#sleep-and-wake) sets how each thread sleeps, and [Wait States](#wait-states) what ends a wait Ruby wakes.
 
@@ -283,7 +283,7 @@ A lock taken while another of the same kind is held is its group's obligation, s
 
 ## Host App Code
 
-The Host App's own code is a lock group too, and the order holds only while it keeps to the rules in [Waits in Callbacks](../guides/concurrency.md#waits-in-callbacks).
+The Host App's own code is a lock group too, and the order holds only while it keeps to the rules in [Avoid Stuck Waits](../guides/concurrency.md#avoid-stuck-waits).
 
 ```
 Thread A         i_rwsem       Host Mutex       Thread B
