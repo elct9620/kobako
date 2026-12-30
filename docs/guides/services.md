@@ -128,7 +128,7 @@ Internal iteration such as `each` or `map` stays on the calling `Fiber`.
 
 ## Handles
 
-A host object the wire cannot carry crosses as an opaque `Kobako::Handle`. It
+A host object the wire cannot carry [crosses as an opaque `Kobako::Handle`](../../examples/line-flex-message/). It
 is restored to the original object before host code sees it again.
 
 ```ruby

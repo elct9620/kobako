@@ -21,6 +21,7 @@ section mapping the Ruby calls to the SDK's.
 | give the guest Regexp or JSON | [Guest Binary Variants](variants.md) |
 | run a compiled program instead of a script | [Commands](commands.md) |
 | decide what the guest may reach | [Security Model](security.md) |
+| start from a working app | [Examples](../../examples/README.md) |
 
 ## Implementer
 

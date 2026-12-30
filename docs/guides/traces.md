@@ -112,7 +112,7 @@ end
 
 ## OpenTelemetry
 
-kobako ships a subscriber turning each run into OpenTelemetry spans. It needs
+kobako ships a subscriber [turning each run into OpenTelemetry spans](../../examples/opentelemetry/). It needs
 the `opentelemetry-api` gem.
 
 ```ruby

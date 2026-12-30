@@ -28,7 +28,7 @@ raises `Kobako::SandboxError`.
 
 ## Run a Method
 
-Preload code once, then call it with arguments. Ruby values pass as they are, so
+[Preload code once, then call it](../../examples/serverless/) with arguments. Ruby values pass as they are, so
 you never build a script from user input:
 
 ```ruby
@@ -105,7 +105,7 @@ So to stop a run from another `Thread`, raise an exception that is no
 ## Run a Process
 
 `open` runs a script beside your code, as `Open3.popen3` runs a command. Use it to
-feed a script a stream, or to read its output as it comes:
+[feed a script a stream](../../examples/vshell/), or to read its output as it comes:
 
 ```ruby
 stdin, _, _, waiter = sandbox.open("-e", code, out: :capture, err: :capture)

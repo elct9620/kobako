@@ -23,7 +23,7 @@ def sandbox_for(session)
 end
 ```
 
-One sandbox may serve many users when the run's own block adds what differs, as
+One sandbox may [serve many users](../../examples/multi-tenant/) when the run's own block adds what differs, as
 in [Services](services.md#per-invocation-bindings).
 
 ## Bind Small Objects
