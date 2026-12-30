@@ -92,13 +92,25 @@ kobako never has Ruby collect garbage to free a thread, as that stops every
 drop it.
 
 The run a callback starts under keeps its thread until the callback returns.
-So waiting there would never end, and the nested run raises instead. Set the
-limit to the runs your host app keeps going at once, nested ones counted. A
-limit below two is refused, as one run and its nested run need a thread each.
+So waiting there would never end, and the nested run raises instead. A limit
+below two is refused, as one run and its nested run need a thread each.
 
 A trap handler or a finalizer can land while a run's guest computes. A run it
 starts on that `Fiber` raises `Kobako::TrapError`: no callback holds the guest,
 so the new run has nothing to nest in.
+
+### Limit Size
+
+Set the limit to the runs your host app keeps going at once, nested ones
+counted. That is the runs it starts each second, times the seconds each takes,
+waits in services included.
+
+| Runs each second | Each takes | Limit |
+|---|---|---|
+| 50 | 10 ms, computing | the default |
+| 50 | 2 seconds, calling a remote API | at least 100 |
+
+Past the number of CPUs, runs that compute slow each other down.
 
 ### Host Limits
 
