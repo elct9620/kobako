@@ -1,7 +1,7 @@
 # Resource Limits
 
 Each invocation runs under caps fixed when the sandbox is built. A cap reached
-stops that run alone, and the sandbox serves the next one unharmed.
+affects that run alone, and the sandbox serves the next one unharmed.
 
 ```ruby
 sandbox = Kobako::Sandbox.new(
@@ -32,126 +32,83 @@ long, and a longer `timeout` leaves room for a slow service or network.
 | a service, a Ruby filesystem, a mount block, a network policy | counts | does not |
 
 Only `timeout` ends a guest that waits, so a run with `cpu_timeout` alone can
-wait without end. Both end the run at once, and the guest rescues neither.
-Neither message carries a quantity. Relay one message for both to a script's
-author, so the cap that ended a run tells them nothing of the host.
+wait without end. The guest rescues neither. Relay one message for both to a
+script's author, so the cap that ended a run tells them nothing of the host.
 
 ## Cap Defaults
 
-Each cap has a default and its own way to end a run.
+Every cap but `setup_timeout` measures one run, so a reused sandbox never
+accumulates against one.
 
-| Cap | Default | Reached |
-|---|---|---|
-| `timeout` | 60.0 s | `Kobako::TimeoutError` |
-| `cpu_timeout` | none | `Kobako::CpuTimeoutError`, a `Kobako::TimeoutError` |
-| `setup_timeout` | 10.0 s | `Kobako::SetupError` at `new` |
-| `memory_limit` | 4 MiB | `Kobako::MemoryLimitError`, once the guest cannot free room |
-| `stdout_limit`, `stderr_limit` | 1 MiB each | output clipped; `Errno::EPIPE` in the guest |
-| `open_file_limit` | 16 | `Errno::EIO` in the guest for a file or a listing, `Errno::EMFILE` for a socket |
-| `open_connection_limit` | 6 | `Errno::EAGAIN` in the guest |
-| `connection_limit` | 50 | `Errno::EAGAIN` in the guest |
-
-## Cap Scope
-
-Each cap measures one span, so a reused sandbox never accumulates against a
-global budget.
-
-| Cap | Measures |
-|---|---|
-| `timeout` | wall time inside the guest, service calls included |
-| `cpu_timeout` | the run's `usage.cpu_time` |
-| `setup_timeout` | instantiating a guest binary to check the host can call it, not compiling it |
-| `memory_limit` | memory, table, and GC heap growth past what the guest binary declares |
-| `open_file_limit` | each file, listing, socket, lookup, HTTP request, and header list one run holds |
-
-`setup_timeout` applies the first time a path is loaded, and later sandboxes on
-that path skip the check.
+| Cap | Default | Measures | Reached |
+|---|---|---|---|
+| `timeout` | 60.0 s | the whole run | `Kobako::TimeoutError` |
+| `cpu_timeout` | none | `usage.cpu_time` | `Kobako::CpuTimeoutError`, a `Kobako::TimeoutError` |
+| `setup_timeout` | 10.0 s | starting a guest binary the first time it loads, without compiling | `Kobako::SetupError` at `new` |
+| `memory_limit` | 4 MiB | growth past what the guest binary declares | `Kobako::MemoryLimitError` |
+| `stdout_limit`, `stderr_limit` | 1 MiB each | what the guest writes there | output clipped; `Errno::EPIPE` in the guest |
+| `open_file_limit` | 16 | descriptors held at once | `Errno::EIO` in the guest, `Errno::EMFILE` for a socket |
+| `open_connection_limit` | 6 | sockets, requests, and lookups open at once | `Errno::EAGAIN` in the guest |
+| `connection_limit` | 50 | lookups, dials, and requests made | `Errno::EAGAIN` in the guest |
 
 ## Host Overhead
 
-What the host holds for a run sits outside `memory_limit`, as a virtual
-machine's runtime sits outside its RAM. Each kind is a count the run already has
-times a fixed size. A host app adds them up for one run's worst case.
+What the host holds for a run sits outside `memory_limit`. Add these up for one
+run's worst case, then multiply by the runs you let in at once.
 
 | Held for the run | Count | Each at most |
 |---|---|---|
 | a socket's queues | `open_connection_limit` | 64 KiB each way |
-| an HTTP request body, sent or not | `open_file_limit` | 64 KiB |
-| an HTTP response body | `open_connection_limit` | 64 KiB and one 128 KiB read |
-| an HTTP response's head | `open_file_limit` | 128 KiB |
-| a header list, an unsent request | `open_file_limit` | 128 KiB |
-| a TLS session | `open_connection_limit` | rustls's bounded buffers |
+| an HTTP response body | `open_connection_limit` | 192 KiB |
+| an HTTP request body | `open_file_limit` | 64 KiB |
+| a header list, or a response's head | `open_file_limit` | 128 KiB |
 | a listing | `open_file_limit` | the directory's names |
-| a WASI handle on no file, as a pollable | 1,000,000 | about 130 bytes |
-| a stream `#open` pipes | up to three | 64 KiB, an output's past the run until the host app reads or closes it |
-| a name's virtual addresses | the run | 131070 addresses |
-| one host call's copy of guest data | one at a time | `memory_limit`, or 128 MiB with none |
+| a stream `#open` pipes | up to three | 64 KiB |
+| a WASI handle on no file | 1,000,000 | about 130 bytes |
+| a copy of guest data in one host call | one | `memory_limit`, or 128 MiB with none |
 | a message to or from the guest | one each way per call | 16 MiB |
 
-A nested run from a service is a run of its own, counted apart. The host
-kernel's socket buffers grow as the host's `tcp_rmem` and `tcp_wmem` allow, up
-to about 10 MiB per connection on Linux.
+A run a service starts is counted apart. The host kernel's own socket buffers
+come on top, up to about 10 MiB per connection on Linux's defaults.
 
 ## Host Descriptors
 
-Every run and the host app share one process's descriptors, so the default of
-16 keeps one run from taking them all. The cap counts descriptors, as Linux's
-`RLIMIT_NOFILE` does, so the host holds more than it counts in three
-places.
+Every run and the host app share one process's descriptors, so
+`open_file_limit` keeps one run from taking them all.
 
-| Held by the run | Counts | The host holds |
-|---|---|---|
-| the standard three and the root | 1 each | — |
-| a standard stream `#open` pipes | 1, as above | its pipe end, an output's until the host app reads or closes it |
-| a file, a socket, an HTTP request, a lookup | 1 each | — |
-| a directory a script is listing | 2, itself and its names | — |
-| an overlay directory | 1 | a directory for each `Bind` layer holding it |
-| a connection closed with bytes unsent | 0 | its socket and its charge to `open_connection_limit`, until the peer takes them |
-
-Sixteen leaves twelve past the standard three and the root, so six files stay
-open with every connection open.
-
-### Process Descriptors
-
-Besides each run's own, the process's `Bind`s keep up to 64 host directories
-between them for walks. Those give way whenever the host runs out, and a `Bind`
-the host app let go of holds its root until Ruby collects it. Up to 64
-connections more go on [sending past their runs](#unsent-bytes).
-
-| Choose | Because |
+| Held by the run | Counts |
 |---|---|
-| `open_file_limit` above what the host leaves | each run's descriptors stay its own |
-| a higher process limit, as `ulimit -n` | collected `Bind`s and runs fit beside the host app |
+| the standard streams and the root | 4 |
+| a file, a socket, an HTTP request, a lookup | 1 each |
+| a directory a script is listing | 2 |
+
+So the default of 16 leaves six files open beside six connections. The host
+holds more than the count for an overlay directory: one for each `Bind` layer
+holding it.
+
+Besides its runs, the process keeps up to 64 directories for its `Bind`s and up
+to 64 connections [past their runs](#unsent-bytes). Set the process's own limit,
+as `ulimit -n`, above all of these together.
 
 ## Network Caps
 
-Three limits bound the guest's connections and its name lookups. A
-connection past any of them raises `Errno::EAGAIN` in the guest, a lookup
-`Socket::ResolutionError` for `EAI_AGAIN`, and the script goes on.
+A connection past a cap raises `Errno::EAGAIN` in the guest, and a lookup
+`Socket::ResolutionError`. The script goes on.
 
-| Limit | Measures |
-|---|---|
-| `open_connection_limit` | each dialed socket, request, and lookup one run holds open at once |
-| `connection_limit` | each lookup, dial, and request one run makes, failed ones included |
-| the process's | every sandbox's open connections together, none by default |
-
-`connection_limit` counts what leaves the host, as a Worker counts its
-subrequests. A request spends one for its lookup and first address, and one more
-for each further address. An attempt a policy or the endpoints refuse spends
-nothing.
+`connection_limit` counts each attempt that leaves the host, failed ones
+included. One your rules refuse never leaves, so it spends nothing.
+`open_connection_limit` counts what is open now. A connection closed with bytes
+unsent stays open until its peer takes them.
 
 | Use | Spends | Fits in 50 |
 |---|---|---|
-| a request to a name | 1 | 50 requests |
-| a request whose kth address answers | k | 50 / k requests |
+| a request to a name | 1, and 1 more for each further address tried | 50 requests |
 | a socket to a new name | 2, its lookup and dial | 25 sockets |
-| a socket to a name already looked up | 1 | 49 sockets after the first |
+| a socket to a name already looked up | 1 | 49 sockets in all, the first included |
 
-What every sandbox holds together is the host app's to size, through how many
-runs it lets in at once times `open_connection_limit`. Up to 64 more may still
-be [sending past their runs](#unsent-bytes). Only a Rust host app sets the
-process's limit, which counts those too. Lowering it closes nothing already
-open, and the next connection is refused.
+No default bounds the connections of every sandbox together. In Ruby, bound the
+runs you let in at once. A Rust host app can set the process's limit, past which
+the next connection is refused:
 
 ```rust
 kobako::net::process_connections().set_limit(Some(2048));
@@ -159,8 +116,8 @@ kobako::net::process_connections().set_limit(Some(2048));
 
 ### Unsent Bytes
 
-A run ends without waiting for a slow peer. The process sends what its
-connections still hold, so the peer reads all a script wrote.
+A run ends without waiting for a slow peer, and the process goes on sending what
+its connections still hold.
 
 | What cuts it short | The peer reads |
 |---|---|
@@ -172,9 +129,8 @@ A script that must know its bytes arrived reads its peer's answer before it ends
 
 ## Usage Report
 
-`Execution#usage` reports what a run consumed, as Linux's `rusage` reports a
-task. A rescued trap of a run that started reports it just as a completed run
-does.
+`Execution#usage` reports what a run consumed. After a failure, read it from the
+error's `execution`, which is `nil` when the guest never started.
 
 ```ruby
 usage = sandbox.eval(script).usage
@@ -184,31 +140,18 @@ usage.cpu_time    # => Float seconds of the wall time the guest ran
 usage.delays      # => { io: { count: 1, total: 0.02 }, lock: { ... }, gvl: { ... } }
 ```
 
-The wall time splits as below. The cpu time adds up wall time, so a thread the
-OS put aside still counts; it is not the OS's CPU time.
-
-```
-wall_time
-├─ cpu_time      the guest computing, and kobako's work for it
-└─ pause         wall_time − cpu_time
-   ├─ delays     io, lock, gvl: a wait on a resource
-   └─ the rest   the guest's own sleeps, callbacks
-```
+The wall time less the cpu time is the time the guest waited: its delays, its
+own sleeps, and callbacks. The cpu time is elapsed time too, so a busy host
+raises it.
 
 | Delay | A wait on |
 |---|---|
-| `:io` | a socket, a pipe, an HTTP exchange, or a lookup, even one that times out |
+| `:io` | a socket, a pipe, an HTTP exchange, or a lookup |
 | `:lock` | a lock another run holds |
-| `:gvl` | the GVL a run keeping it takes back; Ruby only |
+| `:gvl` | the GVL, to take it back under `gvl: :hold`; Ruby only |
 
-A sampled run's `sandbox:invocation` span lasts longer than its wall time by
-what no usage counts, before and after the guest. Before
-`sandbox:instantiate`, a run waits for a guest thread when all
-`Kobako.max_guest_threads` are busy. It also waits out a fork in progress,
-and builds what its mounts and egress entries grant. `sandbox:guest` reads the
-answer outside the wall time, then the answer returns to the calling Ruby
-thread. A run slow from outside but short in wall time waited before the
-guest; [Concurrency](concurrency.md) sets how many guest threads there are.
+A run slow from outside but short in wall time waited before its guest started,
+as for a guest thread. [Concurrency](concurrency.md) sets how many there are.
 
 ## Isolation Profile
 
