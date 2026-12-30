@@ -72,7 +72,7 @@ One reactor thread serves every socket in the process, so whatever holds it hold
 1. The reactor does no request's work. It moves socket bytes that are ready, and wakes the waiter. An HTTP request moves on its own guest's thread, so a slow TLS handshake delays that guest alone.
 2. Every wait has an end that needs no peer. A server may never answer or never read. Each wait therefore also ends by a timeout, by the request being dropped, or by the run's end. A new wait owes the same.
 3. A socket that stops reading early must be heard again. The host reports a change once. A socket that leaves bytes behind needs a repoll or its guest's next call, or it sleeps for good.
-4. A run's end waits for no peer. It closes every socket. The reactor sends what is left, within [bounds the process shares](../resources/README.md#reactor).
+4. A run's end waits for no peer. It closes every socket. The reactor sends what is left, within [bounds the process shares](../resources/README.md#memory-rules).
 
 ## Lock Order
 
