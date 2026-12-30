@@ -60,6 +60,8 @@ module Kobako
       # The String sizes an argument and a result cross the boundary at.
       PAYLOADS = { "64b" => "64 B", "1kib" => "1 KiB", "64kib" => "64 KiB",
                    "1mib-less-1kib" => "1 MiB less 1 KiB" }.freeze
+      # The types of element an Array crosses the boundary with.
+      ELEMENTS = { "integers" => "Integer", "strings" => "8 B String", "symbols" => "Symbol" }.freeze
 
       module_function
 

@@ -62,6 +62,29 @@ sizes.each do |size, (bytes, shown)|
   )
 end
 
+# An Array of 1000 elements of one type crossing the boundary, as the guest
+# writes one element and as the host holds the Array: a result less the same
+# step keeping the Array to itself, and an argument less an empty Array.
+elements = { "integers" => ["Integers", "i", (0...1000).to_a],
+             "strings" => ["8 B Strings", '"abcdefgh"', ["abcdefgh"] * 1000],
+             "symbols" => ["Symbols", ":abcdefgh", [:abcdefgh] * 1000] }
+elements.each do |element, (shown, written, array)|
+  built = "list = Array.new(1000) { |i| #{written} }"
+  Kobako::Bench.row(
+    id: "micro/result-#{element}-1000", title: "An Array of 1000 #{shown} as the result", unit: "time added to a step",
+    sandbox: workloads.method(:code_mode_sandbox), step: code_mode.call("#{built}; list"),
+    minus: { step: code_mode.call("#{built}; nil") }
+  )
+  Kobako::Bench.row(
+    id: "micro/argument-#{element}-1000", title: "An Array of 1000 #{shown} as the argument",
+    unit: "time added to a step",
+    sandbox: lambda { |rate|
+      Kobako::Sandbox.new(sample_rate: rate).preload(code: "Size = ->(list) { list.size }", name: :Size)
+    },
+    step: ->(sandbox) { sandbox.run(:Size, array) }, minus: { step: ->(sandbox) { sandbox.run(:Size, []) } }
+  )
+end
+
 Kobako::Bench.row(
   id: "micro/result-hash-1000", title: "A Hash of 1000 entries as the result", unit: "time per step",
   sandbox: workloads.method(:code_mode_sandbox), step: code_mode.call(workloads::RECORDS)
