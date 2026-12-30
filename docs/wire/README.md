@@ -1,149 +1,131 @@
 # Wire
 
-The wire is every message between the host and the Guest Binary during an Invocation. Both sides implement it independently, and a kobako release ships exactly one version of it.
+The wire is every message the host and a guest binary exchange during a run. Read this before you change one.
 
-| Document | Holds |
-|----------|-------|
-| this one | the two layers, overlays, transport roles, growth, Handles, consistency |
-| [`abi.md`](abi.md) | the ABI surface and its version |
-| [`envelope.md`](envelope.md) | each message's fields, meaning, and bytes |
-| [`payload-msgpack.md`](payload-msgpack.md) | the default payload codec |
+The exact bytes are in the [functions](abi.md) that carry a message, its [Envelope](envelope.md), and the [MessagePack payload](payload-msgpack.md) inside.
 
----
+## The Problem
+
+A script calls `MyService::KV.get("k")`, and the method runs in another program. Three needs shape the messages that carry this:
+
+1. The host cannot trust the bytes, since a hostile guest may write any.
+2. Host and guest may be in different languages, with values the other cannot read.
+3. Someone may build a guest today and run it on a later kobako.
 
 ## Two Layers
 
-Every message is an Envelope around an opaque payload. The Envelope carries what routing and attribution need, so a side reaches those decisions without decoding a payload byte.
+So each message has two layers:
 
 ```
-+--------------- Envelope ---------------+
-| envelope fields  |  payload (opaque)   |
-+------------------+----------+----------+
-                              |
-                              v
-                            Codec
+┌─ Envelope ─────────────────────────────┐
+│ routing, outcome                       │
+│ ┌─ payload ──────────────────────────┐ │
+│ │ values                             │ │
+│ └────────────────────────────────────┘ │
+└────────────────────────────────────────┘
 ```
 
-| Layer | Carries | Read by | Implemented in |
-|-------|---------|---------|----------------|
-| Envelope | routing, ok-versus-fault, attribution | every side | `kobako-transport`, shared |
-| Codec | what the resolved method consumes | the two endpoints | `lib/kobako/` and `kobako-codec` |
-
-The Codec is therefore replaceable, and a routing-only endpoint needs none. MessagePack is the default, not the only one; a Codec swap changes neither the ABI nor the Envelope. `rake crates:graph` and `rake wasm:graph` check that each codec-free tier builds without one. What a replacement Codec owes is in [`customization.md`](../guides/customization.md) § Codec Obligations.
-
-### Codec Overlays
-
-An overlay is how one endpoint's Codec speaks to its own objects. It decodes a payload into them, wraps one back out, and reaches a bound object. It lives where that endpoint's objects live.
-
-| Endpoint | Codec implementation | Overlay |
+| Layer | Answers | Code |
 |---|---|---|
-| Ruby gem | `lib/kobako/{codec,payload}/`, a second implementation | the same files, `lib/kobako/transport/`, `lib/kobako/context.rb` |
-| Rust SDK | `kobako-codec` | `kobako`'s `msgpack` module |
-| mruby guest | `kobako-codec` | `kobako-mruby`'s `msgpack` module |
-| `ext/` | none | none |
+| Envelope | which method, on what, and did it work | `kobako-transport`, shared by both sides |
+| payload | with which values | a Codec, one on each side |
 
-A Codec defines the seam an overlay builds through, as serde's `Deserializer` drives a `Visitor`. The Codec keeps the framing and the bounds, and each overlay makes its own objects from the values it is handed.
+The Envelope is a fixed list of fields. It never nests, so hostile bytes cannot make its reader run deep. A payload may nest, so its Codec sets a limit.
 
-The Ruby gem writes its Codec itself, so its overlay sits beside it. The transport and the context decode a payload and restore its Handles through the Handle walk. `ext/` holds no objects to bind a Codec to. A Codec kobako does not ship places its overlay wherever its objects live, even outside this repository. An overlay belongs to the wire, unlike the Filesystem's Overlay.
+The host can refuse a call without reading its payload. And since the Envelope never looks inside, a [Codec of your own](../guides/customization.md#change-the-codec) changes nothing else.
 
----
+## One Call
 
-## Transport Role
+Here is how the script's `get("k")` travels, when the service also yields to a block:
 
-Every exchange is one request answered by one answer, and the request decides which answer. Who sends first depends on the request, not on which side is host or guest.
+```
+ guest                              host
+   │  Call: MyService::KV, get, "k"   │
+   │─────────────────────────────────▶│ the method runs
+   │  Yield Call: frame 0, args       │
+   │◀─────────────────────────────────│ it yields
+   │  Yield Reply: the block's value  │
+   │─────────────────────────────────▶│
+   │  Reply: ok, or a Fault           │
+   │◀─────────────────────────────────│ it returns
+```
 
-| Request | Sent by | Answered by | Scope |
-|---------|---------|-------------|-------|
-| eval, run, main | host | an Outcome | starts an Invocation |
-| compile | host | a Compile Reply | compiles the Snippets |
-| Call | Guest Binary (`Kobako::Proxy`) | a Reply from the host | inside the same import call frame |
-| Yield Call | host | a Yield Reply | only to re-enter a Block |
-| Span Entry, Span Exit | Guest Binary (`Kobako.instrument`) | an ok from the host | inside the same import call frame |
+1. The guest writes the arguments with its Codec, puts them in a `Call`, and stops until the answer comes.
+2. The host reads the target and the method, and refuses with a `Fault` if the script may not call it.
+3. It reads the arguments and runs the method.
+4. If the method yields, the host calls back into the guest. The block stays in the guest, so the message only says which open call it belongs to.
+5. The host answers `ok` with a value, or a `Fault` with a kind and a message. A `Fault` is not a payload, so any guest can read it.
 
-Wasm linear memory carries every message, the Preamble included, which the guest takes through an import (→ [`abi.md`](abi.md) § Invocation inputs); the carrier is an implementation note. Every round-trip is synchronous. To guest code, a Service call is an ordinary call that completes before the next line.
+A block's `break` crosses as a message with no value: the guest kept the value, and knows where to go on.
 
----
+## All Messages
 
-## Growth
+Every request gets exactly one answer:
 
-ABI names, return conventions, and the byte values in either layer change only with an ABI version increment (→ [`abi.md`](abi.md) § ABI Version). Four kinds of growth are not such a change, because a reader answers what it predates instead of refusing it.
+| Request | From | Answer |
+|---|---|---|
+| eval, run, main | host | Outcome |
+| compile | host | Compile Reply |
+| Call | guest | Reply |
+| Yield Call | host | Yield Reply |
+| Span Entry, Span Exit | guest | ok |
 
-| Growth | What a reader that predates it does |
-|--------|-------------------------------------|
-| a Fault or Unsupported field or kind | degrades it (→ [`envelope.md`](envelope.md) § Fault) |
-| a request tag | answers it as unsupported (→ [`envelope.md`](envelope.md) § Unknown Tags) |
-| a Preamble record kind | skips or refuses it as its sender marked (→ [`envelope.md`](envelope.md) § Preamble) |
-| a Flag name | skips or refuses it as its record is marked (→ [`envelope.md`](envelope.md) § Preamble Records) |
-
-Any other growth is an ABI change. Every other body refuses trailing bytes, every other closed set refuses a value it predates, and a reader refuses an answer arm it predates.
-
----
+Flags, bound paths, and snippets reach the guest before any of these, in the Preamble.
 
 ## Capability Handle
 
-A Capability Handle is an opaque token for a stateful Ruby object the wire cannot represent, such as a session or a `StringIO`.
+A host object that is no plain value, such as a session, crosses as a number called a Handle. The script can call its methods or pass it back, and nothing more.
 
-| Property | Contract |
-|----------|----------|
-| Opaque | the guest can only pass it back or call methods on it |
-| Host-allocated | minted for a stateful Service answer or `#run` argument |
-| Scoped to one invocation | each invocation mints its own table |
-| Not constructible | no guest API turns an integer into one; a Host App's value arguments refuse one |
-| ID range | `1` to `0x7fff_ffff`; `0` is the invalid sentinel |
-| Exhaustion | past 1,000,000 in one invocation raises `Kobako::HandleExhaustedError` |
+| A Handle | Is |
+|---|---|
+| ID | `1` to `0x7fff_ffff`; `0` is never valid |
+| lives | until its run ends, as each run has a table of its own |
+| most in one run | 1,000,000; needing another raises `Kobako::HandleExhaustedError` |
 
-A Host App hands over host objects, and the invocation's table mints their Handles. A payload spelled in a Host App's own schema carries only the ids that table issued it. [transport-dispatch](../spec/behavior/transport-dispatch.md) and [transport-boundary](../spec/behavior/transport-boundary.md) hold how each property behaves.
+So a script that invents a number reaches an object it already had, or nothing.
 
-### Handle Lifetime
+## Growth
 
-Every minted ID reaches the guest in the message that minted it. That holds because of the table's lifetime:
+A newer side must not break an older one. These may be added at any time, because an older reader knows what to do:
 
-1. Each invocation mints a fresh table.
-2. Its IDs ascend from 1.
-3. The table is discarded when the invocation ends, with any undelivered IDs.
+| You add | An older reader |
+|---|---|
+| a request | answers that it does not support it |
+| a kind of `Fault` | reads it as `undefined` |
+| a field at the end of a `Fault` | skips it |
+| a kind of Preamble record, or a flag | skips it, or refuses the run if marked critical |
 
-An opaque payload can therefore carry Handle IDs safely. Under a foreign codec a guest can write any integer as an ID, and still reaches only an object it already holds, or nothing.
+Any other change needs a new [ABI version](abi.md#abi-version), and every guest must be built again.
 
----
+## Rules
+
+1. Never decode a payload to route a message. Otherwise a guest with another Codec stops working.
+2. Never trust a length. Compare it with the [message cap](envelope.md#message-bounds) before allocating, or a script fills the host's memory.
+3. Refuse a message with bytes left over, except where Growth allows them. Otherwise two sides that disagree go on with wrong values.
+4. Keep the host's backtraces and paths out of a `Fault`. It goes to code you do not trust.
+5. Never give a used tag a new meaning. An older guest would read it as the old one.
 
 ## Consistency Guarantee
 
-Each layer is held to a second source not derived from its implementation, so no implementation defines its own correctness. A failure at either layer is a wire regression that blocks release.
+Code that checks itself proves nothing, so each layer is compared with something else:
 
-| Layer | Implementations | Second source |
-|-------|-----------------|---------------|
-| Envelope | one, shared by both sides | [`envelope.md`](envelope.md) |
-| Codec | two, Ruby and Rust | each other |
+| Layer | Written | Compared with |
+|---|---|---|
+| Envelope | once, in Rust | bytes copied by hand from [`envelope.md`](envelope.md) |
+| MessagePack | twice, in Ruby and Rust | each other, on the same values |
 
-The split follows where ambiguity lives. Two languages disagree about types, so the payload earns a second implementation. The envelope is a few routing fields every assembly composes against, so one definition held to its layout document is the guarantee.
+So when you change the Envelope, write the expected bytes in the test from the document. Taking them from the code's own constants would always pass.
 
-### Envelope Vectors
+## Code Map
 
-Golden vectors spell each discriminant as the literal byte [`envelope.md`](envelope.md) fixes. A vector copied from the encoder's constant would only restate the implementation.
+| To change | Start at |
+|---|---|
+| a message's fields | `crates/kobako-transport/src/envelope/` |
+| the functions that carry it | `crates/kobako-transport/src/abi.rs` |
+| how the host reads and answers | `crates/kobako-runtime/src/endpoint.rs` |
+| how the guest does | `wasm/kobako-core/src/guest.rs`, `proxy.rs` |
+| MessagePack in Rust | `crates/kobako-codec/src/msgpack/` |
+| MessagePack in Ruby | `lib/kobako/codec/` |
+| how a call finds a Ruby method | `lib/kobako/transport/dispatcher.rb` |
 
-```
-envelope.md --hand-derived--> golden vector <--compared-- kobako-transport
-```
-
-### Payload Peers
-
-The two codecs cannot share source: the gem's must load without a native extension, and a `wasm32-wasip2` guest cannot embed Ruby. Each guarantee below is held where it can be observed.
-
-| Guarantee | Held by |
-|-----------|---------|
-| both peers write the same bytes for a value | a cross-language round-trip |
-| both peers carry the same set of payload types | the payload oracle |
-| each peer encodes and decodes a registered type | `sumi verify` |
-| a value through the real Guest Binary survives | the guest value fuzz |
-| past the nesting bound or on a cycle, a clean failure, never a trap | unit and e2e tests |
-
-A payload type is registered on both peers in [`spec/contract/wire.md`](../spec/contract/wire.md), and [payload encoding](../spec/behavior/payload-encoding.md) promises both carry the same set. A guest type left out of the table the guest dispatches by stays outside every check.
-
-### Peer Idiom
-
-The contract fixes wire positions, not spellings. These stay each language's own.
-
-| Left to each peer | Example |
-|-------------------|---------|
-| field names inside a type | Ruby keyword versus Rust field |
-| success and failure | a value on the guest, return-or-raise on the host |
+[`wire-rs`](../../examples/wire-rs) is a small host built on these messages alone.

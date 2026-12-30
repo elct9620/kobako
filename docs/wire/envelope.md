@@ -4,7 +4,7 @@ The Envelope is the outer frame of every host↔guest message. This document pin
 
 | Document | Holds |
 |----------|-------|
-| [`README.md`](README.md) | the two layers, overlays, transport roles, growth, Handles, consistency |
+| [`README.md`](README.md) | one call end to end, the rules, growth, Handles, consistency |
 | [`abi.md`](abi.md) | the functions that carry each message |
 | [`payload-msgpack.md`](payload-msgpack.md) | the default payload codec |
 | [`spec/behavior/envelope.md`](../spec/behavior/envelope.md) | the envelope's behavior |
