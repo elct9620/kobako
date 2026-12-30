@@ -222,9 +222,12 @@ Each thread sleeps as its owner has it sleep.
 |---|---|
 | a Ruby Thread | in a wait of Ruby's own |
 | a Ruby Thread on Windows, or waiting for a lock under a Fiber scheduler | on its own, the GVL given up around it |
+| the main Thread on Ruby 3.3 and 3.4, under no Fiber scheduler | on its own, the GVL given up around it |
 | a guest's | on its own |
 
 A wait Ruby owns is Ruby's to schedule and to interrupt, so kobako asks Ruby for nothing while the Thread sleeps. Under a Fiber scheduler a lock wait keeps the whole Thread, as its Fibers outside any run are one task to a lock.
+
+Before 4.0, Ruby keeps a wait of its own on the waiting Fiber's stack. A trap handler, run on the main Thread alone, may switch away from it for good, so that Thread's waits stay outside Ruby.
 
 A run's caller waits on a pipe under a Fiber scheduler, which leaves the Thread to its other Fibers. One with no descriptor left for a pipe is refused, as its guest may wait for a run of another Fiber. `FiberWait.tla` checks the refusal, beside a caller that keeps the Thread and one that sleeps on a scheduler's only worker.
 

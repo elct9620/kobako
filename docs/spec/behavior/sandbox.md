@@ -3631,3 +3631,16 @@ The guest-side output surface is how `IO` and the Kernel writers behave inside t
 | Given | a Fiber of the main Thread suspended in a Service a run called, never resumed |
 | When | the process exits |
 | Then | it exits with the status it would have without that run |
+
+## `S-352` A Fiber collected as its run waits leaves the process's own IO working
+
+| Attribute | Value |
+| --- | --- |
+| refines | `S-324` |
+| relates | `S-327` |
+
+| Step | Statement |
+| --- | --- |
+| Given | Fibers on the main Thread whose runs wait for a fork, or for a guest that computes. A trap handler switches away from each for good |
+| When | the collector frees them, and the Host App opens and closes pipes of its own |
+| Then | each pipe closes without an error |

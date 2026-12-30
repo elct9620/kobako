@@ -10,7 +10,9 @@
 //! Windows has no wait on a pipe that another thread ends at once, and a
 //! `Fiber` scheduler would run the `Thread`'s other `Fiber`s under a lock wait, as
 //! one task. There a `Thread` sleeps on a parker of its own with the GVL given
-//! up around it.
+//! up around it. So does the main `Thread` on Ruby 3.3 and 3.4, on the pipe: a
+//! trap handler, which Ruby runs there alone, may leave a wait of Ruby's for
+//! good.
 
 use std::io;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -48,9 +50,26 @@ impl RubyParker {
 
     /// A pipe to wait on, or why there is none: the platform has no such wait,
     /// or the process has no descriptor left for one.
+    ///
+    /// Before 4.0 Ruby keeps each wait of its own in the VM's `waiting_fds`,
+    /// on the waiting `Fiber`'s stack. One a trap handler left there stays
+    /// listed once the collector freed the `Fiber`, for the next `IO#close` to
+    /// read. Ruby runs trap handlers on the main `Thread` alone, so that one
+    /// sleeps on the pipe itself, but where a `Fiber` scheduler takes the wait
+    /// and Ruby lists none.
     fn pipe() -> io::Result<Self> {
         #[cfg(unix)]
-        return pipe::WaitPipe::take().map(Self::Pipe);
+        return pipe::WaitPipe::take().map(|pipe| {
+            // SAFETY: the caller holds the GVL, and both calls only read which
+            // `Thread` is which.
+            let is_main_thread = unsafe { rb_sys::rb_thread_current() == rb_sys::rb_thread_main() };
+            if rb_sys::RUBY_API_VERSION_MAJOR < 4 && is_main_thread && current_scheduler().is_none()
+            {
+                Self::Own(Arc::new(pipe))
+            } else {
+                Self::Pipe(pipe)
+            }
+        });
         #[cfg(not(unix))]
         Err(io::ErrorKind::Unsupported.into())
     }
@@ -262,6 +281,7 @@ mod pipe {
     use std::time::Instant;
 
     use kobako_runtime::fork::{Loan, ProcessLocal};
+    use kobako_runtime::sched::ThreadParker;
     use magnus::Error as MagnusError;
 
     use crate::gvl::keep_pending_jump;
@@ -360,6 +380,30 @@ mod pipe {
             drop(timer);
             let written = self.drain();
             outcome.map(|_| written || until.is_some_and(|at| at <= Instant::now()))
+        }
+
+        /// Wait outside Ruby until the pipe is written or `until` passes, for
+        /// a caller that gave the GVL up. A signal the process takes ends the
+        /// poll early, and the wait goes on.
+        fn poll(&self, until: Option<Instant>) {
+            let mut end = libc::pollfd {
+                fd: self.read,
+                events: libc::POLLIN,
+                revents: 0,
+            };
+            loop {
+                let left = until.map(|at| at.saturating_duration_since(Instant::now()));
+                // Rounded up, so a poll never ends just before its time.
+                let timeout = left.map_or(-1, |left| {
+                    c_int::try_from(left.as_nanos().div_ceil(1_000_000)).unwrap_or(c_int::MAX)
+                });
+                // SAFETY: `end` is the one descriptor the count says, alive
+                // across the call.
+                unsafe { libc::poll(&raw mut end, 1, timeout) };
+                if self.drain() || timeout == 0 {
+                    return;
+                }
+            }
         }
 
         fn wake(&self) {
@@ -513,6 +557,16 @@ mod pipe {
 
         pub(super) fn wake(&self) {
             self.0.wake();
+        }
+    }
+
+    impl ThreadParker for WaitPipe {
+        fn park(&self, until: Option<Instant>) {
+            self.0.poll(until);
+        }
+
+        fn unpark(&self) {
+            self.wake();
         }
     }
 
