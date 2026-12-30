@@ -1,238 +1,147 @@
 # Filesystem
 
-The Filesystem Context answers every file call a guest makes beneath a Mount. It is for maintainers changing that answer. The whole map is in [`architecture.md`](../architecture.md); what a Host App relies on is in [`guides/mounts.md`](../guides/mounts.md).
+This document explains how kobako answers a script's file calls. Read it before you change how a path is found, checked, or opened.
 
-| Document | Holds |
-|---|---|
-| this one | the layers, their roles, and how they align to Linux |
-| [`preview2.md`](preview2.md) | the Wasm Driver's WASI 0.2 answers, and where they depart from Linux |
-| [`isolation/README.md`](../isolation/README.md) | the Engine and the Wasm Driver's place beside it |
+What a Host App can rely on is in the [mounts guide](../guides/mounts.md). How each WASI call is translated is in [Preview2 Encoding](preview2.md).
 
-## Three Layers
+## The Problem
 
-The Context follows Linux's three layers: the Wasm Driver in the syscall's place, the VFS, and the Filesystems. The security hooks and a Filesystem's operations are hooks the VFS calls at fixed points, not layers of their own.
+A script opens files by path, and the files may be real ones on the host. Three things make this hard:
 
-```
-+-------------------------------------------+
-| Wasm Driver (a)                           |
-+---------------------+---------------------+
-                      | calls
-                      v
-+-------------------------------------------+
-| VFS (b)                                   |
-|   +-------------+      +-------------+    |
-|   | hook: cred  |      | hook: i_op  |    |
-|   +------+------+      +------+------+    |
-+----------+--------------------+-----------+
-           v                    v
-+---------------------+ +---------------------+
-| Security hooks (c)  | | Filesystem (d)      |
-+---------------------+ +---------------------+
+1. A path is an attack. It can hold `..` or a link that leads out of the directory the Host App shared.
+2. Others change the files meanwhile. The host, or another run on the same filesystem, may swap a directory while a path is being followed.
+3. WASI does not say what each call answers. It names the calls and says they are "similar to" POSIX, so each implementation fills in the rest differently.
 
-+-------------------------------------------+
-| locking, sched (e)                        |
-+-------------------------------------------+
-```
+Linux has solved all three for decades. So kobako does not invent its own answers: it follows Linux's code, step by step and name by name.
 
-- (a) `kobako-wasmtime`: decoding, errno, the fd table, the Cred, syscall-entry checks.
-- (b) `kobako_runtime::vfs`: namei, dentries, inodes, vfsmounts and the mount namespace, open files, the dentry cache.
-- (c) In order: kobako's rules, which hold whatever a Mount allows; the modules in `kobako_wasmtime::Config::security`; each Mount's Policy.
-- (d) kobako ships Bind, Tmpfs, and Overlay. Ruby lets a Host App write its own in Ruby; pipe serves the standard streams, behind no Mount.
-- (e) Beneath the VFS and every Filesystem: `rw_semaphore`, `seqlock`, `current`, and `schedule`, where a Frontend registers its way to wait.
+## The Whole Path
 
-Whoever builds the Wasm Driver hands it the modules, as Linux stacks the LSMs it booted with.
-
-### Module Names
-
-The Filesystems are built on the VFS, so the operation tables belong to `vfs`. The `filesystem` module exports them for a third party bringing its own, and exports `vfs::SuperBlock` as `filesystem::Filesystem`.
-
-`WalkGuard` keeps a Policy judging the path a descriptor stands at. Linux's VFS asks nothing of where a walk starts, so the Wasm Driver holds one in its descriptor table and asks it at syscall entry.
-
-| Module | Holds |
-|---|---|
-| `kobako_runtime::vfs` | the VFS, the operation tables |
-| `kobako_runtime::cred` | the Cred a call is made as |
-| `kobako_runtime::filesystem` | the shipped Filesystems, the tables re-exported |
-| `kobako_runtime::security` | the hooks, kobako's rules, each Mount's Policy, `WalkGuard` |
-
-## Role Ownership
-
-Each role keeps to its own work, so a change that crosses roles is a change in the wrong place. Only the Wasm Driver, a hook, and what a Frontend registers hold kobako's own design, so the VFS's names follow Linux's.
-
-| Role | Owns |
-|---|---|
-| Wasm Driver | decoding, errno, fd table, syscall-entry checks, the order a Cred is set up in |
-| VFS | the walk, dentries, inodes, open files, mounts, operation tables, what an entry lacks |
-| Security hooks | whether a path may be reached, `WalkGuard`, the Cred's restriction |
-| Filesystem | what one entry answers, its own state on a dentry or inode |
-| locking, sched | whether a wait can end, who asks, the Frontend's way to wait |
-
-The Driver sets a Cred up as a Landlock sandboxer does: it opens the guest's root, then restricts the Cred through the runtime. What the Cred may reach is judged only by the hooks.
-
-## Linux Alignment
-
-WASI governs the boundary and Linux governs the inside. WASI fixes which calls exist and their shape, and leaves the meaning to POSIX; kobako fills that meaning from Linux.
+A file call passes through three layers:
 
 ```
-+--- WASI ------------------------------+
-|  which calls (a)                      |
-+------------------+--------------------+
-                   |
-                   | "similar to POSIX"
-                   v
-+--- Linux -----------------------------+
-|  each answer (b)                      |
-+---------------------------------------+
+┌─────────────────┐
+│ Wasm Driver (a) │
+└────────┬────────┘
+         │ calls
+         ▼
+┌─────────────────┐  asks   ┌────────────────────┐
+│ VFS (b)         │────────▶│ security hooks (c) │
+└────────┬────────┘         └────────────────────┘
+         │ asks
+         ▼
+┌─────────────────┐
+│ filesystem (d)  │
+└─────────────────┘
 ```
 
-- (a) Which calls exist, their argument shapes, and the errno codes.
-- (b) How each answer is decided: the VFS, the LSM hooks, and `f_op`.
+- (a) Turns WASI arguments into Linux ones, and errors back. It keeps the table of open files.
+- (b) Follows the path, takes the locks, and keeps names it has seen.
+- (c) May refuse a call, and can never allow what another refused.
+- (d) Answers for one entry at a time: `Tmpfs`, `Bind`, `Overlay`, or one a Host App wrote.
 
-## WASI and POSIX
+A filesystem never sees a whole path. It gets one name in a directory already open, so a filesystem someone else wrote cannot be led outside.
 
-`wasi:filesystem` is an interface shaped like POSIX. It fixes the shape, not the error for each case, so the answers below its boundary need a baseline of their own.
+## One Open
 
-| Fact | Source |
-|---|---|
-| each error code is "similar to" a POSIX errno | the `wasi:filesystem` WIT, `error-code` |
-| most flags and functions say "similar to" POSIX | the `wasi:filesystem` WIT |
-| implementations answer differently | Go issue 59583 |
-| wasi-testsuite accepts any errno by default | its `config.rs`, `Permissive` |
+Take `File.open("/work/a/b.txt", "w")`, with a mount at `/work`:
 
-## One Call
+1. The Wasm Driver checks that the file table has room, then calls `do_file_open`.
+2. The VFS follows the path one name at a time, and steps onto the mount at `/work`. It refuses a link that leads out.
+3. At the last name it asks whether the mount can be written. A read-only mount still opens a file to read, but makes and empties none.
+4. It locks the directory and looks the name up. If the file is missing, it asks the hooks, then the filesystem makes it.
+5. It unlocks the directory. If the file existed, it asks the filesystem's own permission, then the hooks.
+6. The hooks judge the open itself: kobako's rules first, then the Host App's modules, then the mount's policy.
+7. Only then does the filesystem open the file, and the VFS empties it.
 
-One WASI call passes the Wasm Driver, the VFS, and a Filesystem in turn, and each meets one layer of Linux. The Wasm Driver follows WASI; the two layers below follow Linux.
+### Order and Errors
 
-```
-  guest     open-at (a)
-    |
-    v
-+--- Wasm Driver -----------------------+
-|  decode OpenHow                       |   ~ openat(2)
-+------------------+--------------------+
-                   v
-+--- VFS -------------------------------+
-|  open path (b)                        |   ~ do_file_open
-+------------------+--------------------+
-                   v
-+--- Filesystem ------------------------+
-|  InodeOperations::open                |   ~ ->open
-+---------------------------------------+
-```
+The order decides which error a script sees when several apply, so it is Linux's order too.
 
-- (a) For example `dir.open-at("a/b", ...)`.
-- (b) It walks the path, asks `may_open`, and asks the security hooks, as Linux asks each LSM.
+A filesystem may also find, make, and open a file in one step, as NFS does. The hooks are then asked inside that step.
 
-## Divergence Kinds
+## Rules
 
-kobako differs from Linux in four kinds of way. As to which call succeeds, all four only refuse more; none lets a call succeed that Linux would refuse. What a successful stat reports, such as a link's size or an inode number, is the Profile's to mask.
+Break one of these and a script may get past a mount:
 
-| Kind | Example | Owner |
-|---|---|---|
-| stricter, stacked on Linux | refusing a FIFO open or `readlink` | kobako's rules in `security` |
-| a subset, refusing a Linux feature | making a link | the shipped Filesystems ([`preview2.md`](preview2.md)) |
-| a Linux layer not adopted | the fd table, processes | the Wasm Driver |
-| mounts placed again each run | a move above a mount, a link on its path | the VFS's mount namespace |
-
-### Re-placement
-
-Each Invocation builds its mount namespace again and places every Mount by its path, as an Invocation keeps no state. Linux's namespace persists, so a mount follows its dentry wherever a directory moves.
-
-```
-Linux:  namespace persists ---> follows dentry (a)
-kobako: placed per run -------> path held (b) --+--> EBUSY (c)
-                                                +--> ELOOP (d)
-```
-
-- (a) A mount moves with the directory it stands on.
-- (b) The names a mount's path leads through must still lead there next run.
-- (c) A directory above a mount neither moves nor goes.
-- (d) A mount's path passes no link, which another writer could change.
-
-Each departure of this kind keeps a mount's path stable between runs. A new one traces back here, or it is a mistake.
-
-### Inode Numbers
-
-A stat and a listing report the number the caller's Profile gives, never a Filesystem's own `i_ino`. Linux reports an owner through the caller's user namespace the same way.
-
-| Departure from Linux | Reason | Precedent |
-|---|---|---|
-| permissive: a keyed hash | no host number reaches the guest | wasmtime-wasi's metadata hash |
-| hermetic: the next number, in the order an invocation meets entries | no process or host state decides it | gVisor's gofer numbering |
-| hermetic: 32,768 numbers, then EOVERFLOW | a fixed overhead per invocation | `PID_MAX_DEFAULT`; `cp_new_stat` |
-
-A listing carries the same number, so learning an entry's number never stats it. A stat that finds an entry gone after the listing named it therefore never fails the listing.
+1. A walk goes one name at a time, never by handing the host a whole path. Otherwise a directory swapped midway leads it outside.
+2. Only the VFS checks for read-only mounts and asks the hooks. A filesystem that had to do it could forget.
+3. A hook only refuses. So adding a module never opens anything.
+4. The Wasm Driver asks `WalkGuard` before a call starts from an open directory. Otherwise a directory moved behind kobako's back is judged by its old path.
+5. A script never sees the host's inode numbers, since they tell it about the host. `cp_new_stat` replaces them, and hides times on a hermetic profile.
+6. A `stat` and a listing give the same number for one file. A script compares them to tell whether two paths are one file.
 
 ## Lock Order
 
-The VFS takes its sleeping locks in Linux's order, ranked as `directory-locking.rst` ranks them. This sets the vfs, dcache, and fsi lock groups' own order; [`locking/`](../locking/README.md) holds the edges between groups.
+Take these locks from top to bottom, as Linux's `directory-locking.rst` does:
+
+| Order | Lock | Held |
+|---|---|---|
+| 1 | the filesystem's rename lock, `rename_mutex` | only to move between two directories |
+| 2 | the directory above the other | whenever its names change |
+| 3 | the other directory | same |
+| 4 | the entries themselves: a moved directory first, then by address | to move or remove them |
+
+A filesystem's own locks come after these, and `Tmpfs` takes a directory's before those of the entries in it.
+
+An `Overlay` stands on other filesystems. It takes its own locks first, the one for copying a file up last, and only then any of theirs. The filesystems beneath it never call back up.
+
+[Locking](../locking/README.md) shows how these locks fit with the rest of kobako.
+
+### Name Cache
+
+The cache of names has short locks of its own, taken beneath those above:
 
 ```
-+------------------+
-| rename_mutex (a) |
-+------------------+
-         | then
-         v
-+------------------+
-| ancestor dir (b) |
-+------------------+
-         | then
-         v
-+------------------+
-| other dir        |
-+------------------+
-         | then
-         v
-+------------------+
-| non-dirs (c)     |
-+------------------+
+inode dentry ─▶ hash table ─▶ rename_lock ─▶ dentry state ─▶ LRU
 ```
 
-- (a) One for each Filesystem, taken only where a move spans two directories, as `lock_rename`.
-- (b) The directory above the other first, as `lock_two_directories`.
-- (c) A directory a move takes along first, then the rest by address, as `lock_two_nondirectories`.
+Never take `rename_lock` while writing one: it does not nest. Code that needs a directory's lock from inside may only try it, and answers `ESTALE` if it is held.
 
-A call taking one directory and the entry in it takes a step of this chain.
+Linux has one `rename_lock` for the whole machine, and kobako has one for each filesystem. With a shared one, a script could tell when another sandbox moves a file.
 
-### Stacked Filesystems
+## Differences from Linux
 
-A Filesystem stacked on another ranks below it, so an Overlay's locks all come before its Layers'.
+kobako refuses more than Linux does, and never allows what Linux refuses. Each difference is one of these:
 
-| Rank | Locks |
+| Difference | Example | Decided in |
+|---|---|---|
+| a rule of its own | no FIFO opens, no link can be read | `security` |
+| a feature left out | no link can be made | the shipped filesystems |
+| a layer not needed | file descriptors, processes | the Wasm Driver |
+| mounts are placed again each run | see below | the mount namespace |
+
+In Linux a mount stays where it is, even when a directory above it moves. A kobako run keeps nothing, so the next run finds each mount by its path again. That path must therefore still lead there:
+
+- Moving or removing a directory above a mount answers `EBUSY`.
+- A mount whose path passes through a link fails with `ELOOP`, since someone could change the link.
+
+If you find a difference not in this table, it is a bug.
+
+## References
+
+When you are unsure what an answer should be, look here:
+
+| Question | Look at |
 |---|---|
-| 1 | the Overlay's own chain |
-| 2 | an Overlay entry's copy-up lock |
-| 3 | each Layer's own chain |
+| following a path, opening, moving | Linux `fs/namei.c` |
+| names kept in memory | Linux `fs/dcache.c` |
+| lock order | Linux `directory-locking.rst` |
+| `Tmpfs`, `Overlay` | Linux `mm/shmem.c`, `fs/overlayfs/` |
+| security hooks | Linux LSM; Landlock for how rules are set up |
+| names a host changes on its own | gVisor's `revalidatePath` |
+| inode numbers | gVisor's gofer; Linux PID namespaces for the limit |
 
-A Layer never takes an Overlay's lock. A run started inside a Ruby Filesystem's callback keeps this order only where its Mounts reach Filesystems ranked after that one. A stacked Filesystem likewise calls only into higher ranks.
+## Code Map
 
-### Dentry Cache
+Paths are beneath `crates/kobako-runtime/src/`.
 
-The dentry cache's locks are leaves beneath the chain, taken for a short step.
-
-```
-inode dentry -> dentry hashtable -> rename lock -> dentry state -> dentry LRU
-```
-
-No rename lock is taken inside a rename lock's write: its own writer's lock is no re-entrant one, and two instances' would need an order. Two dentries' states are held at once only inside that write, as `d_exchange` holds them, so their order never matters. `__d_unalias` alone takes a sleeping lock beneath it, and only by trylock, answering ESTALE where another call holds it.
-
-#### Rename Lock Scope
-
-Each Filesystem instance has its own rename lock, where Linux has one `rename_lock` for the kernel. A move never crosses instances, so only a move on the instance a walk stands on can carry a directory its `..` reads.
-
-| Scope | A `..` answers EAGAIN for |
+| To change | Start at |
 |---|---|
-| the process, as Linux | every Sandbox's move |
-| a Sandbox, as gVisor | its own moves, but none on an instance it shares |
-| a Filesystem instance | the moves of each Sandbox sharing it |
-
-The instance is what a Host App shares, so the lock follows it. A Sandbox neither stalls on another's moves nor learns of them. Linux's EAGAIN depends on moves elsewhere on the host, so each kobako answer is one a quieter Linux host gives.
-
-### Filesystem State
-
-A Filesystem's own state is a leaf beneath the chain, except where one entry's state holds another's.
-
-| Filesystem | Order |
-|---|---|
-| Tmpfs | a directory before an entry it holds, so its locks follow its tree |
-| the rest | one lock at a time |
+| how a path is followed or opened | `vfs/namei.rs` |
+| which names are kept | `vfs/dentry.rs` |
+| what an open file does | `vfs/file.rs` |
+| what `stat` shows | `vfs/stat.rs` |
+| where mounts are placed | `vfs/namespace.rs` |
+| what is refused, and to whom | `security.rs`, `security/` |
+| one filesystem | `filesystem/tmpfs.rs`, `bind.rs`, `overlay.rs` |
+| the translation from WASI | `crates/kobako-wasmtime/src/preview2/mount_view.rs` |

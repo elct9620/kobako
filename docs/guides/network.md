@@ -16,7 +16,7 @@ What each endpoint lets a script send out is in [Security Model](security.md#net
 
 `egress` gives the guest's `TCPSocket`, `UDPSocket`, and `Net::HTTP` only the
 endpoints you name; the guest connects out and never accepts. A credential's
-secret never enters the guest: the host puts it in place of its placeholder on
+secret [never enters the guest](../../examples/workload-identity/): the host puts it in place of its placeholder on
 the way out.
 
 ```ruby

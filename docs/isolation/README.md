@@ -1,168 +1,159 @@
 # Isolation
 
-The Isolation Context owns the Engine, the Wasm Driver that drives it, and the Ambient authority a Profile grants. This document records where the Wasm Driver sits, what it may decide, and when that placement should be reconsidered. The whole map is in [`architecture.md`](../architecture.md).
+The Wasm Driver runs a guest on a WebAssembly engine. kobako brings one for wasmtime, and you can replace it.
 
-| Document | Holds |
+Read this before you change how a run starts, stops, or meets WASI. To write your own, begin with [Customization](../guides/customization.md#bring-an-engine).
+
+## The Problem
+
+An engine executes WebAssembly and keeps a guest's memory apart. Three things are left:
+
+1. A guest asks WASI for files, a network, and the time, and someone must decide what it may have.
+2. A guest can loop for ever or fill memory, and one run must leave nothing for the next.
+3. A script should see the same answers whichever engine runs it.
+
+So the engine is a part you can change, and `kobako-runtime` decides every answer without knowing which one is there. The Wasm Driver joins the two, and does as little as it can.
+
+## Names
+
+These are easy to mix up:
+
+| Name | Is | In Linux terms |
+|---|---|---|
+| engine | what executes WebAssembly, such as wasmtime | the CPU |
+| Wasm Driver | what drives one engine, such as `kobako-wasmtime` | the syscall entry |
+| `Runtime` | the trait every Wasm Driver implements | |
+| `kobako-runtime` | the crate that decides the answers | the kernel |
+
+`kobako-runtime` implements no `Runtime`. A filesystem is never called a driver.
+
+## The Whole Path
+
+Only the two parts on the right change with the engine:
+
+```
+┌──────────┐ invoke  ┌─────────────┐  drives  ┌────────┐
+│ Frontend │────────▶│ Wasm Driver │─────────▶│ engine │
+└──────────┘         │             │◀─────────│ guest  │
+                     └──────┬──────┘   WASI   └────────┘
+                            │ asks
+                            ▼
+                     ┌────────────────┐
+                     │ kobako-runtime │
+                     └────────────────┘
+```
+
+A Frontend knows only the `Runtime` trait, and `kobako-runtime` names no engine type.
+
+## One Run
+
+Every Wasm Driver goes through these steps, each in its engine's own way:
+
+1. **Refuse early.** If the guest cannot read a critical flag set for it, answer before it starts.
+2. **Prepare.** Make a fresh instance that holds only this run's memory budget, mounts, and network.
+3. **Start the clock.** Count the timeout before the guest starts, so a slow start uses its own time.
+4. **Answer.** At each WASI call, read the arguments, ask `kobako-runtime`, and translate the answer.
+5. **Settle.** Name how the run ended: a result, an exit, or a trap and its cause. Output and usage survive each of them.
+6. **Drop the instance.** Nothing of the guest is left.
+
+## Driver Duties
+
+The engine supplies the means, and `kobako-runtime` keeps the count or makes the decision:
+
+| The Driver must | With |
 |---|---|
-| this one | the Wasm Driver's role, its replacement layer, the Engines, standard bridging |
-| [`architecture.md`](../architecture.md) | the parts, the seams, capability negotiation |
-| [`filesystem/README.md`](../filesystem/README.md) | the VFS beneath the Wasm Driver |
-| [`filesystem/preview2.md`](../filesystem/preview2.md) | how the Wasm Driver answers WASI 0.2, and where it decides otherwise than Linux |
-| [`guides/customization.md`](../guides/customization.md) | bringing another Engine |
+| let `kobako-runtime` call into the guest | `endpoint::GuestInstance` |
+| run the guest under its time limits | `sched::run_task` |
+| stop a guest that never makes a call | a check of its engine's own |
+| charge each growth of memory | `memcg::MemoryBudget` |
+| say which profile it provides | `Runtime::profile` |
+| say whether it offers mounts and a network | `Runtime::supports` |
 
-## Name Map
+A Driver that offers no mounts or network says so, and a Frontend then refuses to register them. Compiling snippets ahead is optional too.
 
-An Engine and the Wasm Driver are two concepts: one runs wasm, the other drives it. Each concept has its own name in code, and the two differ. `Runtime` the trait and `kobako-runtime` the crate are also two things.
+## Who Decides
 
-| Name | Means | In code |
-|---|---|---|
-| Engine | the wasm runtime itself | wasmtime |
-| Wasm Driver | the layer that drives an Engine | `kobako_wasmtime::Driver` |
-| `Runtime` | the trait each Wasm Driver implements | `kobako_runtime::Runtime` |
-| `kobako-runtime` | the crate that decides every answer | the `kobako-runtime` crate |
-| Filesystem | what answers for entries beneath a Mount | Tmpfs, Bind, Overlay |
+When you add a check, this tells you where it goes:
 
-The wasmtime type is `Driver` with no prefix, because its crate path already names the Engine. A Filesystem is never called a driver, so the word stays with the Wasm Driver.
+| The check | Goes in |
+|---|---|
+| exists only in one WASI version, as `start-*` and `finish-*` do | the Wasm Driver |
+| is one Linux makes at syscall entry, as whether a descriptor is a file | the Wasm Driver |
+| is anything else | `kobako-runtime` |
 
-## Abstraction Map
+Errors follow the same line. `kobako-runtime` gives a POSIX name, and the Driver turns it into the code its WASI version has.
 
-kobako's layers line up with gVisor's and Linux's. The table is an analogy only; the names above stay the formal ones.
+## Rules
 
-| Role | kobako | gVisor | Linux |
-|---|---|---|---|
-| program | Guest Binary | application | process |
-| libc | wasi-libc | libc | glibc |
-| boundary | WASI 0.2, kobako ABI | syscall ABI | syscall ABI |
-| decides answers | `kobako-runtime` | Sentry | kernel VFS |
-| encodes | Wasm Driver | syscall table | syscall entry |
-| executes | Engine | Platform | CPU |
-
-The rows run in the order one system call passes through them. The boundary row is where the guest ends and the host begins.
-
-## Driver Role
-
-`kobako-runtime` decides the answers, and the Wasm Driver encodes them. A judgment belongs to the Wasm Driver in two cases. One is a step only its ABI has, such as preview2's `start-*` and `finish-*`. The other is a check a syscall entry makes itself, such as which descriptor a call takes. Every other judgment belongs to `kobako-runtime`. Reading a clock, the environment, or random bytes reads the sources `wasmtime-wasi` holds, the frozen ones wired in by the Wasm Driver. A clock's `subscribe-duration` is kobako's, since its pollable waits beside a socket's.
-
-```
-+- Wasm Driver: encode ----------------+
-|   decode arguments                   |
-|   error codes                        |
-|   resource table                     |
-|   preopens                           |
-|   syscall-entry checks, Cred         |
-|   frozen ambient sources             |
-+------------------+-------------------+
-                   | asks
-                   v
-+- kobako-runtime: decide -------------+
-|   Open File                          |
-|   VFS, Policy hook                   |
-|   Filesystems                        |
-+--------------------------------------+
-```
-
-Errors follow the same split. `kobako-runtime` names each failure in POSIX terms through `Errno::posix_name`, and the Wasm Driver turns that name into a WASI error code. Where WASI 0.2 decides an answer otherwise than Linux is in [`filesystem/preview2.md`](../filesystem/preview2.md).
-
-## Kernel Assembly
-
-The kernel is the whole the Wasm Driver assembles from `kobako-runtime`'s subsystems. Besides encoding, the Wasm Driver chooses which security modules to stack, as Linux picks its LSMs with `lsm=` at boot.
-
-| Linux | kobako | Does |
-|---|---|---|
-| Kconfig, boot `lsm=` | Wasm Driver and its `Config` | assembles |
-| syscall entry | Wasm Driver | encodes |
-| task's `cred`, `files_struct` | Wasm Driver's Cred, resource table | holds per caller |
-| `fs/`, `security/` | `kobako-runtime` | decides answers |
-| CPU | Engine | executes |
-
-Modules arrive through `kobako_wasmtime::Config::security`. Each is asked after kobako's own rules and before any Mount's Policy. Assembly only picks subsystems and decides no single call's answer, so the Driver Role test still holds.
+1. Never decide in a Driver what a script may do. Another engine would answer otherwise.
+2. Never let an engine's type into `kobako-runtime` or a Frontend. The engine could no longer be changed.
+3. Never keep anything of a guest after its run. The next script could read it.
+4. Never let a real clock or randomness reach a hermetic guest. Two runs would differ, and a script could measure the host.
+5. Check whether to stop each time a call returns to the guest. Otherwise a run past its limit goes on.
+6. Match every `Profile` by name, with no `_` arm. A new profile must stop the build until each Driver handles it.
 
 ## Replacement Layers
 
-The WASI ecosystem has eight layers where a filesystem can be replaced. The upper four run inside the guest's trust domain, so none of them can hold a security boundary.
+The WASI world offers eight places to put a filesystem of your own:
 
 ```
-+- guest trust domain ----------------+
-|   L1  libc           wasi-libc      |
-|   L2  in-guest VFS   wasi-vfs       |
-|   L3  transform      wasm-tools     |
-|   L4  composition    WASI-Virt      |
-+-------------------------------------+
+┌─ inside the guest ──────────────────┐
+│   L1  libc           wasi-libc      │
+│   L2  in-guest VFS   wasi-vfs       │
+│   L3  transform      wasm-tools     │
+│   L4  composition    WASI-Virt      │
+└─────────────────────────────────────┘
 
-====  L5  core-module imports  ====
-====  L6  WIT interfaces       ====  <-- kobako
+════  L5  core module imports  ════
+════  L6  WIT interfaces       ════  ◀── kobako
 
-+- host trust domain -----------------+
-|   L7  backend trait  virtual_fs     |
-|   L8  WASI library   wasi-common    |
-+-------------------------------------+
+┌─ on the host ───────────────────────┐
+│   L7  backend trait  virtual_fs     │
+│   L8  WASI library   wasi-common    │
+└─────────────────────────────────────┘
 ```
-
-kobako replaces the filesystem interfaces at L6, answering each WIT import a component makes. A core module reaches L6 through the preview1 adapter the Wasm Driver wraps it in.
 
 | Layer | For kobako |
 |---|---|
-| L1-L4 | can only add on top |
-| L5 | what the preview1 adapter encodes onto L6 |
-| L6 | the current place |
-| L7 | path interface tied to one Engine |
-| L8 | its underlying crate is frozen |
+| L1 to L4 | a hostile guest can change them, so they protect nothing |
+| L5, L6 | the WASI standard itself, the same for every engine |
+| L7, L8 | belong to one engine or library, so changing it means starting over |
 
-L7 has no hook in wasmtime. `wasmtime-wasi` 50's `WasiFilesystemCtx` holds only host directory preopens confined by `cap-primitives`, with no backend trait. `wasi-common` was removed in wasmtime 47.
+So kobako answers at the standard's own line, and takes L6 as the newer of the two.
 
-## Native Delegation
+## The Default
 
-The same test applies beyond the filesystem. kobako answers only what native WASI cannot give and kobako's guarantees need.
+`kobako-wasmtime` is the Wasm Driver you get without choosing one. These are its own choices, and yours may differ:
 
-| Concern | Answered by | Reason |
-|---|---|---|
-| reading a clock, environment, random | `wasmtime-wasi`'s sources | the Wasm Driver wires in the frozen sources |
-| a clock's `subscribe-duration` | `kobako-runtime` | its pollable waits beside a socket's |
-| Preamble, standard output and standard error | `kobako-runtime` | kobako's own concepts |
-| kobako ABI host side | `kobako-runtime` | no Engine supports it |
-| memory budget accounting | `kobako-runtime` | the growth hook stays in the Wasm Driver |
-| networking | `kobako-runtime` | a new kind of Grant |
-
-Preview1 has `sock_accept`, `sock_recv`, `sock_send`, and `sock_shutdown`, but no connect. Networking is therefore WASI 0.2's `wasi:sockets`, `wasi:http`, and `wasi:io`, which a guest imports itself.
-
-## Standard Bridging
-
-Every WASI version asks the same `kobako-runtime` for answers. An older version adapts to a newer one, never the reverse, so the Wasm Driver answers WASI 0.2 alone. A newer WASI adds an encoding and rewrites nothing beneath it.
-
-```
-+------------------+  +------------------+
-| core module (a)  |  | component        |
-+--------+---------+  +--------+---------+
-         | wasi:*              | wasi:*
-         v                     v
-+----------------------------------------+
-| resource table (b)                     |
-+-------------------+--------------------+
-                    | asks
-                    v
-+----------------------------------------+
-| kobako-runtime (c)                     |
-+----------------------------------------+
-```
-
-- (a) Built for preview1 and wrapped in the preview1 adapter at load, which numbers its own descriptors over WASI 0.2 handles inside the guest.
-- (b) The WASI 0.2 table: files, sockets, http, and io, everything WASI 0.2 hands out.
-- (c) The Open File, the VFS, and `OpenFiles`.
-
-A handle in wasmtime's `ResourceTable` holding a file counts against `OpenFiles` until dropped, as `RLIMIT_NOFILE` counts a descriptor. A listing, a header list, and an HTTP request with its response and bodies each count too, since the host holds their content. The descriptors open before the guest runs count as files. Every handle refers to the Open File `kobako-runtime` holds. Precedents take this shape:
-
-| Precedent | Shape |
+| It | Because |
 |---|---|
-| wasmtime's preview1 adapter | preview1 built on WASI 0.2, inside the guest |
-| Linux compat syscalls | a second table, one kernel |
-| io_uring | the syscalls' VFS entry points (`io_uring/fs.c`) |
+| answers WASI 0.2 alone | wasmtime's preview1 adapter wraps an older guest as it loads |
+| shares a compiled guest, in memory and on disk | compiling costs far more than a run |
+| reads clocks and randomness through `wasmtime-wasi` | it takes the frozen sources a hermetic profile needs |
+| answers files and network itself | `wasmtime-wasi` offers only host directories, with no policy for each path |
 
-## Trigger Conditions
+If `wasmtime-wasi` ever takes a filesystem from outside, only this Driver would have a reason to use it.
 
-kobako stays at L6 until one of these holds; then the layer or the bridging is reconsidered.
+## References
 
-| Condition | Action |
+When the code does not settle a question, look here:
+
+| Question | Look at |
 |---|---|
-| `wasmtime-wasi` opens a filesystem backend | weigh moving onto it |
+| how to split deciding from translating | gVisor's Sentry and platforms; Linux syscall entry |
+| what a WASI call must answer | the WIT first, then `wasmtime-wasi` as an example |
+| how an old interface uses a new one | Linux compat syscalls; wasmtime's preview1 adapter |
+| how security modules are chosen | Linux's `lsm=` |
 
-kobako's Guest Binary is a WASI 0.2 component, and a core module is wrapped into one, so the Wasm Driver links WASI 0.2 alone.
+## Code Map
+
+What every Driver shares is in `crates/kobako-runtime/src/`, and the default Driver in `crates/kobako-wasmtime/src/`:
+
+| To change | Start at |
+|---|---|
+| what a Driver must implement | `kobako-runtime`: `runtime.rs`, `endpoint.rs` |
+| time limits, memory accounting | `kobako-runtime`: `sched.rs`, `memcg.rs` |
+| how the default runs a guest | `kobako-wasmtime`: `driver.rs`, `invocation.rs` |
+| how it compiles and caches | `kobako-wasmtime`: `cache.rs`, `instance_pre.rs` |
+| how it answers a WASI call | `kobako-wasmtime`: `preview2/` |
+| how it freezes the clock | `kobako-wasmtime`: `ambient.rs` |

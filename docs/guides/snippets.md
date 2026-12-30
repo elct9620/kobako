@@ -1,89 +1,103 @@
 # Snippets
 
-A snippet is guest code the sandbox replays at the start of every invocation.
-`#preload` registers one, and `#run` calls into what the snippets defined.
+A snippet is Ruby code of yours that every run starts with. Scripts can then use the classes and methods it defines.
 
-```
-boot state (a)
-  +--> replay :Adder
-  +--> replay :Greeter
-  +--> entry code (b)
-          |
-          v
-     Execution (c)
-```
+You load it once, and need not add it to each script.
 
-- (a) The canonical boot state, baked into the guest binary at build time.
-- (b) `eval(source)`, or `run(:Target, ...)` on a constant a snippet defined.
-- (c) Returned to the host, and then the instance is discarded.
+## Load a Snippet
 
-An extension builds on the same replay, adding a host backend; it is in
-[Extensions](extensions.md).
-
-## Entrypoints
-
-`#run(:Target, *args, **kwargs)` calls `call` on a top-level constant a snippet
-defined, and returns the `Execution`.
+Keep the code in a file of its own, and load it before the first run:
 
 ```ruby
-sandbox.preload(code: "Adder = ->(a, b) { a + b }", name: :Adder)
-sandbox.preload(code: 'Greeter = ->(opts) { "hello, #{opts[:name]}" }', name: :Greeter)
-
-sandbox.run(:Adder, 2, 3).value            # => 5
-sandbox.run(:Greeter, name: "world").value # => "hello, world"
+# guest/greeting.rb
+module Greeting
+  def self.for(name) = "hello, #{name}"
+end
 ```
 
-Keyword arguments arrive as a trailing positional `Hash`, because mruby's C call
-path carries no keywords. Declare a `Hash` parameter and unpack it yourself.
+```ruby
+sandbox.preload(code: File.read("guest/greeting.rb"), name: :Greeting)
 
-| A target that | Raises |
+sandbox.eval('Greeting.for("Bob")').value # => "hello, Bob"
+```
+
+The name appears in backtraces, as `(snippet:Greeting):3`. Snippets run in the order you load them, so load what others need first.
+
+Every run starts from a fresh copy. What one run changes in a snippet, the next never sees.
+
+## Call It from Ruby
+
+`run` calls a class or lambda of a snippet with your own values, so there is no script to write:
+
+```ruby
+sandbox.preload(name: :Report, code: <<~'RUBY')
+  class Report
+    def self.call(user, options) = "#{Greeting.for(user)} (#{options[:format]})"
+  end
+RUBY
+
+sandbox.run(:Report, "Alice", format: "short").value # => "hello, Alice (short)"
+```
+
+Quote the heredoc as `<<~'RUBY'`, or your app fills in each `#{}` before the script sees it.
+
+`run` calls the method named `call`. Keywords arrive as one `Hash` at the end, so take them as an ordinary argument. The [serverless example](../../examples/serverless/) runs one snippet for each web request.
+
+## Check at Startup
+
+`preload` does not read the code, so a mistake shows only at the first run. Make that run yourself as your app starts:
+
+```ruby
+sandbox.eval("nil") # raises if a snippet does not load
+```
+
+It also compiles your snippets, so the first user does not wait for that.
+
+## Load Compiled Code
+
+If you compile snippets with `mrbc`, load the bytes instead:
+
+```ruby
+sandbox.preload(binary: File.binread("guest/greeting.mrb"))
+```
+
+This hides nothing and saves little, since kobako compiles a source only once. Load only what you [compiled yourself](security.md#load-trusted-bytecode).
+
+## Choose the Right Tool
+
+Three things add to what a script can use:
+
+| You want | Use |
 |---|---|
-| no snippet defined | `Kobako::UndefinedEntrypointError` |
-| is no constant name | `ArgumentError` |
+| code that runs with the script | a snippet |
+| to reach your Ruby app | a [service](services.md) |
+| both behind one class | an [extension](extensions.md) |
 
-An `UndefinedEntrypointError` lists the defined constants on `#available`, so
-the name is fixed from the error.
+A script can redefine what a snippet defines, for its own run. So keep checks that matter in a service.
 
-## Payload Forms
+## Errors
 
-`#preload` takes source or precompiled bytecode. Both replay through the same
-per-Invocation path.
+These appear as you load a snippet, or once it runs:
 
-| Form | Call | Fails at the first replay as |
-|---|---|---|
-| source | `preload(code: "...", name: :Const)` | `Kobako::SandboxError` |
-| bytecode | `preload(binary: bytes)` | `Kobako::BytecodeError` |
-
-Use source for snippets kept in your repository. Use bytecode when snippets ship
-from a separate `mrbc` pipeline. Source compiles once before the first
-invocation, so bytecode saves only that one compile.
-
-Bytecode runs as host code, so it must come from your own build. Why is in
-[Security Model](security.md).
-
-## Snippet Validation
-
-No snippet fails at `#preload`, since content is checked when it first replays.
-Run a no-op invocation to validate before real traffic.
-
-```ruby
-sandbox.eval("nil") # raises now if a snippet does not load
-```
+| Error | When |
+|---|---|
+| `ArgumentError` | the name is no constant, or is taken |
+| `FrozenError` | the sandbox has already run |
+| `Kobako::SandboxError` | the code does not compile, or raises as it loads |
+| `Kobako::BytecodeError` | the compiled code cannot be loaded |
+| `Kobako::UndefinedEntrypointError` | `run` names a constant no snippet defines; `available` lists those there are |
 
 ## Rust SDK
 
-The Rust SDK splits `#preload` by form and takes a `RunPayload` for `run`.
-
-| Ruby | Rust |
-|---|---|
-| `preload(code:, name:)` | `preload(name, source)` |
-| `preload(binary:)` | `preload_binary(bytes)` |
-| `run(:Adder, 2, 3)` | `run("Adder", RunPayload::from_values(args, kwargs))` |
-| `UndefinedEntrypointError#available` | `Failure::available` |
+The Rust SDK has one method for each form, and takes the arguments of `run` as a list:
 
 ```rust
 sandbox.preload("Adder", "Adder = ->(a, b) { a + b }")?;
+
+let arguments = vec![Value::Int(2).into(), Value::Int(3).into()];
 let sum = sandbox
-    .run("Adder", RunPayload::from_values(vec![Value::Int(2).into(), Value::Int(3).into()], vec![]))?
+    .run("Adder", RunPayload::from_values(arguments, vec![]))?
     .value()?; // => Value::Int(5)
 ```
+
+Compiled code goes to `preload_binary`. A failed `run` lists the constants in `Failure::available`.

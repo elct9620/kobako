@@ -62,7 +62,7 @@ files faster. A change of yours may then go unseen.
 
 ## Protect the Original
 
-`Overlay` lets a script change files while the originals stay as they were.
+`Overlay` lets a script [change files while the originals stay as they were](../../examples/vfs/).
 Every change lands in a `Tmpfs`:
 
 ```ruby
@@ -80,7 +80,7 @@ Several `lower` layers stack, the first on top.
 
 ## Refuse Some Paths
 
-A block on `mount` decides each open and each change by its path:
+A block on `mount` [decides each open and each change](../../examples/policy-as-code/) by its path:
 
 ```ruby
 sandbox.mount("/data", files) { |path, _access| path.start_with?("/data/public/") }

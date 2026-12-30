@@ -59,8 +59,8 @@ network, lets other `Thread`s run in either mode.
 
 ## Use a Fiber Scheduler
 
-`Fiber`s of one `Thread` can run scripts side by side under a scheduler such as
-Async. Use `gvl: :release`, or a computing script stops the other `Fiber`s.
+`Fiber`s of one `Thread` can run scripts side by side under [a scheduler such as
+Async](../../examples/async-io/). Use `gvl: :release`, or a computing script stops the other `Fiber`s.
 
 ```ruby
 sandbox = Kobako::Sandbox.new(gvl: :release)
