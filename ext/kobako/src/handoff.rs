@@ -846,12 +846,12 @@ mod tests {
             GuestThread::take().is_none(),
             "a run starting under another must find no guest thread once every one is taken"
         );
-        let kept = taken.len();
+        let thread_count = taken.len();
         drop(taken);
         let again: Vec<GuestThread> = std::iter::from_fn(GuestThread::take).collect();
         assert_eq!(
             again.len(),
-            kept,
+            thread_count,
             "every guest thread taken for a run that never started must be there for the next \
              runs to take"
         );
@@ -881,7 +881,7 @@ mod tests {
     /// A mailbox nothing is handed over on, its waiting thread's window
     /// open for `window`.
     fn silent_mailbox(window: Window) -> Mailbox<()> {
-        IDLE_WINDOW.with(|kept| kept.set(window));
+        IDLE_WINDOW.with(|cell| cell.set(window));
         Mailbox::new(Arc::new(Spinners::new()), &IDLE_WINDOW)
     }
 

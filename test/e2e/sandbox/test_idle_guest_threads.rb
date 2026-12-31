@@ -21,13 +21,13 @@ class TestE2EIdleGuestThreads < Minitest::Test
     sandbox = Kobako::Sandbox.new(wasm_path: ENV.fetch("KOBAKO_WASM"), gvl: :release)
     sandbox.bind("Host::Wait", ->(seconds) { sleep(seconds) })
     Array.new(2) { Thread.new { sandbox.eval("Host::Wait.call(0.3)") } }.each(&:join)
-    kept = guest_threads
+    idle_threads = guest_threads
     # The idle limit is the product's ten seconds; past twenty, they never end.
     give_up = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 20
     sleep 0.05 until guest_threads.zero? || Process.clock_gettime(Process::CLOCK_MONOTONIC) > give_up
     ended = guest_threads
     answer = sandbox.eval("1 + 1").value
-    print [kept, ended, answer, guest_threads].inspect
+    print [idle_threads, ended, answer, guest_threads].inspect
   RUBY
 
   ONE_AFTER_ANOTHER = <<~RUBY.freeze

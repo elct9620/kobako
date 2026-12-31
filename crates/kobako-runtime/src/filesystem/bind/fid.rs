@@ -172,7 +172,7 @@ impl FidCache {
     /// How many directories are kept through the owner `id` names, which
     /// may since have been let go.
     #[cfg(test)]
-    pub(super) fn kept_by(&self, id: usize) -> usize {
+    pub(super) fn count_of(&self, id: usize) -> usize {
         self.with(|fids| fids.lru.iter().filter(|(_, fid)| fid.owner == id).count())
     }
 

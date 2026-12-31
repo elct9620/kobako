@@ -70,8 +70,8 @@ class TestRegexpMatchDataReaders < Minitest::Test
 
   # @behavior RX-354
   def test_kept_matches_share_the_text_they_matched
-    code = 'text = "ab" * 512_000; kept = (0...6).map { |at| text.match(/b/, at * 100) }; text[1] = "x"; ' \
-           "kept.map { |m| [m.begin(0), m[0], m.pre_match.size, m.post_match.size] } << kept[0].dup.string[0, 4]"
+    code = 'text = "ab" * 512_000; matches = (0...6).map { |at| text.match(/b/, at * 100) }; text[1] = "x"; ' \
+           "matches.map { |m| [m.begin(0), m[0], m.pre_match.size, m.post_match.size] } << matches[0].dup.string[0, 4]"
     expected = (0...6).map { |at| [(at * 100) + 1, "b", (at * 100) + 1, 1_023_998 - (at * 100)] }
     assert_equal expected << "abab", eval_regexp(code),
                  "six kept MatchData over a 1000 KB String must fit the default memory_limit and read it as matched"

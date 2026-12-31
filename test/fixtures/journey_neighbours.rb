@@ -111,19 +111,19 @@ GUEST
 # Goes through four +Bind+ mounts, taking its connections, descriptors, and memory up to its
 # own caps, then asks again.
 LEAF = <<~GUEST.freeze
-  kept = []
+  values = []
   refused = []
   begin
-    loop { kept << TCPSocket.new("127.0.0.1", #{ECHO}) }
+    loop { values << TCPSocket.new("127.0.0.1", #{ECHO}) }
   rescue Errno::EAGAIN => e
     refused << e.class.to_s
   end
   begin
-    loop { 4.times { |at| Dir.children("/b\#{at}/d").each { |name| kept << File.open("/b\#{at}/d/\#{name}") } } }
+    loop { 4.times { |at| Dir.children("/b\#{at}/d").each { |name| values << File.open("/b\#{at}/d/\#{name}") } } }
   rescue #{CAP_REFUSAL} => e
     refused << e.class.to_s
   end
-  3.times { kept << ("x" * 1_000_000) }
+  3.times { values << ("x" * 1_000_000) }
   Crowd::Ctl.holds("leaf refused " + refused.join(" "))
   while Crowd::Ctl.going?
     begin
@@ -145,12 +145,12 @@ VICTIM = <<~GUEST.freeze
   socket.write("ping\\n")
   echoed = socket.gets
   socket.close
-  kept = []
-  3.times { kept << ("x" * 1_000_000) }
+  values = []
+  3.times { values << ("x" * 1_000_000) }
   Asking.now
   seen = File.exist?("/s/p/park")
   File.write("/m/inner", "1")
-  [read, echoed, kept.sum(&:bytesize), seen]
+  [read, echoed, values.sum(&:bytesize), seen]
 GUEST
 
 def start_neighbour(sandbox, script)

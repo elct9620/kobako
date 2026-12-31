@@ -1346,16 +1346,16 @@ mod tests {
             .alloc_parallel(&root, "dir")
             .expect("no other walk holds the name");
         dir.add(Some(Inode::new(&Kstat::new(FileType::Dir, 0), ops)));
-        let kept = |dentry: Arc<Dentry>| {
+        let retain = |dentry: Arc<Dentry>| {
             dentries.retain(&dentry);
             Arc::downgrade(&dentry)
         };
-        let beneath = kept(negative(
+        let beneath = retain(negative(
             &dentries,
             &negative(&dentries, &dir, "sub"),
             "leaf",
         ));
-        let beside = kept(negative(&dentries, &root, "other"));
+        let beside = retain(negative(&dentries, &root, "other"));
         dentries.invalidate(&dir, dir.rename_lock().read_seqbegin());
         assert_eq!(
             (beneath.upgrade().is_some(), beside.upgrade().is_some()),
@@ -1451,15 +1451,15 @@ mod tests {
     // `retain` holds the name's lock before the LRU's, so only deciding what
     // stands beneath the directory before taking the LRU's keeps the two
     // from each holding what the other waits on. The shrink is held at `gate`
-    // on its way up from `leaf`, with `kept` still to ask, until the keeping
-    // of `kept` holds that name's lock.
+    // on its way up from `leaf`, with `parent` still to ask, until the
+    // keeping of `parent` holds that name's lock.
     // @behavior RT-331
     #[test]
     fn a_name_kept_while_the_names_beneath_its_directory_go_waits_on_neither() {
         let dentries = Arc::new(Dentries::new(None));
         let dir = negative(&dentries, &make_dir_root(&dentries), "dir");
-        let kept = negative(&dentries, &dir, "kept");
-        let gate = negative(&dentries, &kept, "gate");
+        let parent = negative(&dentries, &dir, "parent");
+        let gate = negative(&dentries, &parent, "gate");
         dentries.retain(&negative(&dentries, &gate, "leaf"));
         let held = Arc::strong_count(&gate);
         let asking = gate.state();
@@ -1471,11 +1471,11 @@ mod tests {
             Arc::strong_count(&gate) > held
         });
         let keeping = {
-            let kept = kept.clone();
-            thread::spawn(move || dentries.retain(&kept))
+            let parent = parent.clone();
+            thread::spawn(move || dentries.retain(&parent))
         };
         wait_until("the name kept, or held to be kept", || {
-            keeping.is_finished() || locked_elsewhere(&kept)
+            keeping.is_finished() || locked_elsewhere(&parent)
         });
         drop(asking);
         join(

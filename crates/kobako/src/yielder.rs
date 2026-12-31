@@ -118,7 +118,7 @@ impl From<YieldError> for Fault {
 ///         block: Option<&mut Yielder<'_>>,
 ///         _handles: &Handles<'_>,
 ///     ) -> Result<OkMessage, Fault> {
-///         KEPT.with(|kept| *kept.borrow_mut() = block);
+///         KEPT.with(|cell| *cell.borrow_mut() = block);
 ///         Ok(OkMessage::from(&[][..]))
 ///     }
 /// }

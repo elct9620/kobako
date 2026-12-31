@@ -24,14 +24,14 @@ class TestE2EGuestThreadCollected < Minitest::Test
       GC.start(full_mark: true, immediate_sweep: true)
     end
     collected = sandbox.stat(:waiting_runs)
-    kept = standing.threads.size
+    thread_count = standing.threads.size
     standing.release_all(more: 1)
     (standing.threads + [waiter]).each(&:join)
     again = HoldsRuns.new(Kobako::Sandbox.new(wasm_path: WASM, gvl: :release))
     last = again.fill
     again.release_all(more: 1)
     (again.threads + [last]).each(&:join)
-    print [behind, collected, again.threads.size == kept].inspect
+    print [behind, collected, again.threads.size == thread_count].inspect
   RUBY
 
   # @behavior S-293

@@ -300,10 +300,10 @@ mod tests {
         let filled = handed("cache.internal");
         *stack.answers.lock().unwrap() = vec!["127.0.0.1".parse().unwrap()];
         let past = handed("db.internal");
-        let kept = handed("cache.internal");
+        let again = handed("cache.internal");
         let every = MAX_NAMED_ADDRESSES as usize;
         assert_eq!(
-            (filled, past, kept),
+            (filled, past, again),
             (Ok(every), Err(LookupError::Again), Ok(every)),
             "a lookup must answer temporary-failure once the names took every virtual address \
              below the local one, and a name already handed its addresses must keep them"

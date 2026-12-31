@@ -44,7 +44,7 @@ missing = MyService::KV.get("absent")
 # `string` fields could promise neither.
 binary = "bin\xffkey"
 MyService::KV.put(binary, binary)
-kept = MyService::KV.get(binary)
+bytes = MyService::KV.get(binary)
 
 # A Handle, reached both ways it can be. `session.put` targets the id the
 # host issued, and `KV.count(session)` passes that same id back as an
@@ -56,7 +56,7 @@ scoped = session.get("a")
 mine   = MyService::KV.count(session)
 
 "put=#{fresh}/#{again} get=#{value.inspect} miss=#{missing.inspect} " \
-"binary_intact=#{kept == binary} session_get=#{scoped.inspect} session_keys=#{mine}"
+"binary_intact=#{bytes == binary} session_get=#{scoped.inspect} session_keys=#{mine}"
 "#;
 
 fn main() -> ExitCode {

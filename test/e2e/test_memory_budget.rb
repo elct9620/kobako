@@ -14,11 +14,11 @@ class TestE2EMemoryBudget < Minitest::Test
   # Grows 3 MB of the default 4 MiB cap, rescues an exception, then grows
   # 2 MB more than the cap leaves.
   GROW_AFTER_RESCUE = <<~GUEST
-    kept = []
-    3.times { kept << ("x" * 1_000_000) }
+    values = []
+    3.times { values << ("x" * 1_000_000) }
     begin; raise "any"; rescue StandardError; end
-    2.times { kept << ("x" * 1_000_000) }
-    kept.size
+    2.times { values << ("x" * 1_000_000) }
+    values.size
   GUEST
 
   # A guest binary's declared memory and table, each past the cap, are its

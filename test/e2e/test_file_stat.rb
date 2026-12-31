@@ -28,10 +28,10 @@ class TestE2EFileStat < Minitest::Test
   STATS_OF_AN_OPEN_FILE = <<~RUBY
     by_path = File.stat("/d/f")
     file = File.open("/d/f")
-    kept = file.stat
+    stat = file.stat
     File.write("/d/f", "longer!")
-    [kept.ino == by_path.ino, file.lstat.ino == by_path.ino, kept.ino != 0, kept.dup.ino == kept.ino,
-     kept.size, file.stat.size]
+    [stat.ino == by_path.ino, file.lstat.ino == by_path.ino, stat.ino != 0, stat.dup.ino == stat.ino,
+     stat.size, file.stat.size]
   RUBY
 
   STATS_AFTER_THE_NAME_GOES = <<~RUBY

@@ -1758,10 +1758,15 @@ mod tests {
         .expect("an uncapped socket connects");
         wait_for(|table| file.poll(table), PollMask::ERR);
         let failed = sock.take_connect_outcome();
-        let kept = sock.getname(false).unwrap().port();
+        let port_after_failure = sock.getname(false).unwrap().port();
         sock.hash_connect(&ports).expect("a port is free");
         assert_eq!(
-            (failed, before, kept, sock.getname(false).unwrap().port()),
+            (
+                failed,
+                before,
+                port_after_failure,
+                sock.getname(false).unwrap().port()
+            ),
             (Err(Errno::ConnectionRefused), 32768, 32768, 32769),
             "a TCP socket whose connect failed must read its old virtual port until it connects \
              again, then take a fresh one, as a hash connect picks a port once __inet_put_port \
