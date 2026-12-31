@@ -513,6 +513,14 @@ impl Ruleset {
         self.rules.iter().any(|rule| rule.names(name))
     }
 
+    /// Whether any endpoint names `name` at `port` over `protocol`, wherever
+    /// it leads.
+    pub(crate) fn admits_service(&self, name: &str, port: u16, protocol: Protocol) -> bool {
+        self.rules
+            .iter()
+            .any(|rule| rule.serves(port, protocol) && rule.names(name))
+    }
+
     /// The endpoints that bind a credential of their entry to a request over
     /// `scheme` to `host` at `port` by `method` on `path`, so the secret
     /// leaves only for where they lead; `None` when none does. A request in

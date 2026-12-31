@@ -279,6 +279,14 @@ pub(crate) fn recorder() -> Option<Arc<dyn Recorder>> {
     crate::sched::Task::current().recorder()
 }
 
+/// Write the instant `name` under the innermost span open on the calling
+/// thread's run, when the run is recorded.
+pub(crate) fn write_instant(name: &'static str, payload: &Payload) {
+    if let Some(recorder) = recorder() {
+        recorder.write_instant(name, payload);
+    }
+}
+
 /// A span still open: the id its entry took and the recorder its exit goes
 /// to, as `tracing`'s `Span` holds its id and its subscriber. A tracepoint
 /// whose exit comes later, or elsewhere, keeps one until it closes; one its

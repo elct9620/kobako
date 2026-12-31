@@ -632,6 +632,37 @@ pub enum Protocol {
     Udp,
 }
 
+impl Protocol {
+    /// The protocol as an endpoint spells it.
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::Http => "http",
+            Self::Tcp => "tcp",
+            Self::Udp => "udp",
+        }
+    }
+}
+
+/// Why egress refused an access, as Linux's `skb_drop_reason` says why a
+/// packet was dropped.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum DenyReason {
+    /// No endpoint names the host at that port and protocol.
+    Endpoint,
+    /// An endpoint names the host, whose address none lets it lead to.
+    Address,
+}
+
+impl DenyReason {
+    /// The reason as a trace shows it.
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::Endpoint => "endpoint",
+            Self::Address => "address",
+        }
+    }
+}
+
 /// Whether a request travels in clear or over TLS.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]

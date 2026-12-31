@@ -18,6 +18,8 @@ A Service call and an HTTP request are spans the guest opens. A failure closes i
 
 A name lookup spans one query, and a TCP connect its handshake, as Linux traces a socket leaving `SYN_SENT`. Each ends as it settles, before the guest reads what came back.
 
+An access the egress rules refuse is an instant, `net:deny_access`, as Landlock's tracepoint fires once for each denial. Its `reason` is for the host app alone. The guest reads the same error whatever refused it.
+
 A callback other than a Service is a span the frontend writes, as Linux traces a FUSE request. It is a Ruby Filesystem's method, a Mount's block, a network policy, or a credential's `call` or block. The run pauses for the whole of each, so the trace shows where a pause went. A credential's span never carries its value.
 
 ### Guest spans
@@ -1763,3 +1765,53 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 | Given | a trace buffer with a span open inside another |
 | When | an instant is written, the inner span closes, and a second instant is written |
 | Then | the first instant's parent is the inner span, and the second's the outer one |
+
+## `OB-147` A connect no endpoint opens records one refusal
+
+| Attribute | Value |
+| --- | --- |
+| refines | `OB-002` |
+| relates | `NW-013`, `OB-146` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a sandbox whose sample rate is one, and an entry with no endpoint for an address |
+| When | the guest connects a TCP or a UDP socket there and rescues the failure |
+| Then | the trace carries one `net:deny_access` instant. It holds the address as `host`, the `port`, the `protocol`, and `endpoint` as its `reason`. The guest reads `Errno::EACCES` as before |
+
+## `OB-148` A lookup no endpoint names records one refusal
+
+| Attribute | Value |
+| --- | --- |
+| refines | `OB-147` |
+| relates | `OB-060` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a sandbox whose sample rate is one, and an entry with no endpoint for a name |
+| When | the guest looks the name up and rescues the failure |
+| Then | the trace carries one `net:deny_access` instant. It holds the name as `host` and `endpoint` as its `reason`. A lookup asks for no port, so it holds none |
+
+## `OB-149` A name leading where no endpoint lets it is refused for its address
+
+| Attribute | Value |
+| --- | --- |
+| refines | `OB-147` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a sandbox whose sample rate is one, and an endpoint whose name resolves to an address outside its `addresses` |
+| When | the guest connects to the name and rescues the failure |
+| Then | the `net:deny_access` instant holds the name as `host` and `address` as its `reason` |
+
+## `OB-150` An instant becomes an event on its span in OpenTelemetry
+
+| Attribute | Value |
+| --- | --- |
+| relates | `OB-146`, `OB-147` |
+
+| Step | Statement |
+| --- | --- |
+| Given | an OpenTelemetry subscriber, and a run whose guest was refused a connect |
+| When | the run's trace is exported |
+| Then | the span the instant stood under carries an event named `net:deny_access`, at the time it was recorded. Its attributes are the instant's payload under the `kobako.` prefix |

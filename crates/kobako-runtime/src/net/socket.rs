@@ -2,6 +2,7 @@
 //! stands on sockfs, and its file hands each call to the protocol's operations,
 //! as `socket_file_ops` hands them to `proto_ops`.
 
+use std::borrow::Cow;
 use std::collections::HashSet;
 use std::io;
 use std::net::{IpAddr, Ipv4Addr, Shutdown, SocketAddr};
@@ -20,8 +21,9 @@ use crate::wait::PollTable;
 
 use super::connections::{ConnectionBudget, ConnectionCharge, OpenConnections, try_charge};
 use super::namespace::TcpSockets;
+use super::trace::trace_deny_access;
 use super::{Namespace, Stack, TcpSock, UdpSock};
-use crate::egress::{Connection, Protocol, Ruleset};
+use crate::egress::{Connection, DenyReason, Protocol, Ruleset};
 
 /// How much a socket holds each way before it stops reading and refuses
 /// more, as `sk_rcvbuf` and `sk_sndbuf` bound a Linux socket and net core's
@@ -766,18 +768,38 @@ pub(crate) enum Destination {
     },
 }
 
+impl Destination {
+    /// The host and port the guest asked for, a virtual address read as the
+    /// name it stands for.
+    fn service(&self) -> (Cow<'_, str>, u16) {
+        match self {
+            Self::Literal(addr) => (addr.ip().to_string().into(), addr.port()),
+            Self::Named { name, port, .. } => (name.into(), *port),
+        }
+    }
+}
+
 /// What a socket's connect to `addr` reaches in `net` once its state check
 /// passed, as cgroup `connect4` runs inside the protocol's `connect`: an IPv6
 /// address answers `EAFNOSUPPORT`, as `tcp_v4_connect` and
 /// `__ip4_datagram_connect` refuse one; a
 /// virtual address turns into the name it stands for and the one real
-/// address it stands for, one no name holds answering `EACCES`; any other
-/// stands as itself.
-pub(crate) fn connect4(net: &Namespace, addr: SocketAddr) -> Result<Destination, Errno> {
+/// address it stands for, one no name holds answering `EACCES`, which a
+/// recorded run keeps as a refusal over `protocol`; any other stands as
+/// itself.
+pub(crate) fn connect4(
+    net: &Namespace,
+    addr: SocketAddr,
+    protocol: Protocol,
+) -> Result<Destination, Errno> {
     check_family(AddressFamily::of(addr.ip()))?;
     match net.translation_of(addr) {
         None => Ok(Destination::Literal(addr)),
-        Some(None) => Err(Errno::PermissionDenied),
+        Some(None) => {
+            let service = Some((addr.port(), protocol));
+            trace_deny_access(DenyReason::Endpoint, &addr.ip().to_string(), service);
+            Err(Errno::PermissionDenied)
+        }
         Some(Some((name, real))) => Ok(Destination::Named {
             name,
             real,
@@ -788,33 +810,41 @@ pub(crate) fn connect4(net: &Namespace, addr: SocketAddr) -> Result<Destination,
 
 /// The real address a `protocol` connection to `dest` dials, once `net`'s
 /// ruleset lets it, as the filter judges what leaves after the socket took
-/// its port; `EACCES` when it does not.
+/// its port; `EACCES` when it does not, which a recorded run keeps as a
+/// refusal.
 pub(crate) fn filter(
     net: &Namespace,
     dest: &Destination,
     protocol: Protocol,
 ) -> Result<SocketAddr, Errno> {
-    filter_with(net.ruleset(), &**net.stack(), dest, protocol)
+    filter_with(net.ruleset(), &**net.stack(), dest, protocol).map_err(|reason| {
+        let (host, port) = dest.service();
+        trace_deny_access(reason, &host, Some((port, protocol)));
+        Errno::PermissionDenied
+    })
 }
 
 /// The real address a `protocol` connection to `dest` dials once `ruleset`
 /// lets it, judged against the host's own addresses as `stack` reads them;
-/// `EACCES` when it does not.
+/// why it does not otherwise.
 pub(crate) fn filter_with(
     ruleset: &Ruleset,
     stack: &dyn Stack,
     dest: &Destination,
     protocol: Protocol,
-) -> Result<SocketAddr, Errno> {
+) -> Result<SocketAddr, DenyReason> {
     match dest {
-        Destination::Literal(addr) => {
-            ruleset.admit_literal(*addr, protocol)?;
-            Ok(*addr)
-        }
+        Destination::Literal(addr) => ruleset
+            .admit_literal(*addr, protocol)
+            .map(|()| *addr)
+            .map_err(|_| DenyReason::Endpoint),
         Destination::Named { name, real, port } => {
+            if !ruleset.admits_service(name, *port, protocol) {
+                return Err(DenyReason::Endpoint);
+            }
             admitted_addresses_of(stack, ruleset, name, &[*real], *port, protocol)
                 .pop()
-                .ok_or(Errno::PermissionDenied)
+                .ok_or(DenyReason::Address)
         }
     }
 }

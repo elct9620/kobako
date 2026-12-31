@@ -315,7 +315,7 @@ impl ProtoOps for UdpSock {
         open_connections: &Arc<OpenConnections>,
         budget: &ConnectionBudget,
     ) -> Result<(), Errno> {
-        let dest = connect4(net, addr)?;
+        let dest = connect4(net, addr, Protocol::Udp)?;
         self.autobind(net.ports_of(Protocol::Udp))
             .map_err(|_| Errno::WouldBlock)?;
         let real = filter(net, &dest, Protocol::Udp)?;

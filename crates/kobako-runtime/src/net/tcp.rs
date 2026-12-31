@@ -297,7 +297,8 @@ impl TcpSock {
             let admitted = rulesets
                 .iter()
                 .map(|ruleset| filter_with(ruleset, &*self.stack, dest, Protocol::Http))
-                .collect::<Result<Vec<_>, _>>()?;
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(|_| Errno::PermissionDenied)?;
             let real = *admitted.first().ok_or(Errno::PermissionDenied)?;
             spend()?;
             self.start_connect(&mut self.state(), real, real);
@@ -841,7 +842,7 @@ impl ProtoOps for TcpSock {
         budget: &ConnectionBudget,
     ) -> Result<(), Errno> {
         self.check_state()?;
-        let dest = connect4(net, addr)?;
+        let dest = connect4(net, addr, Protocol::Tcp)?;
         self.connect_from_port(net.ports_of(Protocol::Tcp), || {
             let span = Span::enter(
                 "net:connect",
