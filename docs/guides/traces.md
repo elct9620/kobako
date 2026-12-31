@@ -46,6 +46,19 @@ The first part of a name tells who did the work:
 | `egress:*`, `mount:policy`, `filesystem:call` | your own rule or filesystem being asked |
 | `guest:instrument` | a step the script marked |
 
+### Short Callbacks
+
+One file read may ask your filesystem many times. OpenTelemetry gets no span for each short one, but two attributes on the span around them:
+
+| Attribute | Is |
+|---|---|
+| `kobako.filesystem.call.count` | how many times it was asked |
+| `kobako.filesystem.call.total` | the seconds they took together |
+
+This holds for `egress:*`, `mount:policy`, `filesystem:call`, and `service:yield`. One that failed, refused, was cut off, or took over 50 milliseconds keeps its span.
+
+`events` always holds every one. With [content](#record-the-content) on, that is also where a short yield's arguments and result are.
+
 ### Refused Access
 
 When the network rules refuse the script, it reads only a general error. The trace says why, in one event named `net:deny_access`:
