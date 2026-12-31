@@ -423,8 +423,8 @@ fn with_opened<R>(
     body: impl FnOnce(&mut OpenEntries) -> R,
 ) -> Result<R, Error> {
     let listing = Listing::of(mrb, self_)?;
-    let mut held = listing.opened.borrow_mut();
-    let opened = held
+    let mut slot = listing.opened.borrow_mut();
+    let opened = slot
         .as_mut()
         .ok_or_else(|| errno::io_error(mrb, "closed directory"))?;
     Ok(body(opened))

@@ -228,7 +228,7 @@ impl KernPath {
             &source.cred,
             source.mnt.sb(),
             &RenameData {
-                _held: Vec::new(),
+                _guards: Vec::new(),
                 old_parent: source.dentry().clone(),
                 old_dentry: old,
                 new_parent: target.dentry().clone(),

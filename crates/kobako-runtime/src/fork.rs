@@ -141,10 +141,10 @@ impl<T: std::os::fd::AsRawFd> CloseOnFork<T> {
         if !self.maker.is_current() {
             return None;
         }
-        let mut held = std::mem::ManuallyDrop::new(self);
-        unmark(&mut marks(), held.fd);
-        // SAFETY: taken once, here, as `held` never drops.
-        Some(unsafe { std::mem::ManuallyDrop::take(&mut held.io) })
+        let mut this = std::mem::ManuallyDrop::new(self);
+        unmark(&mut marks(), this.fd);
+        // SAFETY: taken once, here, as `this` never drops.
+        Some(unsafe { std::mem::ManuallyDrop::take(&mut this.io) })
     }
 }
 

@@ -313,19 +313,19 @@ impl Dentry {
     /// `i_lock`.
     pub(crate) fn instantiate(&self, inode: Arc<Inode>) {
         let locked = Arc::clone(&inode);
-        let mut held = locked.dentry();
-        self.__instantiate(inode, &mut held);
+        let mut guard = locked.dentry();
+        self.__instantiate(inode, &mut guard);
     }
 
     /// Record `inode` here unless the dentry already names something, a
-    /// directory's `held` dentry being this one from then on, as
-    /// `__d_instantiate` hangs the dentry on `i_dentry`. The caller holds
-    /// `held`, the inode's lock on the dentry it keeps.
-    pub(super) fn __instantiate(&self, inode: Arc<Inode>, held: &mut Weak<Dentry>) {
+    /// directory's `i_dentry` being this one from then on, as
+    /// `__d_instantiate` hangs the dentry there. The caller holds the inode's
+    /// lock on it.
+    pub(super) fn __instantiate(&self, inode: Arc<Inode>, i_dentry: &mut Weak<Dentry>) {
         let mut state = self.state();
         if state.inode.is_none() {
             if inode.file_type() == FileType::Dir {
-                *held = self.this.clone();
+                *i_dentry = self.this.clone();
             }
             state.inode = Some(inode);
         }
@@ -454,7 +454,7 @@ impl Dentry {
                 return Err(Errno::FilesystemLoop);
             }
             let (old_parent, old_name) = alias.parent_and_name();
-            let _held = if Arc::ptr_eq(&old_parent, &parent) {
+            let _guards = if Arc::ptr_eq(&old_parent, &parent) {
                 None
             } else {
                 let stale = || Errno::StaleNetworkFileHandle;
@@ -873,10 +873,14 @@ impl Dentries {
     /// only place keeping a dentry nothing else holds, rather than a list of
     /// children.
     pub(crate) fn shrink_dcache_parent(&self, parent: &Arc<Dentry>) {
-        let kept: Vec<Arc<Dentry>> = self.lru().iter().map(|(_, held)| held.clone()).collect();
+        let dentries: Vec<Arc<Dentry>> = self
+            .lru()
+            .iter()
+            .map(|(_, dentry)| dentry.clone())
+            .collect();
         // Decided before the LRU's lock is taken, as `retain` holds a name's lock
         // while it takes the LRU's.
-        let beneath: Vec<usize> = kept
+        let beneath: Vec<usize> = dentries
             .iter()
             .filter(|dentry| !Arc::ptr_eq(dentry, parent) && dentry.is_subdir(parent))
             .map(|dentry| Arc::as_ptr(dentry) as usize)
@@ -886,7 +890,7 @@ impl Dentries {
             beneath.iter().filter_map(|at| lru.pop(at)).collect()
         };
         drop(let_go);
-        drop(kept);
+        drop(dentries);
     }
 
     /// Let go of `dentry` from its name, so the next lookup of the name makes

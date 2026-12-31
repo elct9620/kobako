@@ -42,8 +42,8 @@ fn status_of(mrb: &Mrb, exc: Value) -> Result<i32, Error> {
     if exc.is_exit() {
         return exc.exit_status(mrb);
     }
-    let held = exc.ivar_get::<_, Value>(mrb, c"@status")?;
-    Integer::from_value(held).map_or(Ok(0), |status| i32::try_convert(status.as_value(), mrb))
+    let status = exc.ivar_get::<_, Value>(mrb, c"@status")?;
+    Integer::from_value(status).map_or(Ok(0), |status| i32::try_convert(status.as_value(), mrb))
 }
 
 /// The status `status` names, as CRuby's `exit_status_code` reads one:

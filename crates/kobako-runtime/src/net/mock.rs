@@ -62,7 +62,7 @@ struct State {
     answers: HashMap<String, Vec<IpAddr>>,
     routes: HashMap<(IpProtocol, SocketAddr), Dial>,
     /// How many holds each held name has.
-    held: HashMap<String, usize>,
+    holds: HashMap<String, usize>,
     /// The lookups waiting for a hold to drop.
     waiting: Vec<Waker>,
     lookups: Vec<String>,
@@ -180,7 +180,7 @@ impl Mock {
     /// name a guest's lookup asks.
     pub fn hold(&self, name: &str) -> Result<Hold<'_>, LookupError> {
         let name = to_key(name)?;
-        *self.state().held.entry(name.clone()).or_default() += 1;
+        *self.state().holds.entry(name.clone()).or_default() += 1;
         Ok(Hold { mock: self, name })
     }
 
@@ -254,10 +254,10 @@ pub struct Hold<'a> {
 impl Drop for Hold<'_> {
     fn drop(&mut self) {
         let mut state = self.mock.state();
-        if let Some(count) = state.held.get_mut(&self.name) {
+        if let Some(count) = state.holds.get_mut(&self.name) {
             *count -= 1;
             if *count == 0 {
-                state.held.remove(&self.name);
+                state.holds.remove(&self.name);
             }
         }
         state.waiting.drain(..).for_each(Waker::wake);
@@ -318,7 +318,7 @@ impl Resolver for Mock {
         let state = self.state.clone();
         Box::pin(poll_fn(move |cx| {
             let mut state = state.lock().unwrap_or_else(PoisonError::into_inner);
-            if state.held.contains_key(&key) {
+            if state.holds.contains_key(&key) {
                 state.waiting.push(cx.waker().clone());
                 return Poll::Pending;
             }

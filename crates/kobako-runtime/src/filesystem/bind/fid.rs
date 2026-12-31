@@ -330,7 +330,7 @@ mod tests {
     fn a_directory_held_open_answers_after_the_kept_ones_give_way() {
         let sb = SuperBlock::new(Tmpfs::new()).expect("the instance must stand");
         let owner = FidOwner;
-        let (cache, _kept) = keep_one_directory(&owner, &sb);
+        let (cache, _dentry) = keep_one_directory(&owner, &sb);
         let held_dentry = sb.dentries().alloc_pseudo();
         let held = host_dir();
         cache.put(&owner, &held_dentry, &held);

@@ -82,9 +82,9 @@ struct Reading {
 }
 
 impl Reading {
-    fn add(&mut self, held: &Self) {
-        self.values += held.values;
-        self.bytes += held.bytes;
+    fn add(&mut self, other: &Self) {
+        self.values += other.values;
+        self.bytes += other.bytes;
     }
 }
 

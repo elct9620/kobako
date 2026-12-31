@@ -346,13 +346,13 @@ impl Inode {
     /// `d_splice_alias` holds `i_lock`, so two lookups of one directory never
     /// each find none, and none finds `dentry` before a walk can.
     pub(super) fn find_alias_or_add(self: &Arc<Self>, dentry: &Dentry) -> Option<Arc<Dentry>> {
-        let mut held = self.dentry();
-        if let Some(alias) = held.upgrade()
+        let mut guard = self.dentry();
+        if let Some(alias) = guard.upgrade()
             && !std::ptr::eq(alias.as_ref(), dentry)
         {
             return Some(alias);
         }
-        dentry.__instantiate(self.clone(), &mut held);
+        dentry.__instantiate(self.clone(), &mut guard);
         dentry.rehash();
         None
     }
@@ -360,8 +360,8 @@ impl Inode {
     /// Record this entry on `dentry` and let a walk find it by its name, as
     /// `d_add` does under `i_lock`.
     pub(super) fn add_hashed(self: &Arc<Self>, dentry: &Dentry) {
-        let mut held = self.dentry();
-        dentry.__instantiate(self.clone(), &mut held);
+        let mut guard = self.dentry();
+        dentry.__instantiate(self.clone(), &mut guard);
         dentry.rehash();
     }
 
@@ -390,9 +390,9 @@ impl Inode {
         Ok(self.rwsem.down_write()?)
     }
 
-    /// Whether `held` holds its lock, as Linux's `inode_is_locked` asks.
-    pub(super) fn is_locked_by(&self, held: &RwSemaphoreGuard) -> bool {
-        held.holds(&self.rwsem)
+    /// Whether `guard` holds its lock, as Linux's `inode_is_locked` asks.
+    pub(super) fn is_locked_by(&self, guard: &RwSemaphoreGuard) -> bool {
+        guard.holds(&self.rwsem)
     }
 
     /// Whether the directory was removed or replaced, as `IS_DEADDIR`.

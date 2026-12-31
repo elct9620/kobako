@@ -720,10 +720,10 @@ impl File {
         }
         self.cred.security_file_truncate(&self.security)?;
         let dentry = self.path.dentry();
-        let held = dentry.inode_lock()?;
+        let guard = dentry.inode_lock()?;
         notify_change(
             dentry,
-            &held,
+            &guard,
             &Iattr::for_size(len).through(self.ops.as_ref()),
         )
     }
@@ -739,7 +739,7 @@ impl File {
             return Err(Errno::NotADirectory);
         }
         let dentry = self.path.dentry().clone();
-        let _held = dentry.inode_lock_shared()?;
+        let _guard = dentry.inode_lock_shared()?;
         if dentry.is_deaddir() {
             return Err(Errno::NotFound);
         }

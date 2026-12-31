@@ -116,13 +116,13 @@ impl OverlayPath {
     }
 
     pub(super) fn set_opaque(&self) -> Result<(), Errno> {
-        let _held = self.inode_lock()?;
+        let _guard = self.inode_lock()?;
         self.upper()?.setxattr(OPAQUE_XATTR, OPAQUE);
         Ok(())
     }
 
     pub(super) fn do_whiteout(&self, name: &str) -> Result<(), Errno> {
-        let (_held, dentry) = self.start_creating(name)?;
+        let (_guard, dentry) = self.start_creating(name)?;
         may_create_dentry(&self.creator_cred, &self.filesystem, &self.dentry, &dentry)?;
         self.upper()?.whiteout(name)
     }
@@ -153,7 +153,7 @@ impl OverlayPath {
     /// `ovl_do_link` leaves it on the dentry it was handed, so nothing landing at
     /// the name afterwards is taken for it.
     pub(super) fn do_link(&self, file: &TmpfsFile, name: &str) -> Result<Arc<Dentry>, Errno> {
-        let (_held, dentry) = self.start_creating(name)?;
+        let (_guard, dentry) = self.start_creating(name)?;
         may_create_dentry(&self.creator_cred, &self.filesystem, &self.dentry, &dentry)?;
         let upper = self.upper()?;
         upper.link(file, name);
@@ -166,8 +166,8 @@ impl OverlayPath {
     /// Set this directory's times to those `stat` reports, as
     /// `ovl_set_timestamps` hands `notify_change` the upper dentry.
     pub(super) fn set_timestamps(&self, stat: &Kstat) -> Result<(), Errno> {
-        let held = self.dentry.inode_lock()?;
-        notify_change(&self.dentry, &held, &timestamps(stat))
+        let guard = self.dentry.inode_lock()?;
+        notify_change(&self.dentry, &guard, &timestamps(stat))
     }
 
     /// `name` as this directory stores it and the dentry standing there, `None`
@@ -187,7 +187,7 @@ impl OverlayPath {
 
     /// Make the file `name`, holding the directory, as `ovl_do_create` does.
     pub(super) fn do_create(&self, name: &str) -> Result<(), Errno> {
-        let (_held, child) = self.start_creating(name)?;
+        let (_guard, child) = self.start_creating(name)?;
         vfs_create(&self.creator_cred, &self.filesystem, &self.dentry, &child)
     }
 
@@ -236,7 +236,7 @@ impl OverlayPath {
     }
 
     pub(super) fn entries(&self) -> Result<Vec<DirEntry>, Errno> {
-        let _held = self.inode_lock_shared()?;
+        let _guard = self.inode_lock_shared()?;
         let mut entries = Vec::new();
         let mut actor = |emit: &DirEmit<'_>| {
             entries.push(emit.to_dir_entry());
@@ -248,17 +248,17 @@ impl OverlayPath {
     }
 
     pub(super) fn do_mkdir(&self, name: &str) -> Result<(), Errno> {
-        let (_held, child) = self.start_creating(name)?;
+        let (_guard, child) = self.start_creating(name)?;
         vfs_mkdir(&self.creator_cred, &self.filesystem, &self.dentry, &child)
     }
 
     pub(super) fn do_rmdir(&self, name: &str) -> Result<(), Errno> {
-        let (_held, victim) = self.start_removing(name)?;
+        let (_guard, victim) = self.start_removing(name)?;
         vfs_rmdir(&self.creator_cred, &self.filesystem, &self.dentry, &victim)
     }
 
     pub(super) fn do_unlink(&self, name: &str) -> Result<(), Errno> {
-        let (_held, victim) = self.start_removing(name)?;
+        let (_guard, victim) = self.start_removing(name)?;
         vfs_unlink(&self.creator_cred, &self.filesystem, &self.dentry, &victim)
     }
 }

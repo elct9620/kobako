@@ -23,8 +23,8 @@ fn vfs_utimes(cred: &Arc<Cred>, path: &Path, times: &Iattr) -> Result<(), Errno>
     path.mnt().mnt_want_write()?;
     let dentry = path.dentry();
     with_security_path(path.mnt(), dentry, |at| cred.security_path_utimes(at))?;
-    let held = dentry.inode_lock()?;
-    notify_change(dentry, &held, times)
+    let guard = dentry.inode_lock()?;
+    notify_change(dentry, &guard, times)
 }
 
 /// Set `times` on what `path` beneath `start` names, a link at its end

@@ -42,7 +42,7 @@ impl OverlayFs {
     /// the name is no copy of this directory, and refuses the move.
     fn copy_up_dir(&self, dir: &ViewDir, parent: &OverlayPath) -> Result<OverlayPath, Errno> {
         let name = dir.dentry.name();
-        let _held = dir.inode.lock.down_write()?;
+        let _guard = dir.inode.lock.down_write()?;
         let level = dir.level();
         if let Some(upper) = &level[UPPER] {
             return Ok(upper.clone());
@@ -104,7 +104,7 @@ impl OverlayFs {
             .as_deref()
             .and_then(OverlayFileInode::of)
             .ok_or(Errno::NotFound)?;
-        let _held = inode.lock.down_write()?;
+        let _guard = inode.lock.down_write()?;
         let real = inode.path_real();
         // Another call may have copied it up while this one waited, as
         // overlayfs's `ovl_already_copied_up_locked` checks.

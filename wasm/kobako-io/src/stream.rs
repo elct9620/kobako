@@ -187,26 +187,26 @@ fn io_read(mrb: &Mrb, self_: Value, _args: &[Value]) -> Result<Value, Error> {
         .map(|v| read_length_of(mrb, v))
         .transpose()?;
     let fd = readable_fd_of(mrb, self_)?;
-    let mut held = Stream::take_held(mrb, self_);
-    if let Some(len) = length.filter(|len| held.len() >= *len) {
-        Stream::hold(mrb, self_, held.split_off(len));
-        return Ok(str_from_read(mrb, &held)?.as_value());
+    let mut rbuf = Stream::take_held(mrb, self_);
+    if let Some(len) = length.filter(|len| rbuf.len() >= *len) {
+        Stream::hold(mrb, self_, rbuf.split_off(len));
+        return Ok(str_from_read(mrb, &rbuf)?.as_value());
     }
     let bytes = read_file(fd, |file| match length {
         None => {
             // Room for the whole rest up front, so the buffer holds no more
             // than the file does.
-            held.try_reserve_exact(bytes_left(file))?;
-            ReservingReader(file).read_to_end(&mut held)?;
-            Ok(held)
+            rbuf.try_reserve_exact(bytes_left(file))?;
+            ReservingReader(file).read_to_end(&mut rbuf)?;
+            Ok(rbuf)
         }
         Some(len) => {
             // Room for the first chunk up front, so one read can answer a
             // length the file holds instead of a small probe and regrowth.
-            held.reserve(len.min(MAX_FILE_READ));
-            let rest = (len - held.len()) as u64;
-            ReservingReader(file).take(rest).read_to_end(&mut held)?;
-            Ok(held)
+            rbuf.reserve(len.min(MAX_FILE_READ));
+            let rest = (len - rbuf.len()) as u64;
+            ReservingReader(file).take(rest).read_to_end(&mut rbuf)?;
+            Ok(rbuf)
         }
     })
     .map_err(|err| read_error(mrb, self_, &err))?;
