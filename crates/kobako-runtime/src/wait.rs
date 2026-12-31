@@ -369,13 +369,13 @@ mod tests {
     // @behavior RT-335
     #[test]
     fn a_poll_finding_nothing_answers_none_once_its_timeout_passes() {
-        let started = Instant::now();
+        let start = Instant::now();
         let answer = do_poll(end_after(Duration::from_millis(20)), |_| None::<()>);
         assert!(
-            answer == Ok(None) && started.elapsed() >= Duration::from_millis(20),
+            answer == Ok(None) && start.elapsed() >= Duration::from_millis(20),
             "do_poll with a 20 ms timeout over nothing ready must answer None once it passes, \
              got {answer:?} after {:?}",
-            started.elapsed()
+            start.elapsed()
         );
     }
 

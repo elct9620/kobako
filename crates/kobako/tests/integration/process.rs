@@ -161,7 +161,7 @@ fn a_scripts_exit_bang_ends_with_the_status_it_gives() {
     let Some(sandbox) = real_sandbox() else {
         return;
     };
-    let ended = |script: &str| {
+    let status_of = |script: &str| {
         sandbox
             .open(["-e", script])
             .stdin(Stdio::Null)
@@ -183,11 +183,11 @@ fn a_scripts_exit_bang_ends_with_the_status_it_gives() {
 
     assert_eq!(
         [
-            ended("exit!(0)"),
-            ended("exit!(4)"),
-            ended("exit!(false)"),
-            ended("exit!"),
-            ended("exit!(2**40)")
+            status_of("exit!(0)"),
+            status_of("exit!(4)"),
+            status_of("exit!(false)"),
+            status_of("exit!"),
+            status_of("exit!(2**40)")
         ],
         [
             (Some(0), true, false),
@@ -208,7 +208,7 @@ fn a_scripts_exit_ends_with_the_status_it_gives() {
     let Some(sandbox) = real_sandbox() else {
         return;
     };
-    let ended = |script: &str| {
+    let status_of = |script: &str| {
         let child = sandbox
             .open(["-e", script])
             .stdin(Stdio::Null)
@@ -229,11 +229,11 @@ fn a_scripts_exit_ends_with_the_status_it_gives() {
 
     assert_eq!(
         [
-            ended("exit(3)"),
-            ended("exit(true)"),
-            ended("exit(false)"),
-            ended("raise SystemExit"),
-            ended("exit(2**40)")
+            status_of("exit(3)"),
+            status_of("exit(true)"),
+            status_of("exit(false)"),
+            status_of("raise SystemExit"),
+            status_of("exit(2**40)")
         ],
         [
             (Some(3), false, false),

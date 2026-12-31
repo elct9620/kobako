@@ -73,9 +73,9 @@ class TestE2ECanonicalBoot < Minitest::Test
   # host took to see it.
   def timed_select(profile, timeout)
     sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM, profile:)
-    started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+    start = Process.clock_gettime(Process::CLOCK_MONOTONIC)
     answer = sandbox.eval(format(TIMED_SELECT, timeout:)).value
-    [answer, Process.clock_gettime(Process::CLOCK_MONOTONIC) - started]
+    [answer, Process.clock_gettime(Process::CLOCK_MONOTONIC) - start]
   end
 
   # @behavior S-154

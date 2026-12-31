@@ -845,7 +845,7 @@ fn blocking_on_nothing(
     let input = input.unwrap().expect("the file is readable");
     let output = host.write_via_stream(file, 0).into_answer();
     let output = output.unwrap().expect("the file is writable");
-    let ended = |trap: wasmtime::Error| signal_of(&trap).expect("only a signal ends the run");
+    let to_signal = |trap: wasmtime::Error| signal_of(&trap).expect("only a signal ends the run");
     let read = run_task(Some(Instant::now() + deadline), || {
         host.blocking_read(input, 8).into_answer()
     });
@@ -854,8 +854,8 @@ fn blocking_on_nothing(
             .into_answer()
     });
     [
-        read.map(|answer| answer.is_ok()).map_err(ended),
-        written.map(|answer| answer.is_ok()).map_err(ended),
+        read.map(|answer| answer.is_ok()).map_err(to_signal),
+        written.map(|answer| answer.is_ok()).map_err(to_signal),
     ]
 }
 

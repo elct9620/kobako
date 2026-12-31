@@ -570,13 +570,13 @@ mod tests {
                 OutgoingRequest::new("GET", Scheme::Http, "api.example.com:80"),
             )
             .expect("the endpoint names the authority");
-        let started = Instant::now();
+        let start = Instant::now();
         let answer = loop {
             if let Some(answer) = exchange.response() {
                 break answer.err();
             }
             assert!(
-                started.elapsed() < Duration::from_secs(10),
+                start.elapsed() < Duration::from_secs(10),
                 "the request never settles"
             );
             std::thread::sleep(Duration::from_millis(1));

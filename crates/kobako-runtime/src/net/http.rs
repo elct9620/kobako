@@ -1854,12 +1854,12 @@ mod tests {
         let head = settled(exchange)?;
         let mut body = Vec::new();
         let mut buf = [0; 64];
-        let mut ended = None;
+        let mut result = None;
         crate::sched::testing::wait_until(
             "the response's body ending, so its server never closed it or its read never woke",
             || match exchange.read(&mut buf) {
                 Ok(0) => {
-                    ended = Some(Ok(()));
+                    result = Some(Ok(()));
                     true
                 }
                 Ok(n) => {
@@ -1868,12 +1868,12 @@ mod tests {
                 }
                 Err(Errno::WouldBlock) => false,
                 Err(_) => {
-                    ended = Some(Err(HttpError::ConnectionTerminated));
+                    result = Some(Err(HttpError::ConnectionTerminated));
                     true
                 }
             },
         );
-        ended.expect("the body ended").map(|()| (head, body))
+        result.expect("the body ended").map(|()| (head, body))
     }
 
     // @behavior NW-225
@@ -3052,8 +3052,8 @@ mod tests {
         let mut max_len = 0;
         let mut body = Vec::new();
         let mut buf = [0; 4096];
-        let started = std::time::Instant::now();
-        while body.len() < size && started.elapsed() < Duration::from_secs(10) {
+        let start = std::time::Instant::now();
+        while body.len() < size && start.elapsed() < Duration::from_secs(10) {
             max_len = max_len.max(exchange.state().body.len());
             match exchange.read(&mut buf) {
                 Ok(0) => break,
@@ -4084,8 +4084,8 @@ mod tests {
         };
         let mut body = Vec::new();
         let mut buf = [0; 4096];
-        let started = std::time::Instant::now();
-        while body.len() < size && started.elapsed() < Duration::from_secs(10) {
+        let start = std::time::Instant::now();
+        while body.len() < size && start.elapsed() < Duration::from_secs(10) {
             match exchange.read(&mut buf) {
                 Ok(0) => break,
                 Ok(n) => body.extend_from_slice(&buf[..n]),
@@ -4704,7 +4704,7 @@ mod tests {
         loop {
             match exchange.read(&mut buf) {
                 Ok(n) if n > 0 => read.extend_from_slice(&buf[..n]),
-                ended => return (read, ended, wrote),
+                result => return (read, result, wrote),
             }
         }
     }

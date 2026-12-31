@@ -607,7 +607,7 @@ mod tests {
             loop {
                 match file.write(&[7; 3000]) {
                     Ok(3000) => {}
-                    ended => return ended,
+                    result => return result,
                 }
             }
         });
@@ -641,7 +641,7 @@ mod tests {
             for _ in 0..MORE_THAN_FITS / 3000 {
                 match file.write_iter(&mut nowait, &[7; 3000]) {
                     Ok(3000) => {}
-                    ended => return ended,
+                    result => return result,
                 }
             }
             Ok(MORE_THAN_FITS)

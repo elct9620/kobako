@@ -48,8 +48,8 @@ module TestPaths
     GC.start
     FileUtils.remove_entry(dir)
   rescue Errno::EACCES
-    Minitest.after_run { remove_refused_directories } unless @refused
-    (@refused ||= []) << dir
+    Minitest.after_run { remove_refused_directories } unless @refused_dirs
+    (@refused_dirs ||= []) << dir
   end
 
   # Remove what refused with every test's frames gone. A refusal now fails the
@@ -57,7 +57,7 @@ module TestPaths
   # stays open means something beneath Ruby holds it.
   def remove_refused_directories
     GC.start
-    refusals = @refused.filter_map { |dir| refusal_of(dir) }
+    refusals = @refused_dirs.filter_map { |dir| refusal_of(dir) }
     return if refusals.empty?
 
     warn "#{refusals.join("\n")}\nalive: #{host_directory_holders}"

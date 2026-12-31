@@ -56,9 +56,9 @@ class TestE2ENetworkHttpsTlsFailure < Minitest::Test
     nil
   end
 
-  def assert_raises_ssl_error(answers, ended)
+  def assert_raises_ssl_error(answers, server_end)
     assert_equal RESPONSES.transform_values { "OpenSSL::SSL::SSLError" }, answers,
-                 "Net::HTTP must raise OpenSSL::SSL::SSLError for a response whose server #{ended}, " \
+                 "Net::HTTP must raise OpenSSL::SSL::SSLError for a response whose server #{server_end}, " \
                  "whatever bounds the body, rather than answering what arrived"
   end
 

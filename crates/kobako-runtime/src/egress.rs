@@ -795,13 +795,13 @@ mod tests {
     fn a_rule_of_several_wildcards_judges_a_long_path_at_once() {
         let rule = HttpRule::new(Action::Allow, None, "/**/**/**/x");
         let path = "/a".repeat(32_767);
-        let started = std::time::Instant::now();
+        let start = std::time::Instant::now();
         let fits = rule.matches("GET", &path);
         assert!(
-            !fits && started.elapsed() < std::time::Duration::from_secs(1),
+            !fits && start.elapsed() < std::time::Duration::from_secs(1),
             "a rule /**/**/**/x must refuse a 32767-segment path that ends elsewhere within a \
              second, not after {:?}",
-            started.elapsed()
+            start.elapsed()
         );
     }
 

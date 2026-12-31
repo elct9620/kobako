@@ -1038,13 +1038,13 @@ mod tests {
             let clock = guest.subscribe_duration(60_000_000_000).unwrap();
             guest.ready(clock).unwrap()
         };
-        let started = Instant::now();
+        let start = Instant::now();
         let answers = (
             ready_in_a_minute(Profile::Permissive),
             ready_in_a_minute(Profile::Hermetic),
         );
         assert_eq!(
-            (answers, started.elapsed() < MAX_WAIT),
+            (answers, start.elapsed() < MAX_WAIT),
             ((false, true), true),
             "pollable.ready of a clock due in a minute must answer at once: not ready at the \
              permissive profile, and ready at the hermetic one, where a wait on it alone is due \
@@ -1074,14 +1074,14 @@ mod tests {
     #[test]
     fn a_poll_on_a_clock_waits_until_it_is_due() {
         let (mut store, instance) = guest(Profile::Permissive, None);
-        let started = Instant::now();
+        let start = Instant::now();
         let (pollable,) = call::<(i64,), (i32,)>(&mut store, &instance, "subscribe", (50_000_000,))
             .expect("a pollable");
-        run_task(Some(started + MAX_WAIT), || {
+        run_task(Some(start + MAX_WAIT), || {
             call::<(i32, i32), ()>(&mut store, &instance, "poll", (pollable, 1))
         })
         .expect("the poll answers");
-        let spent = started.elapsed();
+        let spent = start.elapsed();
         let answer = read(&mut store, &instance, 32, 8);
         let (at, len) = (
             u32::from_le_bytes(answer[..4].try_into().unwrap()) as usize,
@@ -1105,11 +1105,11 @@ mod tests {
         INTERRUPTIBLE.with(|interruptible| interruptible.set(true));
         // Read before the pollable sets its deadline, so the poll's wait
         // lies wholly inside what is measured.
-        let started = Instant::now();
+        let start = Instant::now();
         let (pollable,) =
             call::<(i64,), (i32,)>(&mut store, &instance, "subscribe", (300_000_000,))
                 .expect("a pollable");
-        let answered = run_task(Some(started + MAX_WAIT), || {
+        let answered = run_task(Some(start + MAX_WAIT), || {
             let task = Task::current();
             let signaller = std::thread::spawn(move || {
                 wait_until("the poll's wait to sleep", || {
@@ -1121,7 +1121,7 @@ mod tests {
             signaller.join().expect("the signalling thread finishes");
             answered
         });
-        let spent = started.elapsed();
+        let spent = start.elapsed();
         assert!(
             answered.is_ok() && spent >= Duration::from_millis(300),
             "poll on three hundred milliseconds of subscribe-duration, its interruptible wait ended \
@@ -1135,13 +1135,13 @@ mod tests {
     fn a_clock_past_what_the_host_counts_waits_until_the_deadline() {
         let (mut store, _) = guest(Profile::Permissive, None);
         let guest = store.data_mut();
-        let started = Instant::now();
-        let waited = run_task(Some(started + Duration::from_millis(100)), || {
+        let start = Instant::now();
+        let waited = run_task(Some(start + Duration::from_millis(100)), || {
             let clock = guest.subscribe_duration(u64::MAX)?;
             guest.block(clock)
         });
         assert!(
-            waited.is_err() && started.elapsed() >= Duration::from_millis(100),
+            waited.is_err() && start.elapsed() >= Duration::from_millis(100),
             "subscribe-duration of the largest duration through a permissive guest must hand out \
              a clock that only the deadline ends"
         );
@@ -1202,14 +1202,14 @@ mod tests {
     #[test]
     fn a_permissive_wait_ends_at_the_deadline_as_a_timeout() {
         let mut guest = invocation(Profile::Permissive);
-        let started = Instant::now();
-        let ended = run_task(Some(started + Duration::from_millis(50)), || {
+        let start = Instant::now();
+        let result = run_task(Some(start + Duration::from_millis(50)), || {
             let clock = guest.subscribe_duration(10_000_000_000)?;
             guest.poll(vec![clock])
         });
-        let spent = started.elapsed();
+        let spent = start.elapsed();
         assert!(
-            ended.as_ref().err().is_some_and(|trap| matches!(
+            result.as_ref().err().is_some_and(|trap| matches!(
                 crate::trap::to_trap(trap),
                 kobako_runtime::error::Trap::Timeout(_)
             )) && spent >= Duration::from_millis(50)
@@ -1217,7 +1217,7 @@ mod tests {
             "poll on ten seconds of subscribe-duration through a permissive guest whose run's \
              deadline is fifty milliseconds away must end the run as a timeout at the deadline; \
              got {:?} after {spent:?}",
-            ended.map_err(|trap| trap.to_string())
+            result.map_err(|trap| trap.to_string())
         );
     }
 
@@ -1225,8 +1225,8 @@ mod tests {
     #[test]
     fn an_interrupted_wait_ends_its_run_at_once() {
         let mut guest = invocation(Profile::Permissive);
-        let started = Instant::now();
-        let ended = run_task(Some(started + Duration::from_secs(20)), || {
+        let start = Instant::now();
+        let result = run_task(Some(start + Duration::from_secs(20)), || {
             let waits = count_waits();
             let task = Task::current();
             let interrupter = std::thread::spawn(move || {
@@ -1236,15 +1236,15 @@ mod tests {
                 task.interrupt();
             });
             let clock = guest.subscribe_duration(10_000_000_000)?;
-            let ended = guest.poll(vec![clock]);
+            let result = guest.poll(vec![clock]);
             interrupter
                 .join()
                 .expect("the interrupting thread finishes");
-            ended
+            result
         });
-        let spent = started.elapsed();
+        let spent = start.elapsed();
         assert!(
-            ended
+            result
                 .as_ref()
                 .err()
                 .is_some_and(|trap| crate::trap::signal_of(trap) == Some(FatalSignal::Interrupt))
@@ -1252,7 +1252,7 @@ mod tests {
             "poll on ten seconds of subscribe-duration through a permissive guest, its thread \
              interrupted as it sleeps, must end the run as interrupted, not wait out the clock; \
              got {:?} after {spent:?}",
-            ended.map_err(|trap| trap.to_string())
+            result.map_err(|trap| trap.to_string())
         );
     }
 

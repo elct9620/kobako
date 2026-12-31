@@ -588,12 +588,12 @@ fn guest_threads_kept_by(thread: Thread) -> usize {
         (states, queued)
     });
     // A guest block enters its run again, which takes no thread more.
-    let started: HashSet<_> = states
+    let activations: HashSet<_> = states
         .iter()
         .flat_map(|state| lock(&state.activations).clone())
         .map(|activation| Arc::as_ptr(&activation))
         .collect();
-    started.len() + queued
+    activations.len() + queued
 }
 
 /// Start an outermost run of `caller`'s. Unless a `Fiber` scheduler takes its

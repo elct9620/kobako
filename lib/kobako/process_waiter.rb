@@ -17,11 +17,11 @@ module Kobako
     end
 
     def join(*limit)
-      ended = super
+      thread = super
       failure = @failure
-      Kernel.raise(failure) if ended && failure
+      Kernel.raise(failure) if thread && failure
 
-      ended
+      thread
     end
 
     def value

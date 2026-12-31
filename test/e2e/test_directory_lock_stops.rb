@@ -29,15 +29,15 @@ class TestE2EDirectoryLockStops < Minitest::Test
     end
     first = Thread.new { holder.eval('File.write("/data/a", "1"); true').value }
     entered.pop
-    ended = lambda do |sandbox, &wrap|
+    attempt = lambda do |sandbox, &wrap|
       wrap.call { sandbox.eval('File.write("/data/b", "2"); :not_stopped').value }
     rescue Kobako::TimeoutError, Timeout::Error => e
       e.class.name
     end
     timed = Kobako::Sandbox.new(wasm_path: ENV.fetch("KOBAKO_WASM"), timeout: 0.2).mount("/data", tmpfs, access: :read_write)
-    by_timeout = ended.call(timed) { |&run| run.call }
+    by_timeout = attempt.call(timed) { |&run| run.call }
     plain = Kobako::Sandbox.new(wasm_path: ENV.fetch("KOBAKO_WASM")).mount("/data", tmpfs, access: :read_write)
-    by_interrupt = Thread.new { ended.call(plain) { |&run| Timeout.timeout(0.2, &run) } }.value
+    by_interrupt = Thread.new { attempt.call(plain) { |&run| Timeout.timeout(0.2, &run) } }.value
     still_held = first.alive?
     done << true
     print [by_timeout, by_interrupt, still_held, first.value].inspect

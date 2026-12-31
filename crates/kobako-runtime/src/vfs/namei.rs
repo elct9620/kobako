@@ -3645,9 +3645,9 @@ mod tests {
         };
         let cred = Arc::default();
         let start = vfs::kern_path::filp_open(&cred, &root, "a", &how).expect("a opens");
-        let ended = vfs::vfs_fstatat(&cred, start.path(), "b/l/k", false);
+        let result = vfs::vfs_fstatat(&cred, start.path(), "b/l/k", false);
         assert_eq!(
-            ended.err(),
+            result.err(),
             Some(Errno::Escape),
             "vfs_fstatat ending on what a move carried out from under its start must \
              answer an escape, as complete_walk asks path_is_under"
@@ -6053,11 +6053,13 @@ mod tests {
         let root =
             root_of(Filesystem::new(AnswersAtOnce::default()).expect("the instance must stand"));
         reach(&root, "c").expect("c is reached");
-        let (locking_again, ended) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
+        let (locking_again, end_count) =
+            (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
         let walks = ["a", "c/d"].map(|path| {
-            let (root, locking_again, ended) = (root.clone(), locking_again.clone(), ended.clone());
+            let (root, locking_again, end_count) =
+                (root.clone(), locking_again.clone(), end_count.clone());
             thread::spawn(move || {
-                let (mut locks, other_ended) = (0, ended.clone());
+                let (mut locks, other_end_count) = (0, end_count.clone());
                 vfs::inode::testing::on_dentry_lock(move || {
                     locks += 1;
                     if locks == 2 {
@@ -6066,13 +6068,13 @@ mod tests {
                             "the other walk locking again, or ending",
                             || {
                                 locking_again.load(Ordering::SeqCst) == 2
-                                    || other_ended.load(Ordering::SeqCst) > 0
+                                    || other_end_count.load(Ordering::SeqCst) > 0
                             },
                         );
                     }
                 });
                 let reached = reach(&root, path);
-                ended.fetch_add(1, Ordering::SeqCst);
+                end_count.fetch_add(1, Ordering::SeqCst);
                 reached
             })
         });

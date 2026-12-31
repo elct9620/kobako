@@ -14,7 +14,7 @@ namespace :resources do
   desc "Check the resource models with TLC; TLA2TOOLS_JAR names tla2tools.jar"
   task :check do
     jar = KobakoTlc.jar
-    started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+    start = Process.clock_gettime(Process::CLOCK_MONOTONIC)
     configs = Dir.glob("docs/resources/tla/*.cfg")
     specs = configs.to_h { |config| [config, "#{config.sub(%r{(-[^/]*)?\.cfg\z}, "")}.tla"] }
     outcomes = KobakoTlc.outcomes(jar, specs, library: "docs/locking/tla")
@@ -25,7 +25,7 @@ namespace :resources do
       puts "#{File.basename(config, ".cfg")}: #{outcome} (expected #{expected})"
       met[expected] += 1 if outcome == (expected == "boundary" ? "violated" : expected)
     end
-    took = Process.clock_gettime(Process::CLOCK_MONOTONIC) - started
+    took = Process.clock_gettime(Process::CLOCK_MONOTONIC) - start
 
     puts format("design holds: %<ok>d, a rule taken away fails: %<violated>d, boundary: %<boundary>d, %<took>.1f s",
                 ok: met["ok"], violated: met["violated"], boundary: met["boundary"], took:)

@@ -1577,8 +1577,8 @@ mod tests {
                 .with_protocol(egress::Protocol::Tcp)
                 .with_addresses(vec![egress::Addresses::Local]),
         );
-        let started = Instant::now();
-        let (handed, connected) = run_task(Some(started + MAX_WAIT), || {
+        let start = Instant::now();
+        let (handed, connected) = run_task(Some(start + MAX_WAIT), || {
             let network = guest.instance_network()?;
             let stream = guest
                 .resolve_addresses(again(&network), "localhost".to_string())
@@ -2193,7 +2193,7 @@ mod tests {
                 .create_tcp_socket(IpAddressFamily::Ipv4)
                 .into_answer()?
                 .expect("a network makes a socket");
-            let started = guest
+            let start_result = guest
                 .start_connect(
                     again(&socket),
                     again(&network),
@@ -2207,7 +2207,7 @@ mod tests {
             let later = guest
                 .start_connect(again(&socket), again(&network), ipv4((127, 0, 0, 1), port))
                 .into_answer()?;
-            Ok::<_, wasmtime::Error>((started, result, later))
+            Ok::<_, wasmtime::Error>((start_result, result, later))
         })
         .expect("the calls answer");
         assert_eq!(
@@ -2461,8 +2461,8 @@ mod tests {
         );
         let at = |port| ipv4((127, 0, 0, 1), port);
         let any = |port| ipv4((0, 0, 0, 0), port);
-        let started = Instant::now();
-        let (fixed, peerless, answer) = run_task(Some(started + MAX_WAIT), || {
+        let start = Instant::now();
+        let (fixed, peerless, answer) = run_task(Some(start + MAX_WAIT), || {
             let network = guest.instance_network()?;
             let fixed_socket = guest
                 .create_udp_socket(IpAddressFamily::Ipv4)
@@ -3221,8 +3221,8 @@ mod tests {
     fn a_write_past_the_last_check_write_permit_traps() {
         let (mut guest, listener) = guest_and_listener();
         let port = listener.local_addr().unwrap().port();
-        let started = Instant::now();
-        let (permitted, within, past) = run_task(Some(started + MAX_WAIT), || {
+        let start = Instant::now();
+        let (permitted, within, past) = run_task(Some(start + MAX_WAIT), || {
             let network = guest.instance_network()?;
             let (_, _, output) = connect_loopback(&mut guest, &network, port)?;
             let permitted = guest
@@ -3382,8 +3382,8 @@ mod tests {
     fn an_empty_write_leaves_the_check_write_permit() {
         let (mut guest, listener) = guest_and_listener();
         let port = listener.local_addr().unwrap().port();
-        let started = Instant::now();
-        let (empty, byte) = run_task(Some(started + MAX_WAIT), || {
+        let start = Instant::now();
+        let (empty, byte) = run_task(Some(start + MAX_WAIT), || {
             let network = guest.instance_network()?;
             let (_, _, output) = connect_loopback(&mut guest, &network, port)?;
             guest
@@ -3410,8 +3410,8 @@ mod tests {
     fn a_write_the_socket_no_longer_takes_whole_fails() {
         let (mut guest, listener) = guest_and_listener();
         let port = listener.local_addr().unwrap().port();
-        let started = Instant::now();
-        let written = run_task(Some(started + MAX_WAIT), || {
+        let start = Instant::now();
+        let written = run_task(Some(start + MAX_WAIT), || {
             let network = guest.instance_network()?;
             let (socket, _, output) = connect_loopback(&mut guest, &network, port)?;
             let permit = guest
@@ -3658,8 +3658,8 @@ mod tests {
     fn a_blocking_flush_after_the_send_side_shut_answers_closed() {
         let (mut guest, listener) = guest_and_listener();
         let port = listener.local_addr().unwrap().port();
-        let started = Instant::now();
-        let answers = run_task(Some(started + MAX_WAIT), || {
+        let start = Instant::now();
+        let answers = run_task(Some(start + MAX_WAIT), || {
             let network = guest.instance_network()?;
             let (socket, _, output) = connect_loopback(&mut guest, &network, port)?;
             guest
@@ -3735,8 +3735,8 @@ mod tests {
     fn a_shutdown_of_the_receive_side_closes_the_input_stream() {
         let (mut guest, listener) = guest_and_listener();
         let port = listener.local_addr().unwrap().port();
-        let started = Instant::now();
-        let answers = run_task(Some(started + MAX_WAIT), || {
+        let start = Instant::now();
+        let answers = run_task(Some(start + MAX_WAIT), || {
             let network = guest.instance_network()?;
             let socket = guest
                 .create_tcp_socket(IpAddressFamily::Ipv4)
@@ -3846,8 +3846,8 @@ mod tests {
                 .unwrap()
                 .with_protocol(egress::Protocol::Udp),
         );
-        let started = Instant::now();
-        let sent = run_task(Some(started + MAX_WAIT), || {
+        let start = Instant::now();
+        let sent = run_task(Some(start + MAX_WAIT), || {
             let network = guest.instance_network()?;
             let socket = guest
                 .create_udp_socket(IpAddressFamily::Ipv4)
@@ -4032,8 +4032,8 @@ mod tests {
     fn a_frozen_clock_beside_a_socket_elapses_in_host_time() {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let mut guest = loopback_guest(listener.local_addr().unwrap().port());
-        let started = Instant::now();
-        let answer = run_task(Some(started + MAX_WAIT), || {
+        let start = Instant::now();
+        let answer = run_task(Some(start + MAX_WAIT), || {
             let socket = guest
                 .create_tcp_socket(IpAddressFamily::Ipv4)
                 .into_answer()?
@@ -4055,7 +4055,7 @@ mod tests {
             guest.poll(vec![silent, clock])
         })
         .expect("the poll answers");
-        let spent = started.elapsed();
+        let spent = start.elapsed();
         assert!(
             answer == vec![1] && spent >= Duration::from_millis(50),
             "poll of a silent socket beside fifty milliseconds of subscribe-duration at the \
@@ -4122,8 +4122,8 @@ mod tests {
             .with_protocol(egress::Protocol::Tcp)
             .with_addresses(vec![egress::Addresses::Local]);
         let mut guest = limited_network_guest([endpoint], Some(4));
-        let started = Instant::now();
-        let connected = run_task(Some(started + MAX_WAIT), || {
+        let start = Instant::now();
+        let connected = run_task(Some(start + MAX_WAIT), || {
             let network = guest.instance_network()?;
             let socket = guest
                 .create_tcp_socket(IpAddressFamily::Ipv4)

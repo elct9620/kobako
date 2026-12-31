@@ -271,7 +271,7 @@ fn stray_replies_hold_neither_the_thread_nor_the_deadline() {
 
     let mut late = sent_strays_then_the_reply();
     let mut past_deadline = [None, None];
-    let ended = wait_for(late.collect(&mut past_deadline, questions, "app.test", Instant::now()));
+    let result = wait_for(late.collect(&mut past_deadline, questions, "app.test", Instant::now()));
 
     let mut timely = sent_strays_then_the_reply();
     let mut replies = [Some(Reply::Failed), None];
@@ -284,7 +284,7 @@ fn stray_replies_hold_neither_the_thread_nor_the_deadline() {
 
     assert_eq!(
         (
-            ended.is_some_and(|ended| ended.is_ok()),
+            result.is_some_and(|result| result.is_ok()),
             past_deadline,
             first.is_pending(),
             collected.is_some_and(|collected| collected.is_ok()),

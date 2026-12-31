@@ -55,8 +55,8 @@ class TestE2EPreloadCompileCaps < Minitest::Test
   def timed_first_eval(**caps)
     sandbox = Kobako::Sandbox.new(wasm_path: FIXTURE_PATH, **caps)
     sandbox.preload(code: "A = 1", name: :A)
-    started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+    start = Process.clock_gettime(Process::CLOCK_MONOTONIC)
     execution = sandbox.eval("A")
-    [Process.clock_gettime(Process::CLOCK_MONOTONIC) - started, execution]
+    [Process.clock_gettime(Process::CLOCK_MONOTONIC) - start, execution]
   end
 end

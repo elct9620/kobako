@@ -258,13 +258,13 @@ fn dial(mrb: &Mrb, args: &[Value], caller: Caller) -> Result<Connection, Error> 
                 _ => errno::from_io(mrb, &err, &call),
             };
             let local_end = local.as_ref().map(|(ip, port, _)| (*ip, *port));
-            let started = retry_after_gc(
+            let result = retry_after_gc(
                 mrb,
                 |err: &StartError| is_out_of_descriptors(&err.source),
                 || start_connect((ip, port), local_end),
             );
-            let (socket, is_connected) = match (started, &local) {
-                (Ok(started), _) => started,
+            let (socket, is_connected) = match (result, &local) {
+                (Ok(pair), _) => pair,
                 (Err(err), Some((ip, port, quoted))) if err.at_bind => {
                     let bind_call = named("bind(2)", quoted, (*ip, *port));
                     return Ok(Err(errno::from_io(mrb, &err.source, &bind_call)));

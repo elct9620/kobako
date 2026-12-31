@@ -2851,7 +2851,7 @@ mod tests {
     #[derive(Default)]
     struct HoldsDirectory {
         lock: Mutex<Option<Arc<crate::locking::RwSemaphore>>>,
-        ended: AtomicUsize,
+        end_count: AtomicUsize,
     }
 
     impl Hook for HoldsDirectory {
@@ -2864,7 +2864,7 @@ mod tests {
             if let Some(lock) = armed {
                 crate::sched::testing::wait_until(
                     "the other open waiting for the directory this one copies up, or ending",
-                    || lock.queued() > 0 || self.ended.load(Ordering::SeqCst) > 0,
+                    || lock.queued() > 0 || self.end_count.load(Ordering::SeqCst) > 0,
                 );
             }
             inner.getattr(dentry)
@@ -2921,7 +2921,7 @@ mod tests {
         *hook.lock.lock().unwrap() = Some(view.lock.clone());
         let open = |name| {
             let opened = vfs::kern_path::filp_open(&cred, &root, name, &write).map(drop);
-            hook.ended.fetch_add(1, Ordering::SeqCst);
+            hook.end_count.fetch_add(1, Ordering::SeqCst);
             opened
         };
         let opened = thread::scope(|scope| {

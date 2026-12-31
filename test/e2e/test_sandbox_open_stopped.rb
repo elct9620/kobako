@@ -16,9 +16,9 @@ class TestE2ESandboxOpenStopped < Minitest::Test
   # before it runs, or as it runs where the scheduler steps in between.
   # @behavior PS-039
   def test_a_process_stopped_before_it_starts_still_ends_its_piped_outputs
-    ended = STOPS.transform_values { |stop| ends_after?(&stop) }
+    results = STOPS.transform_values { |stop| ends_after?(&stop) }
 
-    assert_equal STOPS.transform_values { [true, true] }, ended,
+    assert_equal STOPS.transform_values { [true, true] }, results,
                  "Sandbox#open's piped stdout and stderr must each read their end once the waiter is stopped " \
                  "right after #open returns"
   end

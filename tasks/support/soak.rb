@@ -165,8 +165,8 @@ module Soak
       @targets = targets
       @limit = limit
       @lock = Mutex.new
-      @started = 0
-      @ended = Hash.new(0)
+      @run_count = 0
+      @runs_by_target = Hash.new(0)
       @failures = []
     end
 
@@ -174,23 +174,23 @@ module Soak
     # runs was handed out.
     def next_turn
       @lock.synchronize do
-        next if @targets.empty? || (@limit && @started >= @limit)
+        next if @targets.empty? || (@limit && @run_count >= @limit)
 
-        @started += 1
-        [@targets[(@started - 1) % @targets.size], @started]
+        @run_count += 1
+        [@targets[(@run_count - 1) % @targets.size], @run_count]
       end
     end
 
     def record(target, failure)
       @lock.synchronize do
-        @ended[target] += 1
+        @runs_by_target[target] += 1
         @failures << failure if failure
       end
     end
 
     def outcome
-      Outcome.new(runs: @ended.values.sum, failures: @failures.sort,
-                  unfinished: @targets.reject { |target| @ended.key?(target) }.map(&:label))
+      Outcome.new(runs: @runs_by_target.values.sum, failures: @failures.sort,
+                  unfinished: @targets.reject { |target| @runs_by_target.key?(target) }.map(&:label))
     end
   end
 end

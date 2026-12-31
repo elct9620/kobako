@@ -84,9 +84,9 @@ class TestE2ETrapDuringRun < Minitest::Test
                              .mount("/gate", Kobako::Filesystem::Bind.new(gate), access: :read_write)
     sandbox.bind("Host::Each", ->(&block) { block.call })
     other = Kobako::Sandbox.new(wasm_path: wasm)
-    started = nil
+    result = nil
     trap("USR1") do
-      started = begin
+      result = begin
         other.eval("1").value
       rescue Kobako::TrapError => e
         e.message
@@ -97,7 +97,7 @@ class TestE2ETrapDuringRun < Minitest::Test
     computes = 'File.write("/gate/computing", "1"); nil until File.exist?("/gate/go"); 2'
     computes = "Host::Each.call { \#{computes} }" if ARGV.fetch(1) == "block"
     answered = sandbox.eval(computes).value
-    print [started, answered, other.eval("3").value].inspect
+    print [result, answered, other.eval("3").value].inspect
   RUBY
 
   # @behavior S-303

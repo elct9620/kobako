@@ -50,8 +50,8 @@ impl Side for Linux {
 struct Event {
     call: Call,
     answer: String,
-    began: u64,
-    ended: u64,
+    start_stamp: u64,
+    end_stamp: u64,
 }
 
 impl Event {
@@ -172,15 +172,15 @@ fn race<S: Side>(sides: Vec<S>, sequences: &[Vec<Call>]) -> (Vec<S>, Vec<Event>,
                     let mut events = Vec::with_capacity(calls.len());
                     let mut kinds = HeldKinds::default();
                     for call in calls {
-                        let began = clock.fetch_add(1, Ordering::SeqCst);
+                        let start_stamp = clock.fetch_add(1, Ordering::SeqCst);
                         let answer = side.run(call);
-                        let ended = clock.fetch_add(1, Ordering::SeqCst);
+                        let end_stamp = clock.fetch_add(1, Ordering::SeqCst);
                         kinds.note(&mut side, call, &answer);
                         events.push(Event {
                             call: call.clone(),
                             answer,
-                            began,
-                            ended,
+                            start_stamp,
+                            end_stamp,
                         });
                     }
                     for slot in 0..SLOTS {
@@ -227,7 +227,7 @@ fn broken_rules<S: Side>(sides: &mut [S], events: &[Event]) -> BTreeSet<String> 
         };
         let remade = events
             .iter()
-            .any(|event| event.ended >= removal.began && event.may_make(name));
+            .any(|event| event.end_stamp >= removal.start_stamp && event.may_make(name));
         let stands = tree
             .keys()
             .find(|path| *path == name || path.starts_with(&format!("{name}/")));

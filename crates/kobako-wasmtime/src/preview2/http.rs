@@ -1065,8 +1065,8 @@ mod tests {
         let mut guest = Invocation::hermetic(Some(vec![endpoint]), |config| {
             config.limits.open_file_limit = open_file_limit;
         });
-        let started = Instant::now();
-        let response = run_task(Some(started + MAX_WAIT), || {
+        let start = Instant::now();
+        let response = run_task(Some(start + MAX_WAIT), || {
             let request = greeting_request(&mut guest, &format!("127.0.0.1:{port}"))?;
             let future = guest
                 .handle(request, None)
@@ -1281,8 +1281,8 @@ mod tests {
         });
         let endpoint = egress::Endpoint::new("127.0.0.1", port).unwrap();
         let mut guest = guest(Some(vec![endpoint]));
-        let started = Instant::now();
-        let (read_back, answer) = run_task(Some(started + MAX_WAIT), || {
+        let start = Instant::now();
+        let (read_back, answer) = run_task(Some(start + MAX_WAIT), || {
             let options = HostRequestOptions::new(&mut guest)?;
             let unset = [
                 guest.connect_timeout(again(&options))?,
@@ -1361,8 +1361,8 @@ mod tests {
         });
         let endpoint = egress::Endpoint::new("127.0.0.1", port).unwrap();
         let mut guest = guest(Some(vec![endpoint]));
-        let started = Instant::now();
-        let (status, kind, body, nothing) = run_task(Some(started + MAX_WAIT), || {
+        let start = Instant::now();
+        let (status, kind, body, nothing) = run_task(Some(start + MAX_WAIT), || {
             let request = greeting_request(&mut guest, &format!("127.0.0.1:{port}"))?;
             let future = guest
                 .handle(request, None)
@@ -1440,8 +1440,8 @@ mod tests {
             });
             let endpoint = egress::Endpoint::new("127.0.0.1", port).unwrap();
             let mut guest = Some(guest(Some(vec![endpoint])));
-            let started = Instant::now();
-            let body = run_task(Some(started + MAX_WAIT), || {
+            let start = Instant::now();
+            let body = run_task(Some(start + MAX_WAIT), || {
                 let guest = guest.as_mut().unwrap();
                 let request = greeting_request(guest, &format!("127.0.0.1:{port}"))?;
                 let future = guest
@@ -1463,14 +1463,14 @@ mod tests {
             leave(&mut guest, body);
             server.join().unwrap()
         };
-        let dropped = closes(|guest, body| {
+        let is_closed_by_drop = closes(|guest, body| {
             HostIncomingBody::drop(guest.as_mut().unwrap(), body).unwrap();
         });
-        let ended = closes(|guest, _| {
+        let is_closed_by_end = closes(|guest, _| {
             guest.take();
         });
         assert_eq!(
-            (dropped, ended),
+            (is_closed_by_drop, is_closed_by_end),
             (true, true),
             "a server holding a response body open must read the connection closed once the \
              guest drops the body unfinished, though it still holds the response, and once the \
@@ -1703,8 +1703,8 @@ mod tests {
         });
         let endpoint = egress::Endpoint::new("127.0.0.1", port).unwrap();
         let mut guest = guest(Some(vec![endpoint]));
-        let started = Instant::now();
-        let (dropped, kind) = run_task(Some(started + MAX_WAIT), || {
+        let start = Instant::now();
+        let (dropped, kind) = run_task(Some(start + MAX_WAIT), || {
             let request = greeting_request(&mut guest, &format!("127.0.0.1:{port}"))?;
             let future = guest
                 .handle(request, None)

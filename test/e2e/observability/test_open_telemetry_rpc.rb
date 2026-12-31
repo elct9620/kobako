@@ -25,7 +25,7 @@ class TestObservabilityOpenTelemetryRpc < Minitest::Test
     export_span(audited_run, "Host::Audit/call")
 
     assert_equal({ "rpc.system.name" => "kobako", "rpc.method" => "Host::Audit/call" },
-                 @sampler.started["Host::Audit/call"],
+                 @sampler.start_attributes["Host::Audit/call"],
                  "a guest's Host::Audit.call must start its span with rpc.system.name and rpc.method, " \
                  "so a sampler reads them")
   end
