@@ -649,6 +649,10 @@ impl Protocol {
 pub(crate) enum DenyReason {
     /// No endpoint names the host at that port and protocol.
     Endpoint,
+    /// An endpoint names the host, and none of its rules allows the request.
+    Rule,
+    /// A rule denies the request.
+    Denied,
     /// An endpoint names the host, whose address none lets it lead to.
     Address,
 }
@@ -658,6 +662,8 @@ impl DenyReason {
     pub(crate) fn as_str(self) -> &'static str {
         match self {
             Self::Endpoint => "endpoint",
+            Self::Rule => "rule",
+            Self::Denied => "denied",
             Self::Address => "address",
         }
     }

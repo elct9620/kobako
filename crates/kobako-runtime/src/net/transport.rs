@@ -24,9 +24,10 @@ use super::lookup::{NameLookup, Resolver};
 use super::namespace::TcpSockets;
 use super::socket::{BindHash, Destination};
 use super::task::PollBudget;
+use super::trace::trace_deny_access;
 use super::{Namespace, ProtoOps, SockOpt, Stack, TcpSock};
 use crate::Errno;
-use crate::egress::{Host, Protocol, Ruleset};
+use crate::egress::{DenyReason, Host, Protocol, Ruleset};
 use crate::errno::CarriedErrno;
 use crate::wait::WaitQueueHead;
 
@@ -118,7 +119,7 @@ impl Connector {
     /// connector tries each real address in turn, as an HTTP client's
     /// connector does, while a guest's TCP socket keeps a loop of its own; an
     /// address the filter refuses is passed over, and none admitted is
-    /// denied. Each address dialed past the first spends one of the
+    /// denied, which a recorded run keeps as one refusal. Each address dialed past the first spends one of the
     /// connection budget as it is about to leave, and a spent budget ends the
     /// dial with `ConnectionLimitReached`.
     pub async fn dial(&self) -> Result<Transport, HttpError> {
@@ -135,7 +136,7 @@ impl Connector {
                 })
                 .collect(),
         };
-        let mut last = HttpError::Denied;
+        let mut last = None;
         // The request spent one already, which its first dial takes.
         let prepaid = Cell::new(true);
         for dest in &dests {
@@ -157,7 +158,7 @@ impl Connector {
                 Err(_) if exhausted.get() => return Err(HttpError::ConnectionLimitReached),
                 Err(Errno::PermissionDenied) => continue,
                 Err(err) => {
-                    last = HttpError::from_errno(&err);
+                    last = Some(HttpError::from_errno(&err));
                     continue;
                 }
                 Ok(()) => {}
@@ -170,10 +171,14 @@ impl Connector {
             };
             match connection.wait_for_connect().await {
                 Ok(()) => return Ok(connection),
-                Err(err) => last = HttpError::from_errno(&err),
+                Err(err) => last = Some(HttpError::from_errno(&err)),
             }
         }
-        Err(last)
+        Err(last.unwrap_or_else(|| {
+            let (host, port) = self.authority();
+            trace_deny_access(DenyReason::Address, &host, Some((port, Protocol::Http)));
+            HttpError::Denied
+        }))
     }
 
     /// The connect finished, TLS over it included, so its exchange now waits

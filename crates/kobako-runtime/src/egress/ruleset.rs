@@ -8,7 +8,8 @@ use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::sync::Arc;
 
 use super::{
-    Action, Addresses, Endpoint, EntryError, HttpRule, Protocol, Scheme, ensure_nonzero_port,
+    Action, Addresses, DenyReason, Endpoint, EntryError, HttpRule, Protocol, Scheme,
+    ensure_nonzero_port,
 };
 use crate::Errno;
 
@@ -570,8 +571,8 @@ impl Ruleset {
 
     /// The `http` endpoints allowing `method` on `path`, the path with no
     /// query, to `host` at `port`, so the request dials only where they lead,
-    /// as Cilium binds a request rule to its own entry's peers; `None` when
-    /// it is refused. A denial by any endpoint holding `host` refuses it,
+    /// as Cilium binds a request rule to its own entry's peers; why when it
+    /// is refused. A denial by any endpoint holding `host` refuses it,
     /// whatever entry gave it and wherever it leads.
     pub(crate) fn narrow_to_request(
         &self,
@@ -579,16 +580,20 @@ impl Ruleset {
         port: u16,
         method: &str,
         path: &str,
-    ) -> Option<Self> {
-        let holds = |rule: &Rule| rule.serves(port, Protocol::Http) && rule.holds(host);
-        if self
+    ) -> Result<Self, DenyReason> {
+        let holding = self
+            .narrow_to(|rule| rule.serves(port, Protocol::Http) && rule.holds(host))
+            .ok_or(DenyReason::Endpoint)?;
+        if holding
             .rules
             .iter()
-            .any(|rule| holds(rule) && rule.denies_request(method, path))
+            .any(|rule| rule.denies_request(method, path))
         {
-            return None;
+            return Err(DenyReason::Denied);
         }
-        self.narrow_to(|rule| holds(rule) && rule.allows_request(method, path))
+        holding
+            .narrow_to(|rule| rule.allows_request(method, path))
+            .ok_or(DenyReason::Rule)
     }
 
     /// The addresses at `port`, of `real` that the name the guest looked up
@@ -649,7 +654,7 @@ mod tests {
     use super::*;
 
     fn admits_request(rules: &Ruleset, host: &Host, port: u16, method: &str, path: &str) -> bool {
-        rules.narrow_to_request(host, port, method, path).is_some()
+        rules.narrow_to_request(host, port, method, path).is_ok()
     }
 
     // @behavior NW-012

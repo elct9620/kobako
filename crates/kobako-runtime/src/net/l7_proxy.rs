@@ -16,6 +16,7 @@ use super::http::{
 use super::lookup::Resolver;
 use super::nameserver::{ResolvePolicy, resolve_allows};
 use super::socket::{AddressFamily, check_family};
+use super::trace::trace_deny_access;
 use super::transport::Connector;
 use crate::cred::Cred;
 use crate::egress::{
@@ -209,6 +210,10 @@ impl L7Proxy {
         if cred.security_socket_connect(&connection).is_err() {
             return Err(HttpError::Denied);
         }
+        let deny = |reason| {
+            trace_deny_access(reason, &host, Some((port, Protocol::Http)));
+            HttpError::Denied
+        };
         // A literal the socket hooks passed meets the ruleset as itself where
         // the request does, below; one of a family no socket has reaches
         // nothing, as a socket's `connect4` answers it.
@@ -216,6 +221,9 @@ impl L7Proxy {
             Host::Address(ip) => check_family(AddressFamily::of(ip)).is_ok(),
             Host::Name(ref name) => resolve_allows(&self.resolve, name),
         };
+        if !reachable {
+            return Err(HttpError::Denied);
+        }
         let (path, query) = match request.path_with_query.split_once('?') {
             Some((path, query)) => (path.to_string(), Some(query.to_string())),
             None => (request.path_with_query.clone(), None),
@@ -231,8 +239,7 @@ impl L7Proxy {
             .net
             .ruleset()
             .narrow_to_request(&destination, port, &method, &path)
-            .filter(|_| reachable)
-            .ok_or(HttpError::Denied)?;
+            .map_err(deny)?;
         if !self.admits(&Request {
             headers: &sent,
             ..base

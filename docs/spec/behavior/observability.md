@@ -1815,3 +1815,29 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 | Given | an OpenTelemetry subscriber, and a run whose guest was refused a connect |
 | When | the run's trace is exported |
 | Then | the span the instant stood under carries an event named `net:deny_access`, at the time it was recorded. Its attributes are the instant's payload under the `kobako.` prefix |
+
+## `OB-151` A refused HTTP request records which rule refused it
+
+| Attribute | Value |
+| --- | --- |
+| refines | `OB-147` |
+| relates | `OB-148` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a sandbox whose sample rate is one, and an `http` endpoint with an `allow` and a `deny` rule |
+| When | the guest's request is refused, and it rescues the failure |
+| Then | the trace carries one `net:deny_access` instant with `http` as its `protocol`. Its `reason` is `endpoint` for another host and `rule` for a request no rule allows. It is `denied` for one a rule denies |
+
+## `OB-152` An HTTP request is refused for its address only when none is left
+
+| Attribute | Value |
+| --- | --- |
+| refines | `OB-149` |
+| relates | `OB-151` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a sandbox whose sample rate is one, and an `http` endpoint whose name resolves to several addresses |
+| When | the guest sends a request there |
+| Then | one `net:deny_access` instant holds `address` as its `reason` when no address is allowed. None is recorded while one is |
