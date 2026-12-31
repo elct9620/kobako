@@ -10,7 +10,7 @@
 use kobako_transport::envelope::{CallReply, FieldValue, OkMessage, SpanEntry, SpanExit, span};
 
 use crate::trace::{
-    self, EXCEPTION, INSTRUMENT_SPAN, Key, MAX_GUEST_EVENTS, MAX_TEXT_BYTES, SpanId, Value,
+    self, EXCEPTION, INSTRUMENT_SPAN, Key, MAX_EVENTS, MAX_TEXT_BYTES, SpanId, Value,
 };
 
 /// The bytes a span's label keeps, as Cloudflare cuts a span name to 64
@@ -21,8 +21,8 @@ pub(crate) const MAX_LABEL_BYTES: usize = 64;
 /// to `trace_marker`.
 pub(crate) const MAX_FIELD_BYTES: usize = MAX_TEXT_BYTES;
 
-/// The guest spans open at once, as many as the guest's room can keep.
-const MAX_OPEN_SPANS: usize = MAX_GUEST_EVENTS / 2;
+/// The guest spans open at once, as many as the trace keeps of one name.
+const MAX_OPEN_SPANS: usize = MAX_EVENTS / 2;
 
 /// The spans a guest has open on one instance, innermost last.
 #[derive(Default)]

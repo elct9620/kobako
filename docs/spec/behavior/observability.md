@@ -24,7 +24,7 @@ A callback other than a Service is a span the frontend writes, as Linux traces a
 
 ### Guest spans
 
-A guest marks its own spans with `Kobako.instrument`, as ActiveSupport marks them. The guest is untrusted, so it never learns whether its run is recorded. Its spans fill a room of their own, so they never crowd out kobako's.
+A guest marks its own spans with `Kobako.instrument`, as ActiveSupport marks them. The guest is untrusted, so it never learns whether its run is recorded. Its spans share one name, so they never crowd out kobako's.
 
 A guest can close only its own innermost span, at the frame that opened it. A guest cannot write a key the host writes on its span, nor one under the `kobako.` prefix. So it cannot pass for kobako. A span only the host opens needs no such guard, as its name tells it apart.
 
@@ -36,7 +36,9 @@ A `throw` carries no exception. So its trace says why the run ended, and the sub
 
 ### Capacity
 
-A trace has a fixed room, so a long run can fill it. A full trace keeps its first events, since the start of a run explains the rest. It still keeps room to close every span it kept.
+A trace has a fixed room for each span name, so a long run can fill one. A full room keeps its first events, since the start of a run explains the rest. It still keeps room to close every span it kept.
+
+A guest repeating one act fills only the room of that act's span. Within one name, early spans still crowd out later ones, and the drop count says so.
 
 Instants fill a room of their own, so a guest refused over and over never crowds out the spans.
 
@@ -593,7 +595,7 @@ A short callback, a yield included, becomes a count and a total on the span arou
 
 | Attribute | Value |
 | --- | --- |
-| relates | `OB-024` |
+| refines | `OB-158` |
 
 | Step | Statement |
 | --- | --- |
@@ -1909,3 +1911,28 @@ A short callback, a yield included, becomes a count and a total on the span arou
 | Given | an OpenTelemetry subscriber, and a short yield whose block calls a Service and is refused a lookup |
 | When | the run's trace is exported |
 | Then | the block's call and refusal stand under the outer `service:call` span |
+
+## `OB-158` A full room of one span name leaves the others free
+
+| Attribute | Value |
+| --- | --- |
+| refines | `OB-024` |
+| relates | `OB-145` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a guest that repeats one act, such as a refused connect, until its span's room is full |
+| When | it calls a Service |
+| Then | the trace keeps the `service:call`, and counts each entry past the full room as dropped |
+
+## `OB-159` A span inside one the trace dropped stands under the span around it
+
+| Attribute | Value |
+| --- | --- |
+| refines | `OB-158` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a trace whose `service:call` room is full, and an open `sandbox:guest` |
+| When | another Service is called, its entry is dropped, and it yields |
+| Then | the `service:yield` names the `sandbox:guest` as its parent |
