@@ -14,7 +14,7 @@ A Host App wants to know where a run spent its time and why it failed. Three thi
 
 ## The Whole Path
 
-A run writes events while it works, and the Host App gets them once it ends. An event is the entry or the exit of a span, and the two share an id.
+A run writes events while it works, and the Host App gets them once it ends. An event is the entry or the exit of a span, and the two share an id. An event with no length, such as a refusal, is an instant under the span open around it.
 
 ```
 ┌────────────┐ writes ┌─────────────┐ read by ┌───────────┐ handed ┌────────────┐
@@ -51,13 +51,14 @@ Breaking one of these makes two traces of one script read differently, or makes 
 2. Every Wasm Driver writes `sandbox:instantiate` and `sandbox:guest`. A tree that changed with the engine could not be compared.
 3. A run is recorded whole or not at all, decided as it starts. Half a trace would read as a run that did less.
 4. A trace has a fixed room and keeps its first events, since a run's start explains the rest. An entry is kept only with room for its exit, so every span closes.
+5. An access the egress rules or a policy refuse is one `net:deny_access` instant, with its reason. The script reads the same error for every reason, so it learns nothing of the rules.
 
 ## Guest Rules
 
 The script marks spans of its own with `Kobako.instrument`. Breaking one of these lets it deceive whoever reads the trace.
 
 1. A script never learns whether its run is recorded. Every span it opens gets an id, recorded or not. Otherwise it could behave only while watched.
-2. Its spans fill a room of their own. In a shared one, a flood of them would push out kobako's.
+2. Its spans fill a room of their own, and so do instants. In a shared one, a flood of either would push out kobako's spans.
 3. It cannot write a key kobako writes, or close a span it did not open. Its spans also take a tracer name of their own.
 
 ## Privacy Rules
@@ -89,6 +90,8 @@ Events follow no exporter's model, so a change in OpenTelemetry touches the subs
 | any other of kobako's | `kobako.` and its own key |
 | one the script marked | the script |
 
+An instant becomes an event on the span it stands under.
+
 ## References
 
 When the rules above leave a question open, answer it as the reference for that part does.
@@ -96,8 +99,9 @@ When the rules above leave a question open, answer it as the reference for that 
 | Question | Follow |
 |---|---|
 | where a span is written, and what it records | Linux's tracepoints |
+| when a refusal is recorded | Landlock's `landlock_deny_access_net` |
 | how a script marks a span | ActiveSupport's `instrument` |
-| a limit on a trace's size | Cloudflare's tail workers, Linux's `trace_marker` |
+| a limit on a trace's size | Cloudflare's tail workers, Linux's `trace_marker`, OpenTelemetry's SDK |
 | a name sent to OpenTelemetry | its semantic conventions |
 
 ## Code Map
@@ -107,6 +111,7 @@ Each file's own comment says how it works.
 | To change | Start at |
 |---|---|
 | events, limits, and how spans close | `crates/kobako-runtime/src/trace.rs` |
+| why an access was refused | `crates/kobako-runtime/src/net/trace.rs`, `DenyReason` in `crates/kobako-runtime/src/egress.rs` |
 | what a script may mark | `crates/kobako-runtime/src/endpoint/instrument.rs` |
 | a service's spans | `crates/kobako-runtime/src/endpoint/dispatch.rs` |
 | the root span, and how a run ends | `ext/kobako/src/runtime.rs`, `crates/kobako/src/sandbox.rs` |
