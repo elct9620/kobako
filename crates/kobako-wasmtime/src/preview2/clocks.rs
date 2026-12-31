@@ -106,12 +106,12 @@ mod tests {
     #[test]
     fn a_host_call_returning_past_its_runs_deadline_ends_the_run_there() {
         let mut guest = invocation(Profile::Hermetic);
-        let (answered, exit) = run_task(Some(Instant::now()), || {
-            let answered = wall_clock::Host::now(&mut guest).is_ok();
-            (answered, guest.syscall_exit_to_user_mode())
+        let (is_ok, exit) = run_task(Some(Instant::now()), || {
+            let is_ok = wall_clock::Host::now(&mut guest).is_ok();
+            (is_ok, guest.syscall_exit_to_user_mode())
         });
         assert!(
-            answered
+            is_ok
                 && exit
                     .as_ref()
                     .is_some_and(|trap| crate::trap::signal_of(trap) == Some(FatalSignal::Deadline)),

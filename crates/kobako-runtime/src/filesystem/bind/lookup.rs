@@ -231,9 +231,9 @@ mod linux {
                 .expect("the host directory must list")
                 .collect::<Result<Vec<_>, _>>()
                 .expect("each listed name must be read");
-            let answered = stored_by_inode(&dir, names, &found);
+            let result = stored_by_inode(&dir, names, &found);
             assert_eq!(
-                answered,
+                result,
                 Err(Errno::IllegalSequence),
                 "a host name that is not UTF-8, spelled by a Bind's lookup of another spelling, \
                  must fail as an illegal byte sequence, as a listing of it does"

@@ -370,11 +370,11 @@ fn pump(state: &mut State) {
     else {
         return;
     };
-    let moved = match &mut *host.io {
+    let result = match &mut *host.io {
         Io::Read(receiver) => fill(receiver, buffer, ended),
         Io::Write(sender) => drain(sender, buffer, ended),
     };
-    if let Err(err) = moved {
+    if let Err(err) = result {
         *failure = Some(Errno::from_io_error(&err));
     }
 }

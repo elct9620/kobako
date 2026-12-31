@@ -429,12 +429,12 @@ mod tests {
         drop(inner);
         let waited = resolving.as_mut().poll(&mut cx).is_pending();
         drop(outer);
-        let answered = match resolving.as_mut().poll(&mut cx) {
+        let count = match resolving.as_mut().poll(&mut cx) {
             Poll::Ready(found) => found.ok().map(|found| found.len()),
             Poll::Pending => None,
         };
         assert_eq!(
-            (waited, answered),
+            (waited, count),
             (true, Some(1)),
             "a lookup of a name held twice must wait while either hold lives, and answer once both \
              have dropped"

@@ -335,8 +335,8 @@ mod tests {
         Break,
     }
 
-    fn answer(answered: DispatchAnswer) -> Answer {
-        match answered.reply {
+    fn answer(answer: DispatchAnswer) -> Answer {
+        match answer.reply {
             CallReply::Ok(body) => Answer::Ok(from_slice::<Value>(&body).unwrap()),
             CallReply::Fault(fault) => Answer::Fault(fault),
             CallReply::Break => Answer::Break,
@@ -785,9 +785,9 @@ mod tests {
             payload: &[],
         };
 
-        let answered = handler.answer(&call, &mut PanicsOnYield);
+        let answer = handler.answer(&call, &mut PanicsOnYield);
 
-        let CallReply::Ok(message) = answered.reply else {
+        let CallReply::Ok(message) = answer.reply else {
             panic!("a Receiver answering Ok must reply on the ok arm");
         };
         assert_eq!(

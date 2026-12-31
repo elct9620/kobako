@@ -1605,17 +1605,17 @@ mod tests {
         use crate::mount::Mount;
         use crate::vfs::{self, OpenHow};
         let host = HostDir::new("directory-made-over");
-        let (made, moved) = (host.0.join("root"), host.0.join("moved"));
-        fs::create_dir_all(made.join("d0")).expect("the host directory must be made");
-        fs::write(made.join("d0/note.txt"), "hello").expect("the host file must be written");
+        let (from, to) = (host.0.join("root"), host.0.join("moved"));
+        fs::create_dir_all(from.join("d0")).expect("the host directory must be made");
+        fs::write(from.join("d0/note.txt"), "hello").expect("the host file must be written");
         let filesystem =
-            crate::filesystem::Filesystem::new(Bind::new(&made).expect("the root must open"))
+            crate::filesystem::Filesystem::new(Bind::new(&from).expect("the root must open"))
                 .expect("the instance must stand");
         let mount = Mount::new("/data", filesystem, crate::mount::Access::Read)
             .expect("/data is a guest path");
-        fs::rename(&made, &moved).expect("the host must move it");
-        fs::create_dir_all(made.join("d0")).expect("the host must make another");
-        fs::write(made.join("d0/note.txt"), "other").expect("the other file must be written");
+        fs::rename(&from, &to).expect("the host must move it");
+        fs::create_dir_all(from.join("d0")).expect("the host must make another");
+        fs::write(from.join("d0/note.txt"), "other").expect("the other file must be written");
         let read = OpenHow {
             read: true,
             ..OpenHow::default()

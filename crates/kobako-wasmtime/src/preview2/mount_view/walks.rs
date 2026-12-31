@@ -595,9 +595,9 @@ fn a_mount_whose_policy_refuses_its_root_still_reads_beneath_it() {
     let policy = Arc::new(RefusesTheRoot::default());
     let mut guest = Guest::new(&[judged(file_and_directory(), Access::Read, policy.clone())]);
     let read = guest.read_file("file.txt");
-    let asked = policy.0.lock().unwrap().clone();
+    let paths = policy.0.lock().unwrap().clone();
     assert_eq!(
-        (read, asked),
+        (read, paths),
         (Ok(b"granted".to_vec()), vec!["/file.txt".to_owned()]),
         "open-at of a file beneath a Mount whose Policy refuses its root, through \
          wasi:filesystem, must read the file and ask the Policy only about it, as a Linux task \

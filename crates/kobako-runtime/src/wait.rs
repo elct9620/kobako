@@ -403,22 +403,22 @@ mod tests {
     #[test]
     fn a_poll_sleeps_only_to_its_end_once_a_wake_moves_it_earlier() {
         let queue = Arc::new(WaitQueueHead::default());
-        let moved = Arc::new(Mutex::new(None::<Instant>));
+        let deadline = Arc::new(Mutex::new(None::<Instant>));
         let far = Instant::now() + Duration::from_secs(30);
         let waits = count_waits();
         let waker = {
-            let (queue, moved) = (queue.clone(), moved.clone());
+            let (queue, deadline) = (queue.clone(), deadline.clone());
             thread::spawn(move || {
                 wait_until("the poll waiting on its queue", || {
                     !queue.waiters().is_empty() && waits.load(Ordering::SeqCst) > 0
                 });
-                *moved.lock().unwrap() = Some(Instant::now() + Duration::from_millis(20));
+                *deadline.lock().unwrap() = Some(Instant::now() + Duration::from_millis(20));
                 queue.wake_up();
             })
         };
         let answer = within_max_wait(|| {
             do_poll(
-                || Some(moved.lock().unwrap().unwrap_or(far)),
+                || Some(deadline.lock().unwrap().unwrap_or(far)),
                 |table| {
                     poll_wait(&queue, table);
                     None::<()>

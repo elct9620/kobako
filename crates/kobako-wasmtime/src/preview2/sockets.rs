@@ -1534,16 +1534,16 @@ mod tests {
                 .into_answer()
                 .unwrap()
                 .expect("an address needs no endpoint to be looked up");
-            let mut answered = Vec::new();
+            let mut addresses = Vec::new();
             while let Some(address) = guest
                 .resolve_next_address(again(&stream))
                 .into_answer()
                 .unwrap()
                 .expect("an address answers at once, with no query")
             {
-                answered.push(ip_addr(address));
+                addresses.push(ip_addr(address));
             }
-            answered
+            addresses
         };
         assert_eq!(
             [
@@ -1584,8 +1584,8 @@ mod tests {
                 .resolve_addresses(again(&network), "localhost".to_string())
                 .into_answer()?
                 .expect("an endpoint names the name");
-            let answered = HostResolveAddressStream::subscribe(&mut guest, again(&stream))?;
-            guest.block(answered)?;
+            let pollable = HostResolveAddressStream::subscribe(&mut guest, again(&stream))?;
+            guest.block(pollable)?;
             let mut handed = Vec::new();
             while let Some(IpAddress::Ipv4(address)) = guest
                 .resolve_next_address(again(&stream))
@@ -3127,7 +3127,7 @@ mod tests {
     fn a_tcp_sockets_pollable_waits_only_on_its_connect() {
         let (mut guest, listener, stack) = guest_filling_host_send_buffer();
         let port = listener.local_addr().unwrap().port();
-        let answered = run_task(Some(Instant::now() + MAX_WAIT), || {
+        let result = run_task(Some(Instant::now() + MAX_WAIT), || {
             let network = guest.instance_network()?;
             let fresh = guest
                 .create_tcp_socket(IpAddressFamily::Ipv4)
@@ -3163,10 +3163,10 @@ mod tests {
             Ok::<_, wasmtime::Error>((idle_waits, waits.load(std::sync::atomic::Ordering::SeqCst)))
         });
         assert!(
-            matches!(answered, Ok((0, 0))),
+            matches!(result, Ok((0, 0))),
             "pollable.block on a fresh socket's subscribe, on a connected socket's whose stream \
              has no room, and again on the one taken while it connected, must answer without \
-             waiting; got {answered:?} as (Ok of) the waits each made"
+             waiting; got {result:?} as (Ok of) the waits each made"
         );
     }
 
@@ -3311,14 +3311,14 @@ mod tests {
     fn a_splice_moves_what_one_stream_holds_into_another() {
         let (mut guest, listener) = guest_and_listener();
         let port = listener.local_addr().unwrap().port();
-        let (moved, echoed) = run_task(Some(Instant::now() + MAX_WAIT), || {
+        let (len, echoed) = run_task(Some(Instant::now() + MAX_WAIT), || {
             let network = guest.instance_network()?;
             let (_, input, output) = connect_loopback(&mut guest, &network, port)?;
             let (mut peer, _) = listener.accept().unwrap();
             std::io::Write::write_all(&mut peer, b"abc")?;
-            let mut moved = 0;
-            while moved < 3 {
-                moved += guest
+            let mut len = 0;
+            while len < 3 {
+                len += guest
                     .blocking_splice(again(&output), again(&input), 64)
                     .into_answer()?
                     .expect("the bytes move");
@@ -3326,11 +3326,11 @@ mod tests {
             peer.set_read_timeout(Some(MAX_WAIT))?;
             let mut echoed = [0; 3];
             std::io::Read::read_exact(&mut peer, &mut echoed)?;
-            Ok::<_, wasmtime::Error>((moved, echoed))
+            Ok::<_, wasmtime::Error>((len, echoed))
         })
         .expect("the connect answers");
         assert_eq!(
-            (moved, &echoed),
+            (len, &echoed),
             (3, b"abc"),
             "output-stream.blocking-splice of a socket's input into its output, asking for more \
              than the three bytes its peer sent, must answer three and send them back"
