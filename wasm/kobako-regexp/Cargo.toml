@@ -28,7 +28,7 @@ beni = "0.33.0"
 # Pure-Rust regexp engine — the `regex` crate plus the backtracking
 # layer (backreferences, look-around) Ruby patterns reach for. `std`
 # only by default; `unicode` is opt-in.
-fancy-regex = { version = "0.21", default-features = false, features = ["std"] }
+fancy-regex = { version = "0.22", default-features = false, features = ["std"] }
 
 # The engine's own parser, for working out what a case-insensitive character
 # class holds. Its character tables follow the engine's features.
