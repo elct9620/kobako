@@ -211,8 +211,8 @@ fn exit_status_of(mrb: &beni::Mrb, exc: beni::Exception) -> Result<i32, beni::Er
     let status = if exc.is_exit() {
         i64::from(exc.exit_status(mrb)?)
     } else {
-        let held: Value = exc.ivar_get(mrb, c"@status")?;
-        Integer::from_value(held).map_or(0, |status| status.to_i64(mrb).unwrap_or(0))
+        let status: Value = exc.ivar_get(mrb, c"@status")?;
+        Integer::from_value(status).map_or(0, |status| status.to_i64(mrb).unwrap_or(0))
     };
     Ok((status & 0xff) as i32)
 }

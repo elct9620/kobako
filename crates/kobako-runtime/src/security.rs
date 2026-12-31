@@ -36,7 +36,7 @@ fn revalidate_path(path: &Path) -> Result<bool, Errno> {
     }
     for pair in chain.windows(2).rev() {
         let [name, above] = pair else { continue };
-        let _held = above.inode_lock_shared()?;
+        let _guard = above.inode_lock_shared()?;
         if !Arc::ptr_eq(&name.parent(), above) {
             return Err(Errno::WouldBlock);
         }

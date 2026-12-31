@@ -96,9 +96,9 @@ impl Stream {
 
     /// Takes what `value` holds from an earlier read.
     pub(crate) fn take_held(mrb: &Mrb, value: Value) -> Vec<u8> {
-        let mut held = Vec::new();
-        Self::update(mrb, value, |state| held = std::mem::take(&mut state.rbuf));
-        held
+        let mut bytes = Vec::new();
+        Self::update(mrb, value, |state| bytes = std::mem::take(&mut state.rbuf));
+        bytes
     }
 
     /// Holds `bytes` in front of what `value` already holds, for the next read.
@@ -266,7 +266,7 @@ fn io_initialize(mrb: &Mrb, self_: Value, _args: &[Value]) -> Result<(), Error> 
     let args = scan_args::<(i32,), (Option<Value>,), (), (), (), ()>(mrb)?;
     let (fd,) = args.required;
     let (mode,) = args.optional;
-    let Some(held) = SharedFd::of(fd) else {
+    let Some(shared_fd) = SharedFd::of(fd) else {
         return Err(argument_error(
             mrb,
             "kobako IO only supports fd 0 (stdin), fd 1 (stdout), fd 2 (stderr), or a file this guest opened",
@@ -274,7 +274,7 @@ fn io_initialize(mrb: &Mrb, self_: Value, _args: &[Value]) -> Result<(), Error> 
     };
 
     let Some(mode) = mode.filter(|mode| !mode.is_nil()) else {
-        point_at(mrb, self_, held, None, None);
+        point_at(mrb, self_, shared_fd, None, None);
         return Ok(());
     };
     let mode = if descriptors::is_stdout_or_stderr(fd) {
@@ -292,7 +292,7 @@ fn io_initialize(mrb: &Mrb, self_: Value, _args: &[Value]) -> Result<(), Error> 
         Some(flags)
     };
 
-    point_at(mrb, self_, held, mode, None);
+    point_at(mrb, self_, shared_fd, mode, None);
     Ok(())
 }
 

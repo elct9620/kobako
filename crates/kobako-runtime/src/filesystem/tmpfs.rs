@@ -445,9 +445,9 @@ impl Content {
         if size > self.pages.size() {
             return self.account(&(size..size), |pages| pages.grow(size));
         }
-        let held = self.pages.held_bytes();
+        let before = self.pages.held_bytes();
         self.pages.truncate(size);
-        self.space.bytes.give(held - self.pages.held_bytes());
+        self.space.bytes.give(before - self.pages.held_bytes());
         Ok(())
     }
 

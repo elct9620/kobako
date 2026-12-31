@@ -34,7 +34,7 @@ impl SeqLock {
     /// Run `write` with every reader overlapping it told to read again, as
     /// `write_seqlock` and `write_sequnlock` bracket a write.
     pub(crate) fn write<T>(&self, write: impl FnOnce() -> T) -> T {
-        let _held = self.writer.lock().unwrap_or_else(PoisonError::into_inner);
+        let _guard = self.writer.lock().unwrap_or_else(PoisonError::into_inner);
         self.sequence.fetch_add(1, Ordering::SeqCst);
         let _ends = WriteEnd(&self.sequence);
         write()
@@ -74,7 +74,7 @@ impl SeqLock {
                 return answer;
             }
         }
-        let _held = self.writer.lock().unwrap_or_else(PoisonError::into_inner);
+        let _guard = self.writer.lock().unwrap_or_else(PoisonError::into_inner);
         read()
     }
 }

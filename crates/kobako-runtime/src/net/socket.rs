@@ -153,9 +153,9 @@ pub(crate) struct BindHash {
     ports: Mutex<Ports>,
 }
 
-/// The ports held, and where the next search for a free one starts.
+/// The ports in use, and where the next search for a free one starts.
 struct Ports {
-    held: HashSet<u16>,
+    in_use: HashSet<u16>,
     next: u16,
 }
 
@@ -163,7 +163,7 @@ impl BindHash {
     pub(crate) fn new() -> Arc<Self> {
         Arc::new(Self {
             ports: Mutex::new(Ports {
-                held: HashSet::new(),
+                in_use: HashSet::new(),
                 next: *VIRTUAL_PORTS.start(),
             }),
         })
@@ -176,7 +176,7 @@ impl BindHash {
     /// `port` held for one socket, or `EADDRINUSE` while another holds it,
     /// as `inet_csk_get_port` and `udp_lib_get_port` find it taken.
     fn get_port(self: &Arc<Self>, port: u16) -> Result<BoundPort, Errno> {
-        if self.ports().held.insert(port) {
+        if self.ports().in_use.insert(port) {
             Ok(BoundPort {
                 hash: self.clone(),
                 port,
@@ -200,7 +200,7 @@ impl BindHash {
             } else {
                 port + 1
             };
-            if ports.held.insert(port) {
+            if ports.in_use.insert(port) {
                 ports.next = after;
                 return Some(BoundPort {
                     hash: self.clone(),
@@ -224,7 +224,7 @@ pub(crate) struct BoundPort {
 
 impl Drop for BoundPort {
     fn drop(&mut self) {
-        self.hash.ports().held.remove(&self.port);
+        self.hash.ports().in_use.remove(&self.port);
     }
 }
 

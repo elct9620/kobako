@@ -54,16 +54,16 @@ fn read_some(
     wait: Wait,
 ) -> Result<Poll<Option<Vec<u8>>>, Error> {
     match take_held(source, len) {
-        Some(held) => Ok(Poll::Ready(Some(held))),
+        Some(bytes) => Ok(Poll::Ready(Some(bytes))),
         None => source.receive(mrb, len, wait),
     }
 }
 
 /// Up to `len` of the bytes the buffer holds, `None` when it holds none.
 fn take_held(source: &dyn SocketIo, len: usize) -> Option<Vec<u8>> {
-    let mut held = source.io().rbuf.borrow_mut();
-    let take = held.len().min(len);
-    (take > 0).then(|| held.drain(..take).collect())
+    let mut rbuf = source.io().rbuf.borrow_mut();
+    let take = rbuf.len().min(len);
+    (take > 0).then(|| rbuf.drain(..take).collect())
 }
 
 /// Fill the buffer from the host when it holds nothing, as CRuby's
@@ -229,9 +229,9 @@ impl LineSource for SocketLines {
         if !ready_of(refill(mrb, source, Wait::Blocking)?) {
             return Ok(false);
         }
-        let mut held = source.io().rbuf.borrow_mut();
-        let taken = take(held.make_contiguous());
-        held.drain(..taken);
+        let mut rbuf = source.io().rbuf.borrow_mut();
+        let taken = take(rbuf.make_contiguous());
+        rbuf.drain(..taken);
         Ok(true)
     }
 }
@@ -319,8 +319,8 @@ fn socket_each_byte(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
 /// Put `bytes` back before what the buffer holds, for the next read to take
 /// first.
 fn push_back(source: &dyn SocketIo, bytes: &[u8]) {
-    let mut held = source.io().rbuf.borrow_mut();
-    bytes.iter().rev().for_each(|&byte| held.push_front(byte));
+    let mut rbuf = source.io().rbuf.borrow_mut();
+    bytes.iter().rev().for_each(|&byte| rbuf.push_front(byte));
 }
 
 /// `ungetc(string)` puts `string`, or the byte an Integer numbers, back for

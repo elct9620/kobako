@@ -11,7 +11,7 @@ use super::Errno;
 /// shares the count.
 #[derive(Clone, Debug, Default)]
 pub struct OpenFiles {
-    held: Arc<AtomicUsize>,
+    count: Arc<AtomicUsize>,
     limit: Option<usize>,
 }
 
@@ -19,7 +19,7 @@ impl OpenFiles {
     /// No file held yet, at most `limit` at once; `None` lifts the limit.
     pub fn new(limit: Option<usize>) -> Self {
         Self {
-            held: Arc::default(),
+            count: Arc::default(),
             limit,
         }
     }
@@ -27,7 +27,7 @@ impl OpenFiles {
     /// Whether one more would pass the limit.
     pub fn is_full(&self) -> bool {
         self.limit
-            .is_some_and(|limit| self.held.load(Ordering::SeqCst) >= limit)
+            .is_some_and(|limit| self.count.load(Ordering::SeqCst) >= limit)
     }
 
     /// Hold one more, refused as EMFILE at the limit, as `get_unused_fd_flags`
@@ -36,14 +36,14 @@ impl OpenFiles {
         if self.is_full() {
             Err(Errno::TooManyOpenFiles)
         } else {
-            self.held.fetch_add(1, Ordering::SeqCst);
+            self.count.fetch_add(1, Ordering::SeqCst);
             Ok(())
         }
     }
 
     /// Give one back, as closing a descriptor does.
     pub fn close(&self) {
-        self.held.fetch_sub(1, Ordering::SeqCst);
+        self.count.fetch_sub(1, Ordering::SeqCst);
     }
 }
 

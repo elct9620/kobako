@@ -701,7 +701,8 @@ impl Runtime {
         self.invoke(on_dispatch, on_held, recording, setup, entry, None)
     }
 
-    /// Run the guest as a process from `argv`, its standard streams on `held`.
+    /// Run the guest as a process from `argv`, its standard streams on
+    /// `child_pipes`.
     fn main(
         &self,
         on_dispatch: Value,
@@ -709,7 +710,7 @@ impl Runtime {
         recording: (bool, bool),
         setup: RArray,
         argv: Vec<String>,
-        held: &HeldPipes,
+        child_pipes: &HeldPipes,
     ) -> Result<RunOutput, MagnusError> {
         self.invoke(
             on_dispatch,
@@ -720,7 +721,7 @@ impl Runtime {
                 argv,
                 pipes: ChildPipes::default(),
             },
-            Some(held),
+            Some(child_pipes),
         )
     }
 
@@ -735,7 +736,7 @@ impl Runtime {
     /// the run has ended, so a run it starts is a run of its own, and a
     /// `throw` keeps its target across it.
     ///
-    /// A process takes the pipes it stands on from `held` once it is in
+    /// A process takes the pipes it stands on from `child_pipes` once it is in
     /// progress, so no fork finds them unmarked.
     fn invoke(
         &self,
@@ -744,7 +745,7 @@ impl Runtime {
         (sampled, content): (bool, bool),
         setup: RArray,
         mut entry: Entry,
-        held: Option<&HeldPipes>,
+        child_pipes: Option<&HeldPipes>,
     ) -> Result<RunOutput, MagnusError> {
         let ruby = Ruby::get().expect("Ruby thread");
         let yielder_stack = Arc::<bridge::YielderStack>::default();
@@ -768,8 +769,8 @@ impl Runtime {
                 let (egresses, egress_pins) = egress::to_grants(&ruby, setup.entry(2)?)?;
                 grants.extend(egresses);
                 pins.extend(egress_pins);
-                if let (Entry::Main { pipes, .. }, Some(held)) = (&mut entry, held) {
-                    *pipes = held.to_child_pipes();
+                if let (Entry::Main { pipes, .. }, Some(child_pipes)) = (&mut entry, child_pipes) {
+                    *pipes = child_pipes.to_child_pipes();
                 }
                 // The closure touches no Ruby VALUE (the runtime is magnus-free, and
                 // a guest→host dispatch, or a mount's block, comes back to this

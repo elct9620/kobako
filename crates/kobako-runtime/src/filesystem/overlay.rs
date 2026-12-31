@@ -213,10 +213,10 @@ impl InodeOperations for OverlayRegular {
         // The open's truncate never reached the upper's open, so the upper must
         // empty the file itself, and the view's open file is none of the upper's,
         // as `ovl_setattr` clears `ATTR_OPEN` and `ATTR_FILE`.
-        let held = real.inode_lock()?;
+        let guard = real.inode_lock()?;
         notify_change(
             &real,
-            &held,
+            &guard,
             &Iattr {
                 open: false,
                 file: None,
@@ -278,8 +278,8 @@ impl InodeOperations for Overlay {
     /// stays as it was.
     fn setattr(&self, dentry: &Dentry, attr: &Iattr) -> Result<(), Errno> {
         let upper = self.fs.upper_dir(&self.fs.dir(dentry)?)?;
-        let held = upper.dentry().inode_lock()?;
-        notify_change(upper.dentry(), &held, attr)
+        let guard = upper.dentry().inode_lock()?;
+        notify_change(upper.dentry(), &guard, attr)
     }
 
     /// The entry as a Layer spells it, as `ovl_lookup` hands

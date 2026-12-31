@@ -104,12 +104,12 @@ pub(crate) fn retry_after_gc<T, E>(
 /// descriptor leaves no failure for `retry_after_gc` to see, so it collects
 /// first.
 pub(crate) fn collect_descriptors(mrb: &Mrb) -> bool {
-    let held = descriptors::count_opened();
-    if held == 0 {
+    let before = descriptors::count_opened();
+    if before == 0 {
         return false;
     }
     mrb.gc_start();
-    descriptors::count_opened() < held
+    descriptors::count_opened() < before
 }
 
 /// Whether an open failed for want of a descriptor: `EMFILE` and `ENFILE` as

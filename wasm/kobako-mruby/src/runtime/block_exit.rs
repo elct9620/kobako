@@ -71,7 +71,7 @@ pub(crate) struct HeldRaises(InstanceCell<Raises>);
 struct Raises {
     /// How many yields the host sent, which numbers the next one.
     yields: u32,
-    held: VecDeque<(u32, Rooted)>,
+    exceptions: VecDeque<(u32, Rooted)>,
 }
 
 impl HeldRaises {
@@ -89,10 +89,12 @@ impl HeldRaises {
     pub(crate) fn hold(&self, mrb: &'static Mrb, seq: u32, exception: Value) {
         // SAFETY: see type doc.
         let raises = unsafe { &mut *self.0.get() };
-        if raises.held.len() == HELD_RAISES {
-            raises.held.pop_front();
+        if raises.exceptions.len() == HELD_RAISES {
+            raises.exceptions.pop_front();
         }
-        raises.held.push_back((seq, BoxValue::new(mrb, exception)));
+        raises
+            .exceptions
+            .push_back((seq, BoxValue::new(mrb, exception)));
     }
 
     /// Take what the block of the yield `seq` raised. A host that names no
@@ -101,8 +103,11 @@ impl HeldRaises {
         // SAFETY: see type doc.
         let raises = unsafe { &mut *self.0.get() };
         let seq = seq.unwrap_or(raises.yields.wrapping_sub(1));
-        let at = raises.held.iter().position(|(held, _)| *held == seq)?;
-        let (_, exception) = raises.held.remove(at)?;
+        let at = raises
+            .exceptions
+            .iter()
+            .position(|(number, _)| *number == seq)?;
+        let (_, exception) = raises.exceptions.remove(at)?;
         Some(*exception)
     }
 }
@@ -110,7 +115,7 @@ impl HeldRaises {
 /// What guest blocks raised, waiting for a Service to let one go.
 pub(crate) static BLOCK_RAISES: HeldRaises = HeldRaises(InstanceCell::new(Raises {
     yields: 0,
-    held: VecDeque::new(),
+    exceptions: VecDeque::new(),
 }));
 
 /// The `break` or `return` the most recent guest block of the innermost Call

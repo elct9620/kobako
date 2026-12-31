@@ -1648,12 +1648,12 @@ fn to_response(
     for (name, value) in headers {
         let key = mrb.str_new(name.to_ascii_lowercase().as_bytes())?;
         let values = match header.aref::<_, Value>(mrb, key)? {
-            held if held.is_nil() => {
+            values if values.is_nil() => {
                 let values = mrb.ary_new();
                 header.aset(mrb, key, values)?;
                 values
             }
-            held => RArray::try_convert(held, mrb)?,
+            values => RArray::try_convert(values, mrb)?,
         };
         values.push(mrb, mrb.str_new(&value)?.as_value())?;
     }

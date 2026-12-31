@@ -16,14 +16,14 @@ use crate::locking::RwSemaphoreGuard;
 /// the lock was reached through the entry, which a dentry never drops.
 pub(crate) fn notify_change(
     dentry: &Dentry,
-    held: &RwSemaphoreGuard,
+    guard: &RwSemaphoreGuard,
     attr: &Iattr,
 ) -> Result<(), Errno> {
     let inode = dentry
         .inode()
         .expect("a dentry whose entry is locked names it");
     debug_assert!(
-        inode.is_locked_by(held),
+        inode.is_locked_by(guard),
         "notify_change takes the guard of the entry's own lock"
     );
     let attr = Iattr {

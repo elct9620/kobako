@@ -315,8 +315,8 @@ pub(crate) fn start_creating(
     name: &str,
 ) -> Result<(RwSemaphoreGuard, Arc<Dentry>), Errno> {
     lookup_one_common(cred, sb, parent, name)?;
-    let held = parent.inode_lock()?;
-    Ok((held, __lookup_slow(sb, parent, name)?))
+    let guard = parent.inode_lock()?;
+    Ok((guard, __lookup_slow(sb, parent, name)?))
 }
 
 /// `parent` held exclusive and the dentry of what stands at `name` in it, for a
@@ -328,15 +328,15 @@ pub(crate) fn start_removing(
     parent: &Arc<Dentry>,
     name: &str,
 ) -> Result<(RwSemaphoreGuard, Arc<Dentry>), Errno> {
-    let (held, child) = start_creating(cred, sb, parent, name)?;
+    let (guard, child) = start_creating(cred, sb, parent, name)?;
     child.inode().ok_or(Errno::NotFound)?;
-    Ok((held, child))
+    Ok((guard, child))
 }
 
 /// The dentry of `name` in `parent` for a walk passing through, holding that
 /// directory's lock shared only to find it, as Linux's `lookup_slow` does.
 fn lookup_slow(sb: &SuperBlock, parent: &Arc<Dentry>, name: &str) -> Result<Arc<Dentry>, Errno> {
-    let _held = parent.inode_lock_shared()?;
+    let _guard = parent.inode_lock_shared()?;
     __lookup_slow(sb, parent, name)
 }
 
@@ -637,7 +637,7 @@ impl Nameidata {
             Err(Errno::ReadOnlyFilesystem)
         };
         let dir = self.dentry().clone();
-        let _held = if how.create {
+        let _guard = if how.create {
             dir.inode_lock()?
         } else {
             dir.inode_lock_shared()?
@@ -988,10 +988,10 @@ fn do_open(
     };
     if truncate {
         nd.cred.security_file_truncate(&security)?;
-        let held = child.inode_lock()?;
+        let guard = child.inode_lock()?;
         notify_change(
             &child,
-            &held,
+            &guard,
             &Iattr::open_truncate().through(f_op.as_ref()),
         )?;
     }
@@ -1041,10 +1041,10 @@ pub fn filename_linkat(
             let old = filename_lookup(cred, old_start, old_path, follow)?;
             let target = old.path()?;
             let mut new = filename_parentat(cred, new_start, new_path)?;
-            let (held, child) = filename_create(&mut new, false)?;
-            Ok((old, target, new, (held, child)))
+            let (guard, child) = filename_create(&mut new, false)?;
+            Ok((old, target, new, (guard, child)))
         },
-        |(old, target, new, (_held, child))| {
+        |(old, target, new, (_guard, child))| {
             if !Arc::ptr_eq(&old.mnt, &new.mnt) {
                 return Err(Errno::CrossesDevices);
             }
@@ -1068,10 +1068,10 @@ pub fn filename_symlinkat(
     retry_estale(
         || {
             let mut nd = filename_parentat(cred, start, path)?;
-            let (held, child) = filename_create(&mut nd, false)?;
-            Ok((nd, (held, child)))
+            let (guard, child) = filename_create(&mut nd, false)?;
+            Ok((nd, (guard, child)))
         },
-        |(nd, (_held, child))| {
+        |(nd, (_guard, child))| {
             with_security_path(&nd.mnt, &child, |path| cred.security_path_symlink(path))?;
             vfs_symlink(cred, nd.mnt.sb(), nd.dentry(), &child, target)
         },
@@ -1091,7 +1091,7 @@ fn filename_create(
         return Err(Errno::AlreadyExists);
     }
     let write = nd.mnt.mnt_want_write();
-    let held = nd.dentry().inode_lock()?;
+    let guard = nd.dentry().inode_lock()?;
     let child = nd.lookup_last_locked()?;
     if child.inode().is_some() {
         return Err(Errno::AlreadyExists);
@@ -1100,16 +1100,16 @@ fn filename_create(
         return Err(Errno::NotFound);
     }
     write?;
-    Ok((held, child))
+    Ok((guard, child))
 }
 
 /// Hold the directory a name is removed from and take the name's dentry, as
 /// Linux's `start_dirop` does before any security hook is asked.
 fn start_dirop(nd: &mut Nameidata) -> Result<(RwSemaphoreGuard, Arc<Dentry>), Errno> {
-    let held = nd.dentry().inode_lock()?;
+    let guard = nd.dentry().inode_lock()?;
     let child = nd.lookup_last_locked()?;
     match child.inode() {
-        Some(_) => Ok((held, child)),
+        Some(_) => Ok((guard, child)),
         None => Err(Errno::NotFound),
     }
 }
@@ -1120,10 +1120,10 @@ pub fn filename_mkdirat(cred: &Arc<Cred>, start: &impl Start, path: &str) -> Res
     retry_estale(
         || {
             let mut nd = filename_parentat(cred, start, path)?;
-            let (held, child) = filename_create(&mut nd, true)?;
-            Ok((nd, (held, child)))
+            let (guard, child) = filename_create(&mut nd, true)?;
+            Ok((nd, (guard, child)))
         },
-        |(nd, (_held, child))| {
+        |(nd, (_guard, child))| {
             with_security_path(&nd.mnt, &child, |path| cred.security_path_mkdir(path))?;
             vfs_mkdir(cred, nd.mnt.sb(), nd.dentry(), &child)
         },
@@ -1142,7 +1142,7 @@ pub fn filename_rmdir(cred: &Arc<Cred>, start: &impl Start, path: &str) -> Resul
                 LastType::DotDot => return Err(Errno::DirectoryNotEmpty),
             }
             nd.mnt.mnt_want_write()?;
-            let (_held, child) = start_dirop(&mut nd)?;
+            let (_guard, child) = start_dirop(&mut nd)?;
             with_security_path(&nd.mnt, &child, |path| cred.security_path_rmdir(path))?;
             vfs_rmdir(cred, nd.mnt.sb(), nd.dentry(), &child)
         },
@@ -1160,7 +1160,7 @@ pub fn filename_unlinkat(cred: &Arc<Cred>, start: &impl Start, path: &str) -> Re
                 return Err(Errno::IsADirectory);
             }
             nd.mnt.mnt_want_write()?;
-            let (_held, child) = start_dirop(&mut nd)?;
+            let (_guard, child) = start_dirop(&mut nd)?;
             if nd.trailing_slash {
                 return Err(match child.file_type() {
                     Ok(FileType::Dir) => Errno::IsADirectory,
@@ -1246,7 +1246,7 @@ fn lock_rename(
 /// under them, as Linux's `struct renamedata` carries a move once
 /// `start_renaming` returns.
 pub(crate) struct RenameData {
-    pub(crate) _held: Vec<RwSemaphoreGuard>,
+    pub(crate) _guards: Vec<RwSemaphoreGuard>,
     pub(crate) old_parent: Arc<Dentry>,
     pub(crate) old_dentry: Arc<Dentry>,
     pub(crate) new_parent: Arc<Dentry>,
@@ -1267,7 +1267,7 @@ pub(crate) fn __start_renaming(
     (new_dir, new_name): (&Arc<Dentry>, &str),
     flags: Option<RenameFlag>,
 ) -> Result<RenameData, Errno> {
-    let _held = lock_rename(sb, old_dir, new_dir)?;
+    let _guards = lock_rename(sb, old_dir, new_dir)?;
     let old_dentry = lookup_one_qstr_excl(sb, old_dir, old_name)?;
     old_dentry.file_type()?;
     let new_dentry = lookup_one_qstr_excl(sb, new_dir, new_name)?;
@@ -1286,7 +1286,7 @@ pub(crate) fn __start_renaming(
         });
     }
     Ok(RenameData {
-        _held,
+        _guards,
         old_parent: old_dir.clone(),
         old_dentry,
         new_parent: new_dir.clone(),
@@ -1368,7 +1368,7 @@ pub(crate) fn vfs_rename(cred: &Cred, sb: &SuperBlock, rd: &RenameData) -> Resul
             inode_permission(cred, sb, new, Mask::WRITE)?;
         }
     }
-    let _held = lock_moved(
+    let _guards = lock_moved(
         (old, is_dir),
         (new, target == Some(FileType::Dir)),
         Arc::ptr_eq(old_dir, new_dir),
@@ -1510,7 +1510,7 @@ fn vfs_link(
     if old.file_type()? == FileType::Dir {
         return Err(Errno::NotPermitted);
     }
-    let _held = old.inode_lock()?;
+    let _guard = old.inode_lock()?;
     if old.getattr()?.nlink == 0 {
         return Err(Errno::NotFound);
     }
