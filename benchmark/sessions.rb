@@ -73,9 +73,9 @@ module Kobako
         Kobako::Sandbox.new(sample_rate: 0).eval("nil")
         GC.start
         before = Host.footprint
-        held = Array.new(count) { Kobako::Sandbox.new(sample_rate: 0).tap { |sandbox| sandbox.eval("nil") } }
+        sandboxes = Array.new(count) { Kobako::Sandbox.new(sample_rate: 0).tap { |sandbox| sandbox.eval("nil") } }
         GC.start
-        { "footprint" => (Host.footprint - before).to_f / held.size }
+        { "footprint" => (Host.footprint - before).to_f / sandboxes.size }
       end
 
       # Run +script+ once on each of +sandboxes+, all at once, one Thread

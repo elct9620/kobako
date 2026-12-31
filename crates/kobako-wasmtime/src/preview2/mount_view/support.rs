@@ -479,14 +479,14 @@ impl Hook for ReusesInodes {
     /// beyond that only where a descriptor holds it too.
     fn rmdir(&self, inner: &dyn InodeOperations, dentry: &Dentry) -> Result<(), Errno> {
         let removed = inner.rmdir(dentry);
-        let held = self
+        let open_dirs = self
             .found
             .lock()
             .unwrap()
             .iter()
             .filter(|dir| dir.strong_count() > 0)
             .count();
-        if removed.is_ok() && dentry.name() == "dir" && held > 1 {
+        if removed.is_ok() && dentry.name() == "dir" && open_dirs > 1 {
             self.removed_while_open.fetch_add(1, Ordering::SeqCst);
         }
         removed

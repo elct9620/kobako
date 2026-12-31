@@ -21,9 +21,9 @@ class TestE2EForkUnderWay < Minitest::Test
     end
     ChildHandshake.wait_until("the second run never waited on the fork") { waiting.stat(:waiting_runs) == 2 }
     interrupted.raise(ArgumentError, "stop")
-    held = run.alive?
+    alive = run.alive?
     $resume << 1
-    print [held, beside, interrupted.value, forking.value, run.value].inspect
+    print [alive, beside, interrupted.value, forking.value, run.value].inspect
   RUBY
 
   # @behavior S-249

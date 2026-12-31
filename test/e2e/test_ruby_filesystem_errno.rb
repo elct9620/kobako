@@ -126,7 +126,7 @@ class TestE2ERubyFilesystemErrno < Minitest::Test
     end
   end
 
-  HOLDS_ONE_OPEN = 'held = File.open("/held/a"); begin; %s; rescue Errno::EIO; held.closed?; end'
+  HOLDS_ONE_OPEN = 'file = File.open("/held/a"); begin; %s; rescue Errno::EIO; file.closed?; end'
 
   # A failure for want of a descriptor reads as EIO too, which the guest asks
   # past once a file it let go of closed.

@@ -115,11 +115,11 @@ module Kobako
     def test_a_compile_holds_up_no_other_invocation
       before = @table.entries
       second = AnswersCompiles.new(["unused"])
-      held = HoldsCompile.new(@table)
+      compile = HoldsCompile.new(@table)
 
       @table.compile(&second)
       during = @table.entries
-      held.release
+      compile.release
 
       assert_equal [[], before], [second.requests, during],
                    "an invocation beginning while another compiles the snippets must replay the source " \

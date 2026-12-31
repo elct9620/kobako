@@ -3485,16 +3485,16 @@ mod tests {
             call::<(i32,), (i32,)>(&mut store, &instance, "grow", (pages,)),
             Ok((before,)) if before >= 0
         );
-        let held = store
+        let queue_len = store
             .data_mut()
             .read(again(&input), 64 * 1024)
             .into_answer()
             .unwrap()
             .map_or(0, |bytes| bytes.len());
         assert!(
-            grown && held > 0,
+            grown && queue_len > 0,
             "a guest whose socket queue holds bytes its peer sent must still grow its memory by \
-             its whole 1 MiB memory_limit; grown {grown}, the queue held {held} bytes"
+             its whole 1 MiB memory_limit; grown {grown}, the queue held {queue_len} bytes"
         );
     }
 

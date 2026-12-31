@@ -1161,7 +1161,7 @@ mod tests {
             std::thread::sleep(Duration::from_millis(1));
         }
         file.poll(None);
-        let held = sock.state().receive_queue.len();
+        let queue_len = sock.state().receive_queue.len();
         let mut got = Vec::new();
         let mut buf = [0; 4096];
         while got.len() < expected.len() && started.elapsed() < Duration::from_secs(10) {
@@ -1173,9 +1173,9 @@ mod tests {
         }
         writer.join().unwrap().expect("the peer writes");
         assert!(
-            held == rcvbuf && got == expected,
+            queue_len == rcvbuf && got == expected,
             "a 1 MiB stream the guest has not read must queue no more than its {rcvbuf}-byte \
-             receive buffer, then reach the guest whole and in order; held {held}, got {} bytes",
+             receive buffer, then reach the guest whole and in order; held {queue_len}, got {} bytes",
             got.len()
         );
     }
@@ -1455,9 +1455,9 @@ mod tests {
         let set = (get(SockOpt::RcvBuf), get(SockOpt::SndBuf), sock.send_room());
         peer.write_all(&[7; 10_000]).expect("the peer writes");
         wait_for(|table| file.poll(table), PollMask::IN);
-        let held = sock.state().receive_queue.len();
+        let queue_len = sock.state().receive_queue.len();
         assert_eq!(
-            (defaults, capped, set, held <= 2304),
+            (defaults, capped, set, queue_len <= 2304),
             (
                 (MAX_SOCKET_BUFFER, MAX_SOCKET_BUFFER),
                 MAX_SOCKET_BUFFER,
@@ -1466,7 +1466,7 @@ mod tests {
             ),
             "SO_RCVBUF and SO_SNDBUF must double a size as Linux does, within the socket's \
              cap and above Linux's least, and the queues must hold no more than they \
-             say; the receive queue held {held}"
+             say; the receive queue held {queue_len}"
         );
     }
 
@@ -2265,11 +2265,11 @@ mod tests {
         state.inet.charge = try_charge_each(vec![process.clone()]).map(Arc::new);
         drop(state);
         sock.exit_within(&OpenConnections::new(None));
-        let held = is_full();
+        let full = is_full();
         read_out(&mut peer);
         let given_back = crate::sched::testing::holds_within_max_wait(|| !is_full());
         assert_eq!(
-            (held, given_back),
+            (full, given_back),
             (true, true),
             "a connection still sending as its Invocation ends must count against the process's \
              open connection limit until its peer read every byte, then give its place back"
@@ -2291,7 +2291,7 @@ mod tests {
             state.receive_queue.push(b"after the close");
         }
         sock.pump_and_wake(sock.state());
-        let held = {
+        let state = {
             let state = sock.state();
             (state.orphan.is_some(), state.host.is_some(), state.fin_sent)
         };
@@ -2304,7 +2304,7 @@ mod tests {
             }
         };
         assert_eq!(
-            (held, read),
+            (state, read),
             ((false, false, false), Err(io::ErrorKind::ConnectionReset)),
             "a released socket its peer sends to must reset the connection with no clean end \
              before it, so the peer reads a reset, and let go of itself, bytes still queued or \

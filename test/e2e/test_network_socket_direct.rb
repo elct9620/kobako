@@ -20,13 +20,13 @@ class TestE2ENetworkSocketDirect < Minitest::Test
     written = socket.syswrite("\\r\\n")
     IO.select([socket])
     first = [written, socket.recv(2), socket.sysread(2), socket.getc]
-    held = [outcome.call { socket.recv(1) }, outcome.call { socket.sysread(1) }, socket.read]
+    rbuf_answers = [outcome.call { socket.recv(1) }, outcome.call { socket.sysread(1) }, socket.read]
     ended = [socket.recv(5), outcome.call { socket.sysread(1) }]
     udp = UDPSocket.new
     udp.connect("127.0.0.1", %<udp>d)
     udp.send("x", 0)
     IO.select([udp])
-    [first, held, ended, [udp.getc, outcome.call { udp.recv(10) }, outcome.call { udp.recvfrom(10) }]]
+    [first, rbuf_answers, ended, [udp.getc, outcome.call { udp.recv(10) }, outcome.call { udp.recvfrom(10) }]]
   RUBY
 
   DIRECT_ANSWERS = [

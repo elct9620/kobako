@@ -359,9 +359,9 @@ fn a_process_past_its_timeout_fails_its_status() {
         .spawn()
         .expect("the process starts");
     let status = within("the process's end past its timeout", move || {
-        let held = child.stdin.take();
+        let stdin = child.stdin.take();
         let status = child.wait().expect("the run started");
-        drop(held);
+        drop(stdin);
         status
     });
 

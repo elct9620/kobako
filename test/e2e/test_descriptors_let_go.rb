@@ -19,11 +19,11 @@ class TestE2EDescriptorsLetGo < Minitest::Test
 
   # Open files until one is refused, then let go of them all.
   FILL = <<~RUBY
-    held = []
+    files = []
     begin
-      loop { held << File.open("/m/a") }
+      loop { files << File.open("/m/a") }
     rescue Errno::EIO
-      held = nil
+      files = nil
     end
   RUBY
 

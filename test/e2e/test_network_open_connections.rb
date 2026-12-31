@@ -33,15 +33,15 @@ class TestE2ENetworkOpenConnections < Minitest::Test
   # What a lookup of next.test answers while another invocation's lookup of
   # slow.test waits on the Mock's hold, then what the held one answers.
   def lookups_beside_a_held_one(mock, sandbox)
-    held = nil
+    thread = nil
     beside = mock.hold("slow.test") do
-      held = Thread.new { lookup(sandbox, "slow.test") }
+      thread = Thread.new { lookup(sandbox, "slow.test") }
       wait_until("the held lookup of slow.test never reached the Mock, so its run failed or never asked") do
-        mock.lookups.include?("slow.test") || !held.alive?
+        mock.lookups.include?("slow.test") || !thread.alive?
       end
       lookup(sandbox, "next.test")
     end
-    [beside, held.value]
+    [beside, thread.value]
   end
 
   # @behavior NW-218

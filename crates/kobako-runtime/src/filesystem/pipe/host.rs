@@ -824,7 +824,7 @@ mod tests {
                 file
             }),
         );
-        let holding = file.poll(None);
+        let readable = file.poll(None);
         let mut buf = [0; 8];
         let _ = file.read(&mut buf);
         let drained = file.poll(None);
@@ -842,7 +842,7 @@ mod tests {
             }),
         );
         assert_eq!(
-            (holding, drained, refused),
+            (readable, drained, refused),
             (
                 PollMask::IN | PollMask::HUP,
                 PollMask::HUP,

@@ -2313,14 +2313,19 @@ mod tests {
             counts.load(Ordering::SeqCst) > 0
         });
         fs.answers.store(true, Ordering::SeqCst);
-        let held = [
+        let answers = [
             crate::sched::testing::join("the first walk on b", looking),
             crate::sched::testing::join("the second walk on b", waiting),
         ];
         assert_eq!(
             (
-                held.iter()
-                    .map(|held| held.as_ref().is_ok_and(|held| Arc::ptr_eq(held, &first)))
+                answers
+                    .iter()
+                    .map(|answer| {
+                        answer
+                            .as_ref()
+                            .is_ok_and(|dentry| Arc::ptr_eq(dentry, &first))
+                    })
                     .collect::<Vec<_>>(),
                 fs.asked.load(Ordering::SeqCst)
             ),
@@ -2738,7 +2743,7 @@ mod tests {
         }
 
         fn open(&self, dentry: &Dentry, how: &OpenHow) -> Result<Box<dyn FileOperations>, Errno> {
-            let _held = dentry.parent().inode_lock()?;
+            let _guard = dentry.parent().inode_lock()?;
             self.0.open(dentry, how)
         }
     }
@@ -3733,7 +3738,7 @@ mod tests {
                 "the file must be made"
             );
         });
-        let _held =
+        let _file =
             vfs::kern_path::filp_open(&cred, &root, "file", &how).expect("the file must stand");
         let moved = asked(&|| {
             vfs::filename_renameat2(&cred, &root, "file", &root, "moved").expect("the move")
@@ -4259,12 +4264,12 @@ mod tests {
             ..RunsHooks::default()
         });
         let root = root_of(Filesystem::new(hooked.clone()).expect("the instance must stand"));
-        let held = dir_at(&root, "d");
+        let dir = dir_at(&root, "d");
         hooked.stale.store(true, Ordering::SeqCst);
         vfs::filename_unlinkat(&Arc::default(), &root, "d/keep").expect("the file must go");
         vfs::filename_rmdir(&Arc::default(), &root, "d").expect("the directory must go");
         assert!(
-            !held.dentry().is_deaddir(),
+            !dir.dentry().is_deaddir(),
             "vfs::filename_rmdir of a name whose held dentry DentryOperations::revalidate answers stale must \
              leave that dentry alive"
         );
@@ -4766,11 +4771,11 @@ mod tests {
         let wrapped = Wrap::new(Arc::new(tmpfs), hook.clone());
         let root = root_of(Filesystem::new(wrapped).expect("the instance must stand"));
         let _ = hook.root.set(root.clone());
-        let held = reach(&root, "d").expect("d is reached");
+        let dir = reach(&root, "d").expect("d is reached");
         let stale = reach(&root, "d").map(|_| ());
         let moved = reach(&root, "c").expect("c is reached where d moved");
         assert_eq!(
-            (stale, Arc::ptr_eq(&held, &moved)),
+            (stale, Arc::ptr_eq(&dir, &moved)),
             (Err(Errno::NotFound), true),
             "vfs::filename_lookup of `d` finding it stale while vfs::filename_renameat2 moves it \
              to `c` must leave its dentry at `c`, as lookup_fast retries once d_seq moved"
@@ -5749,7 +5754,7 @@ mod tests {
         use std::time::Instant;
 
         let root = root_of(Filesystem::new(Tmpfs::new()).expect("the instance must stand"));
-        let held = root.dentry().inode_lock().expect("the test holds the root");
+        let guard = root.dentry().inode_lock().expect("the test holds the root");
         let past_deadline = {
             let root = root.clone();
             thread::spawn(move || {
@@ -5777,7 +5782,7 @@ mod tests {
         crate::sched::testing::wait_until("both waits ending", || {
             past_deadline.is_finished() && interrupted.is_finished()
         });
-        drop(held);
+        drop(guard);
         assert_eq!(
             (
                 past_deadline.join().expect("the wait must not panic"),
@@ -5796,7 +5801,7 @@ mod tests {
         use crate::sched::{Task, run_task};
 
         let root = root_of(Filesystem::new(Tmpfs::new()).expect("the instance must stand"));
-        let held = root.dentry().inode_lock().expect("the test holds the root");
+        let guard = root.dentry().inode_lock().expect("the test holds the root");
         let (task, tasked) = mpsc::channel();
         let waiting = thread::spawn(move || {
             let woken = count_signals();
@@ -5814,7 +5819,7 @@ mod tests {
             woken.load(Ordering::SeqCst) > 0
         });
         let woke_early = waiting.is_finished();
-        drop(held);
+        drop(guard);
         assert_eq!(
             (woke_early, join("the signalled wait", waiting)),
             (false, Ok(())),

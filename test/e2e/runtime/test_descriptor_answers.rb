@@ -38,10 +38,10 @@ class TestE2ERuntimeDescriptorAnswers < Minitest::Test
   RUBY
 
   LOWEST_CLOSED_NUMBER = <<~RUBY
-    held = (1..4).map { |i| File.open("/data/held\#{i}", "w") }
-    numbers = held.map(&:fileno)
-    held[0].close
-    held[2].close
+    first_files = (1..4).map { |i| File.open("/data/held\#{i}", "w") }
+    numbers = first_files.map(&:fileno)
+    first_files[0].close
+    first_files[2].close
     files = (1..3).map { |i| File.open("/data/new\#{i}", "w") }
     opened = files.map(&:fileno)
     [opened[0] == numbers[0], opened[1] == numbers[2], opened[2] > numbers.max]

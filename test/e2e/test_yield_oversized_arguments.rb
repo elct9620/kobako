@@ -37,8 +37,8 @@ class TestE2EYieldOversizedArguments < Minitest::Test
   # @behavior T-397
   def test_a_refused_yield_argument_tells_the_guest_nothing_of_what_it_held
     read_message = "begin; Probe::Yields.call { |x| x }; rescue => e; e.message; end"
-    held = [Credential.new(SECRET), { Credential.new(SECRET) => SECRET }, SECRET * (3 << 20)]
-    messages = held.map { |value| sandbox_yielding(value).eval(read_message).value }
+    values = [Credential.new(SECRET), { Credential.new(SECRET) => SECRET }, SECRET * (3 << 20)]
+    messages = values.map { |value| sandbox_yielding(value).eval(read_message).value }
 
     assert_equal ["value has no wire representation", "message exceeds the size limit"].map { |reason|
       "Service yielded a value the block cannot receive: #{reason}"

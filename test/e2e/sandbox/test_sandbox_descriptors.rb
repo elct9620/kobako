@@ -20,13 +20,13 @@ class TestE2ESandboxDescriptors < Minitest::Test
   CASE = <<~RUBY.freeze
     root = make_tree("b0", count: 300)
     sandboxed = Kobako::Sandbox.new(wasm_path: WASM).mount("/b0", Kobako::Filesystem::Bind.new(root))
-    held = []
+    files = []
     opened = sandboxed.eval(#{OPENS.inspect}).value
     begin
-      100.times { held << File.open(File::NULL) }
+      100.times { files << File.open(File::NULL) }
     rescue Errno::EMFILE
     end
-    print [opened, held.size].inspect
+    print [opened, files.size].inspect
   RUBY
 
   # @behavior S-248

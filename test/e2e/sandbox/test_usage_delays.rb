@@ -103,9 +103,9 @@ class TestSandboxUsageDelays < Minitest::Test
   # A run changing /data whose mount's block waits on +release+, holding the
   # directory, once the block has begun.
   def hold_directory(tmpfs, release)
-    holding = Queue.new
-    holder = Thread.new { on(tmpfs) { holding << true and release.pop }.eval('File.write("/data/new", "x")') }
-    holding.pop
+    queue = Queue.new
+    holder = Thread.new { on(tmpfs) { queue << true and release.pop }.eval('File.write("/data/new", "x")') }
+    queue.pop
     holder
   end
 

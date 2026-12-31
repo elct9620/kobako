@@ -157,9 +157,9 @@ mod tests {
     #[test]
     fn a_full_sandbox_opens_no_more_until_one_is_given_back() {
         let sandbox = OpenConnections::new(Some(2));
-        let held = [try_charge(&sandbox), try_charge(&sandbox)];
+        let charges = [try_charge(&sandbox), try_charge(&sandbox)];
         let full = try_charge(&sandbox).is_none();
-        drop(held);
+        drop(charges);
         assert!(
             full && try_charge(&sandbox).is_some(),
             "a Sandbox at its open connection limit must open no more until one is given back"
@@ -171,13 +171,13 @@ mod tests {
     fn a_full_process_opens_no_more_for_any_sandbox() {
         let process = OpenConnections::new(Some(2));
         let (first, second) = (OpenConnections::new(None), OpenConnections::new(None));
-        let held = [
+        let charges = [
             try_charge_within(&first, &process),
             try_charge_within(&first, &process),
         ];
         let refused = try_charge_within(&second, &process).is_none();
         let counted_while_refused = second.count.with(|count| count.unwrap_or(0));
-        drop(held);
+        drop(charges);
         assert!(
             refused && counted_while_refused == 0 && try_charge_within(&second, &process).is_some(),
             "a process at its limit must open no more for another Sandbox until one is given \
@@ -215,7 +215,7 @@ mod tests {
     fn a_lowered_limit_keeps_what_is_open_and_refuses_the_next() {
         let process = OpenConnections::new(Some(3));
         let sandbox = OpenConnections::new(None);
-        let held = [
+        let charges = [
             try_charge_within(&sandbox, &process),
             try_charge_within(&sandbox, &process),
         ];
@@ -224,7 +224,7 @@ mod tests {
         process.set_limit(None);
         let lifted = try_charge_within(&sandbox, &process).is_some();
         assert!(
-            held.iter().all(Option::is_some) && refused && lifted,
+            charges.iter().all(Option::is_some) && refused && lifted,
             "OpenConnections::set_limit below what is open must keep each one open and refuse \
              the next, and None must lift the limit"
         );

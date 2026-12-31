@@ -35,10 +35,10 @@ class TestE2EForkWaitingCount < Minitest::Test
     forking = pause_a_fork
     counts = Sync do |task|
       run = task.async { waiting.eval("1").value }
-      held = waiting.stat(:waiting_runs)
+      before = waiting.stat(:waiting_runs)
       run.stop
       run.wait
-      [held, waiting.stat(:waiting_runs)]
+      [before, waiting.stat(:waiting_runs)]
     end
     $resume << 1
     print [counts, forking.value, waiting.eval("2").value, fork_outcome].inspect

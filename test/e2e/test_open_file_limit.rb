@@ -10,12 +10,12 @@ class TestE2EOpenFileLimit < Minitest::Test
 
   # Hold every file opened until one is refused, answering how many opened.
   OPENS_UNTIL_A_REFUSAL = <<~RUBY
-    held = []
+    files = []
     begin
-      10.times { held << File.open("/data/note.txt") }
-      [held.size, :never_refused]
+      10.times { files << File.open("/data/note.txt") }
+      [files.size, :never_refused]
     rescue Errno::EIO
-      [held.size, :went_on]
+      [files.size, :went_on]
     end
   RUBY
 

@@ -179,13 +179,13 @@ mod tests {
     fn a_delete_as_another_kind_keeps_the_handle_and_its_file() {
         let mut table = Table::new(OpenFiles::new(Some(1)));
         let fd = table.reserve_file().expect("one file is left");
-        let held = table.install(fd, Held);
+        let handle = table.install(fd, Held);
         let wrong = table
-            .delete(Resource::<Other>::new_own(held.rep()))
+            .delete(Resource::<Other>::new_own(handle.rep()))
             .is_err();
-        let kept = table.get(&held).is_ok();
+        let kept = table.get(&handle).is_ok();
         let still_full = table.reserve_file().is_err();
-        let deleted = table.delete(held).is_ok();
+        let deleted = table.delete(handle).is_ok();
         let freed = table.reserve_file().is_ok();
         assert!(
             wrong && kept && still_full && deleted && freed,

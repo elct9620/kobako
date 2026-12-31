@@ -1838,8 +1838,8 @@ mod tests {
     // @behavior FS-094
     #[test]
     fn a_tmpfs_holds_each_entry_under_its_own_name() {
-        let held: Arc<Tmpfs> = Arc::new([("d/f", "x")].into_iter().collect());
-        let tmpfs = kern_path(held.clone());
+        let filesystem: Arc<Tmpfs> = Arc::new([("d/f", "x")].into_iter().collect());
+        let tmpfs = kern_path(filesystem.clone());
         for _ in 0..64 {
             tmpfs
                 .vfs_mkdir("n")
@@ -1851,9 +1851,9 @@ mod tests {
                 .rename("n", &tmpfs, "d")
                 .expect("the new directory must take the old name");
         }
-        let held = names(&held.dir);
+        let names = names(&filesystem.dir);
         assert_eq!(
-            (held, read_all(&tmpfs, &format!("{}f", "d/".repeat(65)))),
+            (names, read_all(&tmpfs, &format!("{}f", "d/".repeat(65)))),
             (
                 std::iter::repeat_n("d".to_string(), 65)
                     .chain(["f".to_string()])
@@ -2098,8 +2098,8 @@ mod tests {
         for path in ["gone", "replaced", "moved", "other"] {
             tmpfs.vfs_mkdir(path).expect("a directory must be made");
         }
-        let held = |path| tmpfs.open_dir(path).expect("the directory must open");
-        let (gone, replaced, moved) = (held("gone"), held("replaced"), held("moved"));
+        let open = |path| tmpfs.open_dir(path).expect("the directory must open");
+        let (gone, replaced, moved) = (open("gone"), open("replaced"), open("moved"));
         tmpfs.vfs_rmdir("gone").expect("the directory must go");
         tmpfs
             .rename("other", &tmpfs, "replaced")
@@ -2177,12 +2177,12 @@ mod tests {
             read: true,
             ..Default::default()
         };
-        let held = crate::vfs::kern_path::filp_open(&Arc::default(), &root, "a", &how)
+        let file = crate::vfs::kern_path::filp_open(&Arc::default(), &root, "a", &how)
             .unwrap_or_else(|_| panic!("the file must open"));
         let names = std::rc::Rc::new(std::cell::Cell::new(None));
         super::testing::on_leave({
             let names = names.clone();
-            move || names.set(Some(held.getattr().map(|found| found.nlink)))
+            move || names.set(Some(file.getattr().map(|found| found.nlink)))
         });
         crate::vfs::filename_renameat2(&Arc::default(), &root, "a", &root, "b")
             .expect("the move must land");

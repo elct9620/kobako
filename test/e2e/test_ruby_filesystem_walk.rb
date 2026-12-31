@@ -204,7 +204,7 @@ class TestE2ERubyFilesystemWalk < Minitest::Test
   def test_a_name_whose_kind_changed_is_found_afresh
     exists = Kobako::Sandbox.new(wasm_path: REAL_WASM)
                             .mount("/data", ChangesKind.new, access: :read)
-                            .eval('held = File.open("/data/dir/inner"); [File.exist?("/data/dir/inner"), held.read]')
+                            .eval('file = File.open("/data/dir/inner"); [File.exist?("/data/dir/inner"), file.read]')
                             .value
 
     assert_equal [false, "held"], exists,

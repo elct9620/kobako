@@ -580,7 +580,7 @@ mod tests {
         let (host_ttl, local) = host.expect("the socket holds its host socket");
         send_witnessed(&peer, local, [[1; 1000]; 4]);
         drain_host_socket(&sock);
-        let held = sock.state().receive_queue.len();
+        let queue_len = sock.state().receive_queue.len();
         assert_eq!(
             (
                 defaults,
@@ -588,7 +588,7 @@ mod tests {
                 host_ttl,
                 get(SockOpt::RcvBuf),
                 get(SockOpt::SndBuf),
-                held
+                queue_len
             ),
             (
                 (64, MAX_SOCKET_BUFFER, MAX_SOCKET_BUFFER),

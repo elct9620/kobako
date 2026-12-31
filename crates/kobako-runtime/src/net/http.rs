@@ -3052,12 +3052,12 @@ mod tests {
         let exchange = net
             .send(&cred, greeting_request(&format!("127.0.0.1:{port}")))
             .expect("an endpoint names the authority");
-        let mut held = 0;
+        let mut max_len = 0;
         let mut body = Vec::new();
         let mut buf = [0; 4096];
         let started = std::time::Instant::now();
         while body.len() < size && started.elapsed() < Duration::from_secs(10) {
-            held = held.max(exchange.state().body.len());
+            max_len = max_len.max(exchange.state().body.len());
             match exchange.read(&mut buf) {
                 Ok(0) => break,
                 Ok(n) => body.extend_from_slice(&buf[..n]),
@@ -3067,9 +3067,9 @@ mod tests {
         server.join().unwrap();
         let expected = (0..=250u8).cycle().take(size).collect::<Vec<_>>();
         assert!(
-            body == expected && held <= MAX_SOCKET_BUFFER,
+            body == expected && max_len <= MAX_SOCKET_BUFFER,
             "a response body four buffers long must reach the guest whole and in order, the body \
-             waiting for it never past one buffer, got {} bytes, holding up to {held}",
+             waiting for it never past one buffer, got {} bytes, holding up to {max_len}",
             body.len()
         );
     }
@@ -4081,7 +4081,7 @@ mod tests {
         crate::sched::testing::wait_until("a frame waiting for room in the body's buffer", || {
             exchange.state().frame.is_some()
         });
-        let held = {
+        let body_len = {
             let state = exchange.state();
             state.body.len() + state.frame.as_ref().map_or(0, Vec::len)
         };
@@ -4098,10 +4098,10 @@ mod tests {
         server.join().unwrap();
         let expected = (0..=250u8).cycle().take(size).collect::<Vec<_>>();
         assert!(
-            held <= MAX_SOCKET_BUFFER + MAX_READ_BUFFER && body == expected,
+            body_len <= MAX_SOCKET_BUFFER + MAX_READ_BUFFER && body == expected,
             "a 1 MiB body the guest has not read, under a 16 KiB memory_limit, must hold no \
              more than one socket buffer and one read, then reach the guest whole and in \
-             order; held {held}, got {} bytes",
+             order; held {body_len}, got {} bytes",
             body.len()
         );
     }
@@ -4112,7 +4112,7 @@ mod tests {
     impl Outbound for NeverAnswers {
         fn send_request(&self, request: OutgoingRequest, _: Connector) -> ResponseFuture {
             Box::pin(async move {
-                let _held = request;
+                let _request = request;
                 std::future::pending().await
             })
         }
@@ -4124,7 +4124,7 @@ mod tests {
     impl Outbound for DialsThenWaits {
         fn send_request(&self, request: OutgoingRequest, connector: Connector) -> ResponseFuture {
             Box::pin(async move {
-                let _held = request;
+                let _request = request;
                 let _connection = connector.dial().await?;
                 connector.finish_connect();
                 std::future::pending().await
@@ -4140,7 +4140,7 @@ mod tests {
         fn send_request(&self, request: OutgoingRequest, connector: Connector) -> ResponseFuture {
             let reads = self.0.clone();
             Box::pin(async move {
-                let _held = request;
+                let _request = request;
                 let mut connection = connector.dial().await?;
                 connector.finish_connect();
                 let mut byte = [0; 1];
@@ -4618,9 +4618,9 @@ mod tests {
             .peer
             .write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\nok")
             .unwrap();
-        let held = upload.write_whole();
+        let has_waited = upload.write_whole();
         assert_eq!(
-            (held, upload.flush_and_end()),
+            (has_waited, upload.flush_and_end()),
             (true, Upload::SIZE),
             "a flush of a 1 MiB request body its server has not read must wait while kobako \
              holds any of it, and the server must read every byte though the invocation ends \
@@ -4643,8 +4643,8 @@ mod tests {
             left.drain(..sent);
             upload.exchange.poll_sending();
             let state = lock(&upload.exchange.state);
-            let held = state.body.len() + state.frame.as_ref().map_or(0, Vec::len);
-            left.is_empty() && held == 100_000
+            let body_len = state.body.len() + state.frame.as_ref().map_or(0, Vec::len);
+            left.is_empty() && body_len == 100_000
         });
         drop(upload.peer);
         crate::sched::testing::wait_until(

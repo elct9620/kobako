@@ -82,6 +82,6 @@ pub(crate) fn count_waits() -> Arc<AtomicUsize> {
         );
     });
     let counts = Arc::<AtomicUsize>::default();
-    COUNTS.with(|held| *held.borrow_mut() = Some(counts.clone()));
+    COUNTS.with(|slot| *slot.borrow_mut() = Some(counts.clone()));
     counts
 }

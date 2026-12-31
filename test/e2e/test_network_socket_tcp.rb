@@ -11,9 +11,9 @@ class TestE2ENetworkSocketTcp < Minitest::Test
 
   CONNECTS = <<~RUBY
     plain = Socket.tcp("127.0.0.1", %<open>d)
-    held = nil
-    answered = Socket.tcp("127.0.0.1", %<open>d) do |socket|
-      held = socket
+    socket = nil
+    answered = Socket.tcp("127.0.0.1", %<open>d) do |sock|
+      socket = sock
       socket.closed?
     end
     refused = begin
@@ -31,7 +31,7 @@ class TestE2ENetworkSocketTcp < Minitest::Test
     rescue SystemCallError => e
       [e.class.to_s, e.message]
     end
-    [[plain.class.to_s, plain.closed?, plain.peeraddr[1]], answered, held.closed?, refused, past, stalled]
+    [[plain.class.to_s, plain.closed?, plain.peeraddr[1]], answered, socket.closed?, refused, past, stalled]
   RUBY
 
   # What CRuby's Socket.tcp raises for a lookup still waiting at its

@@ -40,7 +40,7 @@ module Kobako
       # +bytes+, while it keeps that result: the guest's memory the run grew
       # included. The bytes vary, so a system that compresses memory, as
       # macOS does, keeps them at their size.
-      def holding(bytes)
+      def result(bytes)
         sandbox = Workloads.code_mode_sandbox(0)
         Workloads.code_mode_eval(sandbox, "nil")
         GC.start

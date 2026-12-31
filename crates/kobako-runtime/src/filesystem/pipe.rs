@@ -191,11 +191,11 @@ mod tests {
         reader
             .read(&mut buf)
             .expect("a pipe holding bytes reads them");
-        let held = pipe.state().bytes.as_ptr();
+        let buffer = pipe.state().bytes.as_ptr();
         let taken = pipe.take_contents();
         assert_eq!(
             (taken.as_ptr(), taken, reader.read(&mut buf)),
-            (held, b"abcd".to_vec(), Ok(0)),
+            (buffer, b"abcd".to_vec(), Ok(0)),
             "a pipe's contents through take_contents must be the buffer its writes landed in, \
              leaving a pipe that reads nothing more"
         );
@@ -222,11 +222,11 @@ mod tests {
     // @behavior RT-217
     #[test]
     fn a_read_into_no_room_reads_nothing() {
-        let (mut holding, _) =
+        let (mut reader, _) =
             create_pipe_files(&PipeInodeInfo::from_bytes(b"a".to_vec()), &Arc::default());
         let mut byte = [0];
         assert_eq!(
-            (holding.read(&mut []), holding.read(&mut byte), byte),
+            (reader.read(&mut []), reader.read(&mut byte), byte),
             (Ok(0), Ok(1), *b"a"),
             "File::read of a pipe into no room must read nothing and leave its bytes for the next"
         );

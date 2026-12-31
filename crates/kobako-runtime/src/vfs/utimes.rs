@@ -76,7 +76,7 @@ mod tests {
     fn a_change_to_an_entry_holds_its_lock() {
         let mount = mount_of(tmpfs(), MountAccess::ReadWrite);
         let root = Path::root(mount.mnt());
-        let _held = root.dentry().inode_lock().expect("the lock must be free");
+        let _guard = root.dentry().inode_lock().expect("the lock must be free");
         assert_eq!(
             vfs_utimes(&Arc::default(), &root, &times()),
             Err(Errno::Deadlock),
@@ -100,7 +100,7 @@ mod tests {
         )
         .expect("the file opens to write");
         let dentry = file.path().dentry().clone();
-        let _held = dentry.inode_lock().expect("the lock must be free");
+        let _guard = dentry.inode_lock().expect("the lock must be free");
         assert_eq!(
             file.truncate(0),
             Err(Errno::Deadlock),

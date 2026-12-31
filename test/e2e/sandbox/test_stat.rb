@@ -10,7 +10,7 @@ class TestE2ESandboxStat < Minitest::Test
 
   def setup
     @tmpfs = Kobako::Filesystem::Tmpfs.new
-    @holding = Queue.new
+    @queue = Queue.new
     @release = Queue.new
   end
 
@@ -39,7 +39,7 @@ class TestE2ESandboxStat < Minitest::Test
   # holding the directory, once the block says it began.
   def hold_directory
     @holder = Thread.new { sandbox_on(holds: true).eval('File.write("/data/new", "x")') }
-    wait_until("the holder never reached its mount's block holding the directory") { !@holding.empty? }
+    wait_until("the holder never reached its mount's block holding the directory") { !@queue.empty? }
   end
 
   # A sandbox over the +Tmpfs+ at /data whose block, on a change when +holds+,
@@ -47,7 +47,7 @@ class TestE2ESandboxStat < Minitest::Test
   def sandbox_on(holds: false)
     Kobako::Sandbox.new(wasm_path: REAL_WASM).mount("/data", @tmpfs, access: :read_write) do |_path, access|
       if holds && access == :read_write
-        @holding << true
+        @queue << true
         @release.pop
       end
       true

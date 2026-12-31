@@ -17,11 +17,11 @@ class KobakoBenchHostTest < Minitest::Test
     GC.disable
     before = HOST.footprint
     refute_nil before, "macOS and Linux, where the benchmark runs, must report the memory a process holds of its own"
-    held = IO::Buffer.new(64 * 1024 * 1024, IO::Buffer::MAPPED).clear(1)
+    buffer = IO::Buffer.new(64 * 1024 * 1024, IO::Buffer::MAPPED).clear(1)
 
     assert_operator HOST.footprint - before, :>=, 32 * 1024 * 1024,
                     "writing 64 MiB must raise the memory the process holds of its own by most of it"
-    held.free
+    buffer.free
   ensure
     GC.enable
   end

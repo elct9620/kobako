@@ -43,7 +43,7 @@ class TestE2ENetworkUdpCruby < Minitest::Test
     reads << begin
       socket.recv(9)
     rescue IOError
-      :held
+      :io_error
     end
   RUBY
 
@@ -53,7 +53,7 @@ class TestE2ENetworkUdpCruby < Minitest::Test
     "socket.read_nonblock(2)" => %w[he hello],
     "socket.read(7)" => %w[hellohe hello],
     "socket.getc, socket.readpartial(9)" => %w[h ello hello],
-    "socket.getc, socket.read(6)" => ["h", "ellohe", :held]
+    "socket.getc, socket.read(6)" => ["h", "ellohe", :io_error]
   }.freeze
 
   # @behavior NW-095
@@ -106,9 +106,9 @@ class TestE2ENetworkUdpCruby < Minitest::Test
   end
 
   EXCESS_SOCKETS = <<~RUBY
-    held = []
+    sockets = []
     begin
-      20.times { held << UDPSocket.new }
+      20.times { sockets << UDPSocket.new }
       :all_opened
     rescue SystemCallError => e
       [e.class.to_s, e.message]

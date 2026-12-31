@@ -888,7 +888,7 @@ pub(crate) mod testing {
     pub(crate) fn count_waits() -> Arc<AtomicUsize> {
         PARKER.get_or_init(|| Box::new(CountsWaits));
         let counts = Arc::<AtomicUsize>::default();
-        COUNTS.with(|held| *held.borrow_mut() = Some(counts.clone()));
+        COUNTS.with(|slot| *slot.borrow_mut() = Some(counts.clone()));
         counts
     }
 
@@ -896,7 +896,7 @@ pub(crate) mod testing {
     /// sleeps on.
     pub(crate) fn count_signals() -> Arc<AtomicUsize> {
         let signals = Arc::<AtomicUsize>::default();
-        SIGNALS.with(|held| *held.borrow_mut() = Some(signals.clone()));
+        SIGNALS.with(|slot| *slot.borrow_mut() = Some(signals.clone()));
         signals
     }
 
