@@ -752,10 +752,10 @@ pub(crate) mod testing {
     /// Wait until `arrived`, sleeping a millisecond between looks so the thread
     /// awaited has the CPU, and fail the test with `what` past `MAX_WAIT`.
     pub(crate) fn wait_until(what: &str, mut arrived: impl FnMut() -> bool) {
-        let started = Instant::now();
+        let start = Instant::now();
         while !arrived() {
             assert!(
-                started.elapsed() < MAX_WAIT,
+                start.elapsed() < MAX_WAIT,
                 "{what} did not happen within {MAX_WAIT:?}"
             );
             std::thread::sleep(Duration::from_millis(1));
@@ -765,9 +765,9 @@ pub(crate) mod testing {
     /// Whether `holds` comes true within `MAX_WAIT`, looking as `wait_until`
     /// does, for a promise the test's own assertion states.
     pub(crate) fn holds_within_max_wait(mut holds: impl FnMut() -> bool) -> bool {
-        let started = Instant::now();
+        let start = Instant::now();
         while !holds() {
-            if started.elapsed() >= MAX_WAIT {
+            if start.elapsed() >= MAX_WAIT {
                 return false;
             }
             std::thread::sleep(Duration::from_millis(1));
@@ -977,8 +977,8 @@ mod tests {
         const SINCE_START: Duration = Duration::from_secs(60);
         let (ran, paused) = run_task(None, Some(SINCE_START / 2), None, || {
             let current = Task::current();
-            if let Some((started, _)) = current.state().cpu_timeout.as_mut() {
-                *started -= SINCE_START;
+            if let Some((start, _)) = current.state().cpu_timeout.as_mut() {
+                *start -= SINCE_START;
             }
             let ran = fatal_signal();
             current.state().pauses.total = SINCE_START;
@@ -1021,19 +1021,19 @@ mod tests {
 
     #[test]
     fn a_pause_inside_a_pause_counts_once() {
-        let started = Instant::now();
+        let start = Instant::now();
         let (_, pauses) = run_task(None, None, None, || {
             pause(|| pause(|| std::thread::sleep(NAP)))
         });
         assert!(
-            pauses.total <= started.elapsed(),
+            pauses.total <= start.elapsed(),
             "nested pauses must count the outermost once, never more than the run took"
         );
     }
 
     #[test]
     fn a_resume_inside_a_pause_counts_as_running() {
-        let started = Instant::now();
+        let start = Instant::now();
         let mut resumed = Duration::ZERO;
         let (_, pauses) = run_task(None, None, None, || {
             pause(|| {
@@ -1047,7 +1047,7 @@ mod tests {
                 });
             })
         });
-        let elapsed = started.elapsed();
+        let elapsed = start.elapsed();
         assert!(
             pauses.total >= NAP && pauses.total <= elapsed - resumed,
             "a run that resumed inside its pause must count only the paused part, \

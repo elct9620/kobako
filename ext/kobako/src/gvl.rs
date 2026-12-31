@@ -441,10 +441,10 @@ mod tests {
         let ruby = Ruby::get().unwrap();
         testing::kobako(&ruby);
         what_raises_nothing_is_pending();
-        let started = Instant::now();
+        let start = Instant::now();
         let (_, answer) = waits_made(&ruby, Duration::from_millis(10));
         assert_eq!(
-            (answer.ok(), started.elapsed() >= Duration::from_millis(10)),
+            (answer.ok(), start.elapsed() >= Duration::from_millis(10)),
             (Some(Ok(None)), true),
             "a wait begun while Ruby holds only what raises nothing for the Thread must go on \
              until its own end, and answer as a wait nothing woke"

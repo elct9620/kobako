@@ -1152,10 +1152,9 @@ mod tests {
         let expected = sent.clone();
         let writer = std::thread::spawn(move || peer.write_all(&sent));
         // Each poll moves what the host socket holds into the queue.
-        let started = std::time::Instant::now();
+        let start = std::time::Instant::now();
         let rcvbuf = sock.state().inet.buffers.rcvbuf;
-        while sock.state().receive_queue.len() < rcvbuf
-            && started.elapsed() < Duration::from_secs(10)
+        while sock.state().receive_queue.len() < rcvbuf && start.elapsed() < Duration::from_secs(10)
         {
             file.poll(None);
             std::thread::sleep(Duration::from_millis(1));
@@ -1164,7 +1163,7 @@ mod tests {
         let queue_len = sock.state().receive_queue.len();
         let mut got = Vec::new();
         let mut buf = [0; 4096];
-        while got.len() < expected.len() && started.elapsed() < Duration::from_secs(10) {
+        while got.len() < expected.len() && start.elapsed() < Duration::from_secs(10) {
             match sock.recvmsg(&mut buf) {
                 Ok((0, _)) => break,
                 Ok((n, _)) => got.extend_from_slice(&buf[..n]),
@@ -1587,9 +1586,9 @@ mod tests {
                 let sock = TcpSock::new(Arc::new(HostInet));
                 proto_connect(&net, &sock, to).expect("the ruleset admits the address");
                 let file = sock_alloc_file(sock.clone(), &Arc::default());
-                let started = std::time::Instant::now();
+                let start = std::time::Instant::now();
                 while sock.state().phase == Phase::Connecting
-                    && started.elapsed() < crate::sched::testing::MAX_WAIT
+                    && start.elapsed() < crate::sched::testing::MAX_WAIT
                 {
                     file.poll(None);
                     std::thread::sleep(Duration::from_millis(1));
@@ -1894,11 +1893,11 @@ mod tests {
     fn a_socket_its_peer_ended_reads_the_end_then_a_write_answers_the_reset() {
         let mut file = socket_reset_past_its_end();
         let read = file.read(&mut [0; 8]);
-        let started = std::time::Instant::now();
+        let start = std::time::Instant::now();
         let write = loop {
             match file.write(b"x") {
                 Ok(_) | Err(Errno::WouldBlock)
-                    if started.elapsed() < crate::sched::testing::MAX_WAIT =>
+                    if start.elapsed() < crate::sched::testing::MAX_WAIT =>
                 {
                     std::thread::sleep(Duration::from_millis(1));
                 }
@@ -2099,18 +2098,18 @@ mod tests {
     /// peer sends on.
     fn read_reset(peer: &mut std::net::TcpStream) -> (usize, Option<io::ErrorKind>) {
         let _ = peer.set_read_timeout(Some(Duration::from_millis(20)));
-        let started = Instant::now();
+        let start = Instant::now();
         let mut got = 0;
         loop {
-            let (more, ended) = read_out(peer);
+            let (more, kind) = read_out(peer);
             got += more;
-            match ended {
+            match kind {
                 Some(io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut)
-                    if started.elapsed() < crate::sched::testing::MAX_WAIT =>
+                    if start.elapsed() < crate::sched::testing::MAX_WAIT =>
                 {
                     let _ = peer.write(b"?");
                 }
-                ended => return (got, ended),
+                kind => return (got, kind),
             }
         }
     }
@@ -2177,18 +2176,18 @@ mod tests {
             .push(&vec![7; PAST_THE_HOSTS_BUFFERS]);
         drop(file);
         let deadline_of = |state: &State| state.orphan.as_ref().map(|orphan| orphan.deadline);
-        let ended = Instant::now();
+        let before = Instant::now();
         sock.exit_within(&orphans);
         let mut state = sock.state();
-        let has_whole_span = deadline_of(&state) >= Some(ended + TCP_ORPHAN_TIMEOUT);
+        let has_whole_span = deadline_of(&state) >= Some(before + TCP_ORPHAN_TIMEOUT);
         state.orphan.as_mut().unwrap().deadline = Instant::now();
         let queued = state.write_queue.len();
         let is_given_up = sock.has_timed_out(&mut state, queued + 1);
         drop(state);
         // The first room the peer makes may let the host take all the rest at
         // once, which ends the stream whole; short of that it reads a reset.
-        let (got, ended) = read_reset(&mut peer);
-        let missing = ended.is_none().then(|| sent - got);
+        let (got, kind) = read_reset(&mut peer);
+        let missing = kind.is_none().then(|| sent - got);
         let given_back = crate::sched::testing::holds_within_max_wait(|| {
             try_charge_each(vec![orphans.clone()]).is_some()
         });
@@ -2200,11 +2199,11 @@ mod tests {
         );
         assert!(
             matches!(
-                (ended, missing),
+                (kind, missing),
                 (Some(io::ErrorKind::ConnectionReset), None) | (None, Some(0))
             ),
             "a peer whose connection was given up must read a reset unless it has every byte, \
-             read {ended:?} with {missing:?} of {sent} bytes missing"
+             read {kind:?} with {missing:?} of {sent} bytes missing"
         );
     }
 

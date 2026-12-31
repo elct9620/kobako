@@ -37,7 +37,7 @@ class TestE2EFiberSchedulerWait < Minitest::Test
     started = Thread::Queue.new
     sandbox.bind("Started", -> { started << true })
     sandbox.bind("Each", ->(&block) { block.call })
-    ended = Sync do |task|
+    result = Sync do |task|
       run = task.async do
         sandbox.eval(ARGV.fetch(0))
       rescue Kobako::TimeoutError
@@ -47,7 +47,7 @@ class TestE2EFiberSchedulerWait < Minitest::Test
       run.stop
       run.wait
     end
-    print [ended == :deadline, sandbox.eval("1 + 1").value].inspect
+    print [result == :deadline, sandbox.eval("1 + 1").value].inspect
   RUBY
 
   # A mount's block runs another Sandbox on the same Tmpfs as its run writes:

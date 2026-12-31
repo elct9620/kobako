@@ -818,8 +818,8 @@ mod tests {
     /// Hand `sock` its events until its host socket holds nothing, so each
     /// datagram that waited there was queued or dropped.
     fn drain_host_socket(sock: &UdpSock) {
-        let started = Instant::now();
-        while started.elapsed() < crate::sched::testing::MAX_WAIT {
+        let start = Instant::now();
+        while start.elapsed() < crate::sched::testing::MAX_WAIT {
             sock.on_event(PollMask::IN);
             let state = sock.state();
             let (socket, _) = state.host.as_ref().expect("a connected socket");

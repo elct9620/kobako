@@ -35,9 +35,9 @@ class TestE2EGvlTurnsQuantum < Minitest::Test
     until_at = clock.call + #{LONGEST}
     longest = 0.0
     while longest <= #{FREE} && clock.call < until_at
-      started = clock.call
+      start = clock.call
       sleep 0.001
-      longest = [longest, clock.call - started].max
+      longest = [longest, clock.call - start].max
     end
     print longest
     $stdout.flush

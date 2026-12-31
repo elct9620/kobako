@@ -25,9 +25,9 @@ class TestE2EIdleGuestThreads < Minitest::Test
     # The idle limit is the product's ten seconds; past twenty, they never end.
     give_up = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 20
     sleep 0.05 until guest_threads.zero? || Process.clock_gettime(Process::CLOCK_MONOTONIC) > give_up
-    ended = guest_threads
+    thread_count = guest_threads
     answer = sandbox.eval("1 + 1").value
-    print [idle_threads, ended, answer, guest_threads].inspect
+    print [idle_threads, thread_count, answer, guest_threads].inspect
   RUBY
 
   ONE_AFTER_ANOTHER = <<~RUBY.freeze

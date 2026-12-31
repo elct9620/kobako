@@ -123,7 +123,7 @@ fn failures(suite: &Path, wasms: &[PathBuf]) -> BTreeMap<String, String> {
                         .to_string();
                     let root = scratch.join(&name);
                     copy_tree(&suite.join("fs-tests.dir"), &root);
-                    let ended = match run(wasm, &root) {
+                    let reason = match run(wasm, &root) {
                         Ok(0) => continue,
                         Ok(code) => format!("exit {code}"),
                         Err(why) => why,
@@ -131,7 +131,7 @@ fn failures(suite: &Path, wasms: &[PathBuf]) -> BTreeMap<String, String> {
                     failed
                         .lock()
                         .unwrap_or_else(PoisonError::into_inner)
-                        .insert(name, ended);
+                        .insert(name, reason);
                 }
             });
         }

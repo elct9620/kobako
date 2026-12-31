@@ -16,10 +16,10 @@ class TestE2EGuestThreads < Minitest::Test
     waiting = sandbox.stat(:waiting_runs)
     standing.release
     arrived = standing.await_arrival
-    started = sandbox.stat(:waiting_runs)
+    count_after_release = sandbox.stat(:waiting_runs)
     standing.release_all
     answers = (standing.threads + [waiter]).map(&:value).uniq
-    print [standing.threads.size >= 2, waiting, arrived, started, answers].inspect
+    print [standing.threads.size >= 2, waiting, arrived, count_after_release, answers].inspect
   RUBY
 
   # A process opened while a run already waits for a guest thread waits

@@ -137,8 +137,8 @@ class TestE2ERunOnAnotherFiber < Minitest::Test
 
   # What the block answers, beside whether it answered within +seconds+.
   def within(seconds)
-    started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+    start = Process.clock_gettime(Process::CLOCK_MONOTONIC)
     answer = yield
-    [answer, Process.clock_gettime(Process::CLOCK_MONOTONIC) - started < seconds]
+    [answer, Process.clock_gettime(Process::CLOCK_MONOTONIC) - start < seconds]
   end
 end

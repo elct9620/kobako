@@ -20,9 +20,9 @@ class TestSandboxUsagePauses < Minitest::Test
 
     def nap_then_yield
       sleep(NAP)
-      started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      start = Process.clock_gettime(Process::CLOCK_MONOTONIC)
       yield
-      @block_took = Process.clock_gettime(Process::CLOCK_MONOTONIC) - started
+      @block_took = Process.clock_gettime(Process::CLOCK_MONOTONIC) - start
     end
   end
 

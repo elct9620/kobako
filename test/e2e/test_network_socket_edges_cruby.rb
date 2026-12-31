@@ -22,7 +22,7 @@ class TestE2ENetworkSocketEdgesCruby < Minitest::Test
     read = [tcp.recv(0), tcp.gets(""), tcp.read]
     partial = +"keep"
     received = +"keep"
-    ended = [outcome.call { tcp.readpartial(5, partial) }, partial, tcp.recv(5, 0, received), received]
+    eof_answers = [outcome.call { tcp.readpartial(5, partial) }, partial, tcp.recv(5, 0, received), received]
     late = TCPSocket.new("127.0.0.1", %<late>d)
     waiting = outcome.call { late.recv_nonblock(0) }
     late.write("\\r\\n")
@@ -35,7 +35,7 @@ class TestE2ENetworkSocketEdgesCruby < Minitest::Test
     IO.select([udp])
     datagrams = [udp.recv(0), udp.recv(10)]
     udp.close_write
-    [read, ended, closed, datagrams, outcome.call { udp.send("x", 0) }]
+    [read, eof_answers, closed, datagrams, outcome.call { udp.send("x", 0) }]
   RUBY
 
   ANSWERS = [[nil, "ab\n\n", "cd"], [["EOFError", "end of file reached"], "", nil, "keep"],

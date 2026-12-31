@@ -87,14 +87,14 @@ class TestE2ERaiseDuringCompute < Minitest::Test
   # How the run ended on its own once its thread was killed: nothing, when the
   # kill ended it.
   def kill_computing(gvl)
-    ended = []
+    outcomes = []
     start_computing(gvl) do |run|
       run.call
-      ended << :returned
+      outcomes << :returned
     rescue Kobako::TimeoutError
-      ended << :deadline
+      outcomes << :deadline
     end.kill.join
-    ended
+    outcomes
   end
 
   # A thread running a guest that computes without end, by +script+, handed

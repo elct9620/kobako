@@ -562,7 +562,7 @@ mod tests {
                 answer: Some(Ok(b"block answer".to_vec())),
             };
             guest.calls.reentry_trap = trapped();
-            let ended = super::hand_preamble(&mut guest, b"setup");
+            let result = super::hand_preamble(&mut guest, b"setup");
 
             guest.calls.reentry_trap = trapped();
             let yielded = FrameYielder {
@@ -574,7 +574,7 @@ mod tests {
 
             assert_eq!(
                 (
-                    matches!(ended, Err(super::ImportEnd::Fault(_))),
+                    matches!(result, Err(super::ImportEnd::Fault(_))),
                     yielded.err(),
                     guest.answer.is_some(),
                 ),

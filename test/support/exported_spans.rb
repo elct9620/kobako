@@ -5,12 +5,12 @@
 module ExportedSpans
   # A sampler that keeps every span and what each one started with.
   class KeepsStarts
-    attr_reader :started
+    attr_reader :start_attributes
 
-    def initialize = @started = {}
+    def initialize = @start_attributes = {}
 
     def should_sample?(name:, attributes:, **rest)
-      @started[name] = attributes
+      @start_attributes[name] = attributes
       OpenTelemetry::SDK::Trace::Samplers::ALWAYS_ON.should_sample?(name:, attributes:, **rest)
     end
 

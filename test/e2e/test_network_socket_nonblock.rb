@@ -27,11 +27,11 @@ class TestE2ENetworkSocketNonblock < Minitest::Test
     ]
     rest = socket.read_nonblock(10)
     IO.select([socket])
-    ended = [
+    eof_answers = [
       outcome.call { socket.read_nonblock(10) }, socket.read_nonblock(10, exception: false),
       socket.recv_nonblock(10)
     ]
-    [before, rbuf_answers, rest, ended]
+    [before, rbuf_answers, rest, eof_answers]
   RUBY
 
   READ_ANSWERS = [

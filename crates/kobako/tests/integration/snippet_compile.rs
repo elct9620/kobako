@@ -360,9 +360,9 @@ fn first_eval_after_a_runaway_compile() -> (std::time::Duration, kobako::Executi
     let mut sandbox = Sandbox::new(FIXTURE, options).expect("the fixture must load");
     sandbox.preload("A", "A = 1").unwrap();
 
-    let started = std::time::Instant::now();
+    let start = std::time::Instant::now();
     let execution = sandbox.eval("A").expect("the invocation must start");
-    (started.elapsed(), execution)
+    (start.elapsed(), execution)
 }
 
 // @behavior S-192
