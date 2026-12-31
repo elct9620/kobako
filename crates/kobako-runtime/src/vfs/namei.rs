@@ -2140,9 +2140,9 @@ mod tests {
     fn a_directory_found_beneath_itself_answers_eloop() {
         let root =
             root_of(Filesystem::new(SharesDirectory::default()).expect("the instance must stand"));
-        let (answered, answer) = mpsc::channel();
-        thread::spawn(move || answered.send(reach(&root, "a/loop").err()).ok());
-        let answer = answer
+        let (tx, rx) = mpsc::channel();
+        thread::spawn(move || tx.send(reach(&root, "a/loop").err()).ok());
+        let answer = rx
             .recv_timeout(crate::sched::testing::MAX_WAIT)
             .expect("a walk through a directory moved beneath itself would never end");
         assert_eq!(
@@ -2301,12 +2301,12 @@ mod tests {
         crate::sched::testing::wait_until("the first walk asking about `b`", || {
             fs.asked.load(Ordering::SeqCst) == 1
         });
-        let (counted, counts) = mpsc::channel();
+        let (tx, rx) = mpsc::channel();
         let waiting = thread::spawn(move || {
-            counted.send(count_waits()).ok();
+            tx.send(count_waits()).ok();
             crate::sched::testing::within_max_wait(|| second(&root, "b"))
         });
-        let counts = counts
+        let counts = rx
             .recv_timeout(crate::sched::testing::MAX_WAIT)
             .expect("the second walk must start");
         crate::sched::testing::wait_until("the second walk waiting on `b`", || {
@@ -4278,16 +4278,16 @@ mod tests {
     #[test]
     fn a_directory_made_while_another_is_removed_in_its_place_stays_alive() {
         let counts = count_waits();
-        let (removed, removing) = mpsc::channel();
-        let (made, making) = mpsc::channel::<()>();
-        let (removed, making) = (Mutex::new(removed), Mutex::new(making));
+        let (removed_tx, removed_rx) = mpsc::channel();
+        let (made_tx, made_rx) = mpsc::channel::<()>();
+        let (removed_tx, made_rx) = (Mutex::new(removed_tx), Mutex::new(made_rx));
         let hooked = RunsHooks {
             removed: Some(Box::new(move || {
-                removed.lock().expect("unpoisoned").send(()).ok();
-                let making = making.lock().expect("unpoisoned");
+                removed_tx.lock().expect("unpoisoned").send(()).ok();
+                let made_rx = made_rx.lock().expect("unpoisoned");
                 crate::sched::testing::wait_until(
                     "the make waiting for the removal, or made",
-                    || counts.load(Ordering::SeqCst) > 0 || making.try_recv().is_ok(),
+                    || counts.load(Ordering::SeqCst) > 0 || made_rx.try_recv().is_ok(),
                 );
                 Ok(())
             })),
@@ -4299,13 +4299,13 @@ mod tests {
             let root = root.clone();
             thread::spawn(move || vfs::filename_rmdir(&Arc::default(), &root, "d"))
         };
-        removing
+        removed_rx
             .recv_timeout(crate::sched::testing::MAX_WAIT)
             .expect("the removal must reach the Filesystem");
         vfs::filename_mkdirat(&Arc::default(), &root, "d")
             .expect("another directory must be made in its place");
         let dir = dir_at(&root, "d");
-        made.send(()).ok();
+        made_tx.send(()).ok();
         crate::sched::testing::join("the remover", remover).expect("the removal must succeed");
         assert_eq!(
             vfs::filename_mkdirat(&Arc::default(), &dir, "inner"),
@@ -4319,7 +4319,7 @@ mod tests {
     /// removal sleeps through the `Parker`, as `waits` counts, or lands.
     struct PausesFirst {
         answered: AtomicBool,
-        reached: Mutex<mpsc::Sender<()>>,
+        tx: Mutex<mpsc::Sender<()>>,
         waits: Arc<OnceLock<Arc<AtomicUsize>>>,
         removed: Arc<AtomicBool>,
     }
@@ -4327,7 +4327,7 @@ mod tests {
     impl Policy<MountRequest<'_>> for PausesFirst {
         fn allows(&self, _request: &MountRequest<'_>) -> bool {
             if !self.answered.swap(true, Ordering::SeqCst) {
-                self.reached.lock().expect("unpoisoned").send(()).ok();
+                self.tx.lock().expect("unpoisoned").send(()).ok();
                 crate::sched::testing::wait_until(
                     "the removal waiting for the open, or landing",
                     || {
@@ -4348,11 +4348,11 @@ mod tests {
     // @behavior RT-167
     #[test]
     fn a_create_opens_the_file_it_finds_or_makes_one() {
-        let (reached, reaching) = mpsc::channel();
+        let (tx, rx) = mpsc::channel();
         let (waits, removed) = (Arc::<OnceLock<_>>::default(), Arc::<AtomicBool>::default());
         let policy = PausesFirst {
             answered: AtomicBool::new(false),
-            reached: Mutex::new(reached),
+            tx: Mutex::new(tx),
             waits: waits.clone(),
             removed: removed.clone(),
         };
@@ -4381,8 +4381,7 @@ mod tests {
                 vfs::kern_path::filp_open(&cred, &root, "f", &how).map(drop)
             })
         };
-        reaching
-            .recv_timeout(crate::sched::testing::MAX_WAIT)
+        rx.recv_timeout(crate::sched::testing::MAX_WAIT)
             .expect("the open must reach the Policy");
         let remover = thread::spawn(move || {
             let _ = waits.set(count_waits());
@@ -4513,12 +4512,12 @@ mod tests {
     #[test]
     fn a_directory_a_move_replaces_makes_nothing_more() {
         let counts = count_waits();
-        let (renamed, renaming) = mpsc::channel();
-        let renamed = Mutex::new(renamed);
+        let (tx, rx) = mpsc::channel();
+        let tx = Mutex::new(tx);
         let hooked = RunsHooks {
             tmpfs: [("a/keep", "x")].into_iter().collect(),
             renaming: Some(Box::new(move || {
-                renamed.lock().expect("unpoisoned").send(()).ok();
+                tx.lock().expect("unpoisoned").send(()).ok();
                 // Bounded, so a make that never waits fails the assertion
                 // rather than hanging the test.
                 crate::sched::testing::holds_within_max_wait(|| counts.load(Ordering::SeqCst) > 0);
@@ -4531,8 +4530,7 @@ mod tests {
         let replaced = dir_at(&root, "b");
         let mover =
             thread::spawn(move || vfs::filename_renameat2(&Arc::default(), &root, "a", &root, "b"));
-        renaming
-            .recv_timeout(crate::sched::testing::MAX_WAIT)
+        rx.recv_timeout(crate::sched::testing::MAX_WAIT)
             .expect("the move must reach the Filesystem");
         let made = crate::sched::testing::within_max_wait(|| {
             vfs::filename_mkdirat(&Arc::default(), &replaced, "made")
@@ -4550,13 +4548,13 @@ mod tests {
     #[test]
     fn a_call_waiting_for_a_directorys_lock_sleeps_through_the_registered_parker() {
         let counts = count_waits();
-        let (removed, removing) = mpsc::channel();
-        let removed = Mutex::new(removed);
+        let (tx, rx) = mpsc::channel();
+        let tx = Mutex::new(tx);
         let hooked = RunsHooks {
             removed: Some(Box::new({
                 let counts = counts.clone();
                 move || {
-                    removed.lock().expect("unpoisoned").send(()).ok();
+                    tx.lock().expect("unpoisoned").send(()).ok();
                     // Bounded, so a call that never waits fails the count
                     // rather than hanging the test.
                     crate::sched::testing::holds_within_max_wait(|| {
@@ -4573,8 +4571,7 @@ mod tests {
             let root = root.clone();
             thread::spawn(move || vfs::filename_rmdir(&Arc::default(), &root, "d"))
         };
-        removing
-            .recv_timeout(crate::sched::testing::MAX_WAIT)
+        rx.recv_timeout(crate::sched::testing::MAX_WAIT)
             .expect("the removal must reach the Filesystem");
         let made = crate::sched::testing::within_max_wait(|| {
             vfs::filename_mkdirat(&Arc::default(), &root, "e")
@@ -4594,11 +4591,11 @@ mod tests {
     #[test]
     fn every_spelling_of_a_name_holds_its_one_dentry_and_lock() {
         let counts = count_waits();
-        let (reached, reaching) = mpsc::channel();
+        let (tx, rx) = mpsc::channel();
         let renaming: Arc<Hook> = Arc::new(Box::new({
-            let (counts, reached) = (counts.clone(), Mutex::new(reached));
+            let (counts, tx) = (counts.clone(), Mutex::new(tx));
             move || {
-                reached.lock().expect("unpoisoned").send(()).ok();
+                tx.lock().expect("unpoisoned").send(()).ok();
                 // Bounded, so a removal that never waits fails the count
                 // rather than hanging the test.
                 crate::sched::testing::holds_within_max_wait(|| counts.load(Ordering::SeqCst) > 0);
@@ -4619,7 +4616,7 @@ mod tests {
         };
         // Bounded, so a move that never reaches the Filesystem fails the
         // assertion rather than hanging the test.
-        reaching.recv_timeout(crate::sched::testing::MAX_WAIT).ok();
+        rx.recv_timeout(crate::sched::testing::MAX_WAIT).ok();
         let removed = crate::sched::testing::within_max_wait(|| {
             vfs::filename_unlinkat(&Arc::default(), &root, "DIR/F")
         });
@@ -5348,8 +5345,8 @@ mod tests {
     /// A directory whose lookup of `x` counts itself and holds until told to go on.
     struct HoldsLookup {
         asked: AtomicUsize,
-        reached: Mutex<mpsc::Sender<()>>,
-        go_on: Mutex<mpsc::Receiver<()>>,
+        reached_tx: Mutex<mpsc::Sender<()>>,
+        resume_rx: Mutex<mpsc::Receiver<()>>,
     }
 
     impl FileSystemType for HoldsLookup {
@@ -5369,8 +5366,12 @@ mod tests {
 
         fn lookup(&self, _dentry: &Dentry) -> Result<Lookup, Errno> {
             self.asked.fetch_add(1, Ordering::SeqCst);
-            self.reached.lock().expect("never poisoned").send(()).ok();
-            self.go_on
+            self.reached_tx
+                .lock()
+                .expect("never poisoned")
+                .send(())
+                .ok();
+            self.resume_rx
                 .lock()
                 .expect("never poisoned")
                 .recv_timeout(crate::sched::testing::MAX_WAIT)
@@ -5442,12 +5443,12 @@ mod tests {
     // @behavior RT-264
     #[test]
     fn walks_reaching_one_name_at_once_ask_its_filesystem_once() {
-        let (reached, reaching) = mpsc::channel();
-        let (go_on, going) = mpsc::channel();
+        let (reached_tx, reached_rx) = mpsc::channel();
+        let (resume_tx, resume_rx) = mpsc::channel();
         let holds = Arc::new(HoldsLookup {
             asked: AtomicUsize::new(0),
-            reached: Mutex::new(reached),
-            go_on: Mutex::new(going),
+            reached_tx: Mutex::new(reached_tx),
+            resume_rx: Mutex::new(resume_rx),
         });
         let root = root_of(Filesystem::new(holds.clone()).expect("the instance must stand"));
         let stat = |root: &Path| vfs::vfs_fstatat(&Arc::default(), root, "x", false).err();
@@ -5455,22 +5456,22 @@ mod tests {
             let root = root.clone();
             thread::spawn(move || stat(&root))
         };
-        reaching
+        reached_rx
             .recv_timeout(crate::sched::testing::MAX_WAIT)
             .expect("the first walk must ask");
-        let (counted, counting) = mpsc::channel();
+        let (waits_tx, waits_rx) = mpsc::channel();
         let second = thread::spawn(move || {
-            counted.send(count_waits()).ok();
+            waits_tx.send(count_waits()).ok();
             stat(&root)
         });
-        let waits = counting
+        let waits = waits_rx
             .recv_timeout(crate::sched::testing::MAX_WAIT)
             .expect("the second walk must start");
         crate::sched::testing::wait_until("the second walk waiting", || {
             waits.load(Ordering::SeqCst) > 0
         });
-        go_on.send(()).ok();
-        go_on.send(()).ok();
+        resume_tx.send(()).ok();
+        resume_tx.send(()).ok();
         let answers = (
             crate::sched::testing::join("the first walk", first),
             crate::sched::testing::join("the second walk", second),
@@ -5511,12 +5512,12 @@ mod tests {
     // @behavior RT-406
     #[test]
     fn a_walk_waiting_on_a_lookup_that_panics_asks_the_filesystem_itself() {
-        let (reached, reaching) = mpsc::channel();
-        let (go_on, going) = mpsc::channel();
+        let (reached_tx, reached_rx) = mpsc::channel();
+        let (resume_tx, resume_rx) = mpsc::channel();
         let filesystem = Arc::new(PanicsOnce(HoldsLookup {
             asked: AtomicUsize::new(0),
-            reached: Mutex::new(reached),
-            go_on: Mutex::new(going),
+            reached_tx: Mutex::new(reached_tx),
+            resume_rx: Mutex::new(resume_rx),
         }));
         let root = root_of(Filesystem::new(filesystem).expect("the instance must stand"));
         let stat = |root: &Path| vfs::vfs_fstatat(&Arc::default(), root, "x", false).err();
@@ -5524,21 +5525,21 @@ mod tests {
             let root = root.clone();
             thread::spawn(move || stat(&root))
         };
-        reaching
+        reached_rx
             .recv_timeout(crate::sched::testing::MAX_WAIT)
             .expect("the first walk must ask");
-        let (counted, counting) = mpsc::channel();
+        let (waits_tx, waits_rx) = mpsc::channel();
         let second = thread::spawn(move || {
-            counted.send(count_waits()).ok();
+            waits_tx.send(count_waits()).ok();
             crate::sched::testing::within_max_wait(|| stat(&root))
         });
-        let waits = counting
+        let waits = waits_rx
             .recv_timeout(crate::sched::testing::MAX_WAIT)
             .expect("the second walk must start");
         crate::sched::testing::wait_until("the second walk waiting", || {
             waits.load(Ordering::SeqCst) > 0
         });
-        go_on.send(()).ok();
+        resume_tx.send(()).ok();
         crate::sched::testing::wait_until("the first walk ending", || first.is_finished());
         assert_eq!(
             (
@@ -5594,15 +5595,15 @@ mod tests {
             .dentries()
             .alloc_parallel(&dir, "x")
             .expect("no other walk holds the name");
-        let (counted, counting) = mpsc::channel();
+        let (tx, rx) = mpsc::channel();
         let other = {
             let (made, dir, mnt) = (made.clone(), dir.clone(), root.mnt().clone());
             thread::spawn(move || {
-                counted.send(count_waits()).ok();
+                tx.send(count_waits()).ok();
                 made.lookup_inode(mnt.sb(), &dir).map(drop)
             })
         };
-        let waits = counting
+        let waits = rx
             .recv_timeout(crate::sched::testing::MAX_WAIT)
             .expect("the other walk must start");
         crate::sched::testing::wait_until("the other walk waiting", || {
@@ -5767,16 +5768,15 @@ mod tests {
                 .0
             })
         };
-        let (task, tasked) = mpsc::channel();
+        let (tx, rx) = mpsc::channel();
         let interrupted = thread::spawn(move || {
             run_task(None, None, None, || {
-                task.send(Task::current()).ok();
+                tx.send(Task::current()).ok();
                 vfs::filename_mkdirat(&Arc::default(), &root, "stopped")
             })
             .0
         });
-        tasked
-            .recv_timeout(crate::sched::testing::MAX_WAIT)
+        rx.recv_timeout(crate::sched::testing::MAX_WAIT)
             .expect("the run must start")
             .interrupt();
         crate::sched::testing::wait_until("both waits ending", || {
@@ -5802,16 +5802,16 @@ mod tests {
 
         let root = root_of(Filesystem::new(Tmpfs::new()).expect("the instance must stand"));
         let guard = root.dentry().inode_lock().expect("the test holds the root");
-        let (task, tasked) = mpsc::channel();
+        let (tx, rx) = mpsc::channel();
         let waiting = thread::spawn(move || {
             let woken = count_signals();
             run_task(None, None, None, || {
-                task.send((Task::current(), woken)).ok();
+                tx.send((Task::current(), woken)).ok();
                 vfs::filename_mkdirat(&Arc::default(), &root, "late")
             })
             .0
         });
-        let (task, woken) = tasked
+        let (task, woken) = rx
             .recv_timeout(crate::sched::testing::MAX_WAIT)
             .expect("the run must start");
         task.signal();
@@ -5834,26 +5834,26 @@ mod tests {
     fn a_wait_for_a_name_in_lookup_ends_once_its_run_is_to_stop() {
         use std::time::Instant;
 
-        let (reached, reaching) = mpsc::channel();
-        let (go_on, going) = mpsc::channel();
+        let (reached_tx, reached_rx) = mpsc::channel();
+        let (resume_tx, resume_rx) = mpsc::channel();
         let holds = Arc::new(HoldsLookup {
             asked: AtomicUsize::new(0),
-            reached: Mutex::new(reached),
-            go_on: Mutex::new(going),
+            reached_tx: Mutex::new(reached_tx),
+            resume_rx: Mutex::new(resume_rx),
         });
         let root = root_of(Filesystem::new(holds).expect("the instance must stand"));
         let first = {
             let root = root.clone();
             thread::spawn(move || vfs::vfs_fstatat(&Arc::default(), &root, "x", false).err())
         };
-        reaching
+        reached_rx
             .recv_timeout(crate::sched::testing::MAX_WAIT)
             .expect("the first walk must ask");
         let deadline = Some(Instant::now() + Duration::from_millis(50));
         let second = crate::sched::testing::run_task(deadline, || {
             vfs::vfs_fstatat(&Arc::default(), &root, "x", false).err()
         });
-        go_on.send(()).ok();
+        resume_tx.send(()).ok();
         crate::sched::testing::join("the first walk", first);
         assert_eq!(
             second,
@@ -5869,19 +5869,19 @@ mod tests {
         use crate::sched::testing::{MAX_WAIT, run_task, waiting_interruptible};
         use std::time::Instant;
 
-        let (reached, reaching) = mpsc::channel();
-        let (go_on, going) = mpsc::channel();
+        let (reached_tx, reached_rx) = mpsc::channel();
+        let (resume_tx, resume_rx) = mpsc::channel();
         let holds = Arc::new(HoldsLookup {
             asked: AtomicUsize::new(0),
-            reached: Mutex::new(reached),
-            go_on: Mutex::new(going),
+            reached_tx: Mutex::new(reached_tx),
+            resume_rx: Mutex::new(resume_rx),
         });
         let root = root_of(Filesystem::new(holds).expect("the instance must stand"));
         let first = {
             let root = root.clone();
             thread::spawn(move || vfs::vfs_fstatat(&Arc::default(), &root, "x", false).err())
         };
-        reaching
+        reached_rx
             .recv_timeout(MAX_WAIT)
             .expect("the first walk must ask");
         // Past the wait only where the signal failed to end it.
@@ -5889,7 +5889,7 @@ mod tests {
             crate::sched::Task::current().signal();
             waiting_interruptible(|| vfs::vfs_fstatat(&Arc::default(), &root, "x", false).err())
         });
-        go_on.send(()).ok();
+        resume_tx.send(()).ok();
         crate::sched::testing::join("the first walk", first);
         assert_eq!(
             second,
@@ -5902,8 +5902,8 @@ mod tests {
     /// Holds a move of `k` inside its Filesystem, its directories and the
     /// rename lock held, until told to go on.
     struct HoldsMoveOfK {
-        reached: Mutex<mpsc::Sender<()>>,
-        go_on: Mutex<mpsc::Receiver<()>>,
+        reached_tx: Mutex<mpsc::Sender<()>>,
+        resume_rx: Mutex<mpsc::Receiver<()>>,
     }
 
     impl wrap::Hook for HoldsMoveOfK {
@@ -5916,10 +5916,10 @@ mod tests {
             flags: Option<RenameFlag>,
         ) -> Result<(), Errno> {
             if old.name() == "k" {
-                let reached = self.reached.lock().expect("never poisoned");
-                reached.send(()).expect("the test waits to hear");
-                let go_on = self.go_on.lock().expect("never poisoned");
-                go_on
+                let reached_tx = self.reached_tx.lock().expect("never poisoned");
+                reached_tx.send(()).expect("the test waits to hear");
+                let resume_rx = self.resume_rx.lock().expect("never poisoned");
+                resume_rx
                     .recv_timeout(crate::sched::testing::MAX_WAIT)
                     .expect("the test says when to go on");
             }
@@ -5947,11 +5947,11 @@ mod tests {
         let tmpfs: Tmpfs = [("a/x", "X"), ("b/n", "n"), ("c/k", "k"), ("d/n", "n")]
             .into_iter()
             .collect();
-        let (reached, reaching) = mpsc::channel();
-        let (go_on, going_on) = mpsc::channel();
+        let (reached_tx, reached_rx) = mpsc::channel();
+        let (resume_tx, resume_rx) = mpsc::channel();
         let hook = Arc::new(HoldsMoveOfK {
-            reached: Mutex::new(reached),
-            go_on: Mutex::new(going_on),
+            reached_tx: Mutex::new(reached_tx),
+            resume_rx: Mutex::new(resume_rx),
         });
         let mount = Mount::new(
             "/data",
@@ -5972,25 +5972,25 @@ mod tests {
                 vfs::filename_renameat2(&Arc::default(), &root, "c/k", &root, "d/k")
             })
         };
-        reaching
+        reached_rx
             .recv_timeout(crate::sched::testing::MAX_WAIT)
             .expect("the held move must reach its Filesystem");
-        let (counted, counts) = mpsc::channel();
+        let (waits_tx, waits_rx) = mpsc::channel();
         let mover = {
             let (cred, root) = (cred.clone(), root.clone());
             thread::spawn(move || {
-                counted
+                waits_tx
                     .send(count_waits())
                     .expect("the test takes the count");
                 vfs::filename_renameat2(&cred, &root, "a/x", &root, "b/y")
             })
         };
-        let waits = counts.recv().expect("the move counts its waits");
+        let waits = waits_rx.recv().expect("the move counts its waits");
         crate::sched::testing::wait_until("the move waiting for the rename lock", || {
             waits.load(Ordering::SeqCst) > 0
         });
         let renamed = vfs::filename_renameat2(&Arc::default(), &root, "a/x", &root, "a/moved");
-        go_on.send(()).expect("the held move must be waiting");
+        resume_tx.send(()).expect("the held move must be waiting");
         crate::sched::testing::join("the owner", owner)
             .unwrap_or_else(|_| panic!("the held move must land"));
         let moved = crate::sched::testing::join("the mover", mover);

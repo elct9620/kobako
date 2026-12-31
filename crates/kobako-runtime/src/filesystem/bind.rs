@@ -2011,19 +2011,19 @@ mod tests {
         let host = make_fifo_host("fifo-open");
         let fifo = bind_host(&host.0);
         let devices = bind_host("/dev");
-        let (sender, answered) = std::sync::mpsc::channel();
+        let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             let read = OpenHow {
                 read: true,
                 ..OpenHow::default()
             };
-            let _ = sender.send([
+            let _ = tx.send([
                 fifo.open("pipe", &read).err(),
                 devices.open("null", &read).err(),
             ]);
         });
         assert_eq!(
-            answered.recv_timeout(crate::sched::testing::MAX_WAIT),
+            rx.recv_timeout(crate::sched::testing::MAX_WAIT),
             Ok([Some(Errno::PermissionDenied), Some(Errno::PermissionDenied)]),
             "a FIFO and a device opened through Bind::open must be refused as permission \
              denied without waiting"

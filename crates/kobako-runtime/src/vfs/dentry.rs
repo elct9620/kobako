@@ -1179,18 +1179,18 @@ mod tests {
         use std::thread;
 
         let lock = Arc::new(SeqLock::new());
-        let (entered, entering) = mpsc::channel();
-        let (release, releasing) = mpsc::channel::<()>();
+        let (entered_tx, entered_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel::<()>();
         let writer = {
             let lock = lock.clone();
             thread::spawn(move || {
                 lock.write(|| {
-                    entered.send(()).ok();
-                    releasing.recv_timeout(MAX_WAIT).ok();
+                    entered_tx.send(()).ok();
+                    release_rx.recv_timeout(MAX_WAIT).ok();
                 })
             })
         };
-        entering
+        entered_rx
             .recv_timeout(MAX_WAIT)
             .expect("the write must begin");
         let reader = {
@@ -1201,7 +1201,7 @@ mod tests {
             lock.waiting() == 1 || reader.is_finished()
         });
         let waited = !reader.is_finished();
-        release.send(()).ok();
+        release_tx.send(()).ok();
         crate::sched::testing::join("the move", writer);
         let begun = crate::sched::testing::join("the walk", reader);
         assert_eq!(
@@ -1505,23 +1505,23 @@ mod tests {
             negative(&dentries, &root, "y"),
         );
         let moved = negative(&dentries, &x, "a");
-        let (entered, entering) = mpsc::channel();
-        let (release, releasing) = mpsc::channel::<()>();
+        let (entered_tx, entered_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel::<()>();
         let moving = {
             let (dentries, moved) = (dentries.clone(), moved.clone());
             thread::spawn(move || {
                 super::testing::on_move(move || {
-                    entered.send(()).ok();
-                    releasing.recv_timeout(MAX_WAIT).ok();
+                    entered_tx.send(()).ok();
+                    release_rx.recv_timeout(MAX_WAIT).ok();
                 });
                 dentries.move_dentry(&moved, &target(&dentries, &y, "b"));
             })
         };
-        entering
+        entered_rx
             .recv_timeout(MAX_WAIT)
             .expect("the move must leave the old name");
         let midway = !locked_elsewhere(&moved) && dentries.unlinked(&moved);
-        release.send(()).ok();
+        release_tx.send(()).ok();
         join("the move", moving);
         assert_eq!(
             (midway, dentries.unlinked(&moved)),
@@ -1535,7 +1535,7 @@ mod tests {
     /// could find an inode then.
     struct TellsAsItGoes {
         hashtables: Arc<super::Hashtables>,
-        told: mpsc::Sender<bool>,
+        tx: mpsc::Sender<bool>,
     }
 
     impl InodeOperations for TellsAsItGoes {
@@ -1547,7 +1547,7 @@ mod tests {
     impl Drop for TellsAsItGoes {
         fn drop(&mut self) {
             let free = self.hashtables.inode_hashtable.try_lock().is_ok();
-            self.told.send(free).ok();
+            self.tx.send(free).ok();
         }
     }
 
@@ -1557,12 +1557,12 @@ mod tests {
     fn a_removed_directory_passed_over_is_let_go_with_no_lookup_held_off() {
         let dentries = Dentries::new(None);
         let stat = Kstat::new(FileType::Dir, 0).with_identity(1, 2);
-        let (told, tells) = mpsc::channel();
+        let (tx, rx) = mpsc::channel();
         let removed = dentries.hashtables.iget5_locked(Inode::new(
             &stat,
             Arc::new(TellsAsItGoes {
                 hashtables: dentries.hashtables.clone(),
-                told,
+                tx,
             }),
         ));
         removed.mark_dead();
@@ -1570,7 +1570,7 @@ mod tests {
         let made = Inode::new(&stat, Arc::new(Tmpfs::new()));
         let found = dentries.hashtables.iget5_locked(made.clone());
         assert_eq!(
-            (Arc::ptr_eq(&found, &made), tells.try_recv()),
+            (Arc::ptr_eq(&found, &made), rx.try_recv()),
             (true, Ok(true)),
             "a lookup reaching a directory made where one was removed must answer the new one, \
              and let go of the removed one only once other lookups may go on, as a Filesystem's \

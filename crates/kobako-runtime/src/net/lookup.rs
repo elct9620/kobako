@@ -302,8 +302,8 @@ mod tests {
     // @behavior NW-085
     #[test]
     fn a_dropped_lookup_cancels_its_query_and_is_uncharged_at_both_counts_at_once() {
-        let (started, _) = mpsc::channel();
-        let resolver = Arc::new(StallsLookups::new(started));
+        let (tx, _) = mpsc::channel();
+        let resolver = Arc::new(StallsLookups::new(tx));
         let invocation = OpenConnections::new(Some(1));
         let process = OpenConnections::new(Some(1));
         let charge = try_charge_within(&invocation, &process).expect("both counts have room");
@@ -352,10 +352,10 @@ mod tests {
     fn a_request_hears_a_wake_that_comes_as_it_polls_its_lookup() {
         let charge = try_charge(&OpenConnections::new(None)).expect("the count has room");
         let lookup = NameLookup::start_holding(&YieldsTwice, "app.test".into(), Arc::new(charge));
-        let (tx, woken) = mpsc::channel();
+        let (tx, rx) = mpsc::channel();
         let waker = Waker::from(Arc::new(TellsWoken(Mutex::new(tx))));
         let first = lookup.poll_answer(&mut Context::from_waker(&waker));
-        let heard = woken.try_recv().is_ok();
+        let heard = rx.try_recv().is_ok();
         let second = lookup.poll_answer(&mut Context::from_waker(&waker));
         assert_eq!(
             (first, heard, second),
@@ -399,12 +399,12 @@ mod tests {
     fn a_lookup_the_guest_gives_up_closes_its_span_as_forced_as_it_gives_up() {
         use crate::trace::testing::first_exit;
         use crate::trace::{FORCED_EXIT, Recorder, TraceBuffer};
-        let (started, _) = mpsc::channel();
+        let (tx, _) = mpsc::channel();
         let buffer = Arc::new(TraceBuffer::new());
         let recorder: Arc<dyn Recorder> = buffer.clone();
         crate::sched::run_task(None, None, Some(recorder), || {
             let lookup = NameLookup::start(
-                &StallsLookups::new(started),
+                &StallsLookups::new(tx),
                 "slow.test".into(),
                 &OpenConnections::new(None),
                 &ConnectionBudget::new(None),
@@ -431,19 +431,19 @@ mod tests {
     /// slow certificate check holds the thread polling it, telling as it
     /// starts.
     struct TakesLong {
-        polling: Mutex<mpsc::Sender<()>>,
-        release: Arc<Mutex<mpsc::Receiver<()>>>,
+        polled_tx: Mutex<mpsc::Sender<()>>,
+        release_rx: Arc<Mutex<mpsc::Receiver<()>>>,
     }
 
     impl Resolver for TakesLong {
         fn resolve(&self, _name: &str) -> Resolving {
-            let polling = self.polling.lock().unwrap().clone();
-            let release = self.release.clone();
+            let polled_tx = self.polled_tx.lock().unwrap().clone();
+            let release_rx = self.release_rx.clone();
             Box::pin(std::future::poll_fn(move |_| {
-                let _ = polling.send(());
+                let _ = polled_tx.send(());
                 // The test lets go once it heard the other socket, or drops
                 // its end as it fails.
-                let _ = release.lock().unwrap().recv();
+                let _ = release_rx.lock().unwrap().recv();
                 Poll::Ready(Ok(Vec::new()))
             }))
         }
@@ -454,20 +454,20 @@ mod tests {
     // @behavior NW-236
     #[test]
     fn a_slow_lookup_delays_no_other_socket() {
-        let (polling, polled) = mpsc::channel();
+        let (polled_tx, polled_rx) = mpsc::channel();
         let invocation = OpenConnections::new(None);
         let charge = try_charge(&invocation).expect("the count has room");
-        let (release, released) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel();
         let resolver = Arc::new(TakesLong {
-            polling: Mutex::new(polling),
-            release: Arc::new(Mutex::new(released)),
+            polled_tx: Mutex::new(polled_tx),
+            release_rx: Arc::new(Mutex::new(release_rx)),
         });
         let asking = std::thread::spawn(move || {
             let lookup =
                 NameLookup::start_holding(&*resolver, "slow.test".into(), Arc::new(charge));
             while lookup.answer().is_none() {}
         });
-        polled
+        polled_rx
             .recv_timeout(Duration::from_secs(5))
             .expect("the lookup's query is polled");
         let (tx, rx) = mpsc::channel();
@@ -484,7 +484,7 @@ mod tests {
             .send_to(b"x", socket.local_addr().unwrap())
             .expect("the datagram goes");
         let heard = rx.recv_timeout(crate::sched::testing::MAX_WAIT).is_ok();
-        drop(release);
+        drop(release_tx);
         crate::sched::testing::join("the asking thread", asking);
         assert!(
             heard,

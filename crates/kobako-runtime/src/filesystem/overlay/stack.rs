@@ -349,7 +349,7 @@ mod tests {
         let (work, temp) = fs.tempname().expect("the workdir must name a change");
         work.do_mkdir(&temp).expect("the change must be built");
         let (lock_tx, lock_rx) = std::sync::mpsc::channel();
-        let (release, released) = std::sync::mpsc::channel::<()>();
+        let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
         std::thread::scope(|scope| {
             let owner = scope.spawn(move || {
                 let _lock = work
@@ -357,11 +357,11 @@ mod tests {
                     .inode_lock()
                     .expect("the workdir lock must be taken");
                 lock_tx.send(()).expect("the test must wait for the lock");
-                released.recv().ok();
+                release_rx.recv().ok();
             });
             lock_rx.recv().expect("the owner must take the lock");
             crate::sched::testing::run_task(Some(Instant::now()), || fs.cleanup_temp(work, &temp));
-            release
+            release_tx
                 .send(())
                 .expect("the owner must wait for its release");
             crate::sched::testing::join_scoped("the lock owner", owner);

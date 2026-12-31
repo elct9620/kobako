@@ -384,8 +384,8 @@ mod tests {
     /// wakes its wait, then let go on.
     struct Asker<T> {
         task: Task,
-        stopped: mpsc::Receiver<()>,
-        go: mpsc::Sender<()>,
+        stopped_rx: mpsc::Receiver<()>,
+        resume_tx: mpsc::Sender<()>,
         thread: JoinHandle<T>,
     }
 
@@ -393,13 +393,13 @@ mod tests {
         /// Run `ask` on its own thread, signalled before it asks where
         /// `signalled`, so it stops as its wait first wakes for the signal.
         fn spawn(signalled: bool, ask: impl FnOnce() -> T + Send + 'static) -> Self {
-            let (stopped_tx, stopped) = mpsc::channel();
-            let (go, go_rx) = mpsc::channel::<()>();
+            let (stopped_tx, stopped_rx) = mpsc::channel();
+            let (resume_tx, resume_rx) = mpsc::channel::<()>();
             let (task_tx, task_rx) = mpsc::channel();
             let thread = thread::spawn(move || {
                 on_signal(move || {
                     stopped_tx.send(()).expect("the test waits for the stop");
-                    go_rx.recv().expect("the test lets the thread go on");
+                    resume_rx.recv().expect("the test lets the thread go on");
                 });
                 within_max_wait(|| {
                     task_tx
@@ -414,14 +414,14 @@ mod tests {
             let task = task_rx.recv().expect("the thread hands its task over");
             Self {
                 task,
-                stopped,
-                go,
+                stopped_rx,
+                resume_tx,
                 thread,
             }
         }
 
         fn wait_stopped(&self, what: &str) {
-            self.stopped
+            self.stopped_rx
                 .recv_timeout(sched::testing::MAX_WAIT)
                 .unwrap_or_else(|_| {
                     panic!(
@@ -432,7 +432,7 @@ mod tests {
         }
 
         fn go_on(&self) {
-            self.go.send(()).expect("the thread waits to go on");
+            self.resume_tx.send(()).expect("the thread waits to go on");
         }
 
         fn join(self, what: &str) -> T {
@@ -642,7 +642,7 @@ mod tests {
         takes_signal: bool,
     ) -> (Task, mpsc::Receiver<Result<(), DownError>>, JoinHandle<()>) {
         let (task_tx, task_rx) = mpsc::channel();
-        let (answers_tx, answers) = mpsc::channel();
+        let (answers_tx, answers_rx) = mpsc::channel();
         let rwsem = rwsem.clone();
         let thread = thread::spawn(bound_to_max_wait(move || {
             task_tx
@@ -657,11 +657,11 @@ mod tests {
             }
         }));
         let task = task_rx.recv().expect("the thread hands its task over");
-        (task, answers, thread)
+        (task, answers_rx, thread)
     }
 
-    fn next_answer(answers: &mpsc::Receiver<Result<(), DownError>>) -> Result<(), DownError> {
-        answers
+    fn next_answer(answers_rx: &mpsc::Receiver<Result<(), DownError>>) -> Result<(), DownError> {
+        answers_rx
             .recv_timeout(sched::testing::MAX_WAIT)
             .expect("the asking thread answers within the max wait")
     }
@@ -671,10 +671,10 @@ mod tests {
     fn an_interruptible_wait_ends_for_a_signal_that_is_not_fatal() {
         let rwsem: Arc<RwSemaphore> = Arc::default();
         let guard = rwsem.down_write().expect("the owner holds it");
-        let (task, answers, asker) = ask_twice_interruptible(&rwsem, false);
+        let (task, answers_rx, asker) = ask_twice_interruptible(&rwsem, false);
         wait_until_queued(&rwsem, 1);
         task.signal();
-        let (first, again) = (next_answer(&answers), next_answer(&answers));
+        let (first, again) = (next_answer(&answers_rx), next_answer(&answers_rx));
         drop(guard);
         join("the asking thread", asker);
         assert_eq!(
@@ -690,13 +690,13 @@ mod tests {
     fn a_wait_made_again_past_a_taken_signal_holds_the_directory() {
         let rwsem: Arc<RwSemaphore> = Arc::default();
         let guard = rwsem.down_write().expect("the owner holds it");
-        let (task, answers, asker) = ask_twice_interruptible(&rwsem, true);
+        let (task, answers_rx, asker) = ask_twice_interruptible(&rwsem, true);
         wait_until_queued(&rwsem, 1);
         task.signal();
-        let first = next_answer(&answers);
+        let first = next_answer(&answers_rx);
         wait_until_queued(&rwsem, 1);
         drop(guard);
-        let again = next_answer(&answers);
+        let again = next_answer(&answers_rx);
         join("the asking thread", asker);
         assert_eq!(
             (first, again),

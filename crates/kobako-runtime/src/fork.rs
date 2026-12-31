@@ -635,16 +635,16 @@ mod tests {
         let (reader, _writer) = std::io::pipe().unwrap();
         let fd = reader.as_raw_fd();
         let close_on_fork = CloseOnFork::new(reader);
-        let (pause_tx, pauses) = mpsc::channel();
-        let (resume_tx, resumes) = mpsc::channel::<()>();
+        let (pause_tx, pause_rx) = mpsc::channel();
+        let (resume_tx, resume_rx) = mpsc::channel::<()>();
         let dropper = std::thread::spawn(move || {
             testing::on_closed_still_marked(move || {
                 pause_tx.send(()).unwrap();
-                resumes.recv().unwrap();
+                resume_rx.recv().unwrap();
             });
             drop(close_on_fork);
         });
-        pauses
+        pause_rx
             .recv_timeout(crate::sched::testing::MAX_WAIT)
             .expect("the drop must reach the point between closing and unmarking");
         // A fork takes the marks as `on_prepare` does; one taking them now

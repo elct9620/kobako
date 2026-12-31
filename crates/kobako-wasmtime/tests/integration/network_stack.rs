@@ -192,26 +192,26 @@ fn a_mocks_held_name_answers_once_its_hold_ends() {
         return;
     }
     let hold = mock.hold("held.test").unwrap();
-    let (counted, counts) = mpsc::channel();
-    let (done, finished) = mpsc::channel();
+    let (waits_tx, waits_rx) = mpsc::channel();
+    let (done_tx, done_rx) = mpsc::channel();
     let running = mock.clone();
     thread::spawn(move || {
-        let _ = counted.send(support::count_waits());
-        let _ = done.send(connect_each(&running, &["held.test"]));
+        let _ = waits_tx.send(support::count_waits());
+        let _ = done_tx.send(connect_each(&running, &["held.test"]));
     });
-    let waits = counts
+    let waits = waits_rx
         .recv_timeout(support::MAX_WAIT)
         .expect("the guest's thread starts");
     let mut answer = None;
     support::wait_until("held.test's connect waiting or ending", || {
         if answer.is_none() {
-            answer = finished.try_recv().ok();
+            answer = done_rx.try_recv().ok();
         }
         answer.is_some() || waits.load(Ordering::SeqCst) > 0
     });
     let while_held = (answer.is_none(), mock.lookups(), mock.dialed_addresses());
     drop(hold);
-    let answered = answer.or_else(|| finished.recv_timeout(support::MAX_WAIT).ok());
+    let answered = answer.or_else(|| done_rx.recv_timeout(support::MAX_WAIT).ok());
     assert_eq!(
         (while_held, answered.as_deref()),
         (
