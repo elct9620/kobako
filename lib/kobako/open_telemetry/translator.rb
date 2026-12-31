@@ -11,6 +11,8 @@ module Kobako
     #   an instant                   an event on the span it stands under, one
     #                                for all alike there, at the first's time
     #                                with their "kobako.count"
+    #   a short callback             a count and a total on the span around it,
+    #                                as Compression tells
     #   exception: [class, message]  Status error, an "exception" event, and
     #                                the class as "error.type"
     #   the run's usage              "kobako.usage.<field>" on the root span
@@ -36,11 +38,14 @@ module Kobako
         @origin = execution.started_at # : Time
         @context = context
         @spans = {} # : Hash[Integer, untyped]
+        @compression = Compression.new(@events)
         @instant_counts = @events.select { |event| event.phase == :instant }.map { |event| instant_key_of(event) }.tally
       end
 
       def translate
         @events.each do |event|
+          next if @compression.compressed?(event.id)
+
           case event.phase
           when :entry then start(event)
           when :exit then finish(event)
@@ -52,7 +57,7 @@ module Kobako
       private
 
       def start(event)
-        parent = @spans[event.parent_id]
+        parent = @spans[@compression.parent_id_of(event)]
         context = parent ? ::OpenTelemetry::Trace.context_with_span(parent, parent_context: @context) : @context
         tracer = event.name == Conventions::INSTRUMENT_SPAN ? @guest_tracer : @tracer
         span = tracer.start_span(Conventions.name_of(event), with_parent: context, start_timestamp: time_of(event),
@@ -64,7 +69,7 @@ module Kobako
 
       def finish(event)
         span = @spans.delete(event.id)
-        span.add_attributes(exit_attributes_of(event))
+        span.add_attributes(exit_attributes_of(event).merge(@compression.attributes_of(event.id)))
         fail_with(span, event)
         span.finish(end_timestamp: time_of(event))
       end
@@ -76,10 +81,10 @@ module Kobako
         return unless count
 
         attributes = Conventions.prefix(event.payload.merge(count:))
-        @spans.fetch(event.parent_id).add_event(event.name, attributes:, timestamp: time_of(event))
+        @spans.fetch(@compression.parent_id_of(event)).add_event(event.name, attributes:, timestamp: time_of(event))
       end
 
-      def instant_key_of(event) = [event.parent_id, event.name, event.payload]
+      def instant_key_of(event) = [@compression.parent_id_of(event), event.name, event.payload]
 
       # What a span starts with: its entry in the conventions' words, and the
       # content it carried as its input.

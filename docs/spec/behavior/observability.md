@@ -52,6 +52,8 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 
 Instants alike on one span become one event with their count. A span holds few events there, and a reader learns nothing from the same one again. The Execution's own trace still holds each.
 
+A short callback, a yield included, becomes a count and a total on the span around it. Elastic APM compresses short spans alike the same way. A script causes one at each read or connect, so their spans would bury what it did. One that failed or was slow stays a span.
+
 ## Includes
 
 - `test/e2e/observability/test_*.rb`
@@ -1869,3 +1871,41 @@ Instants alike on one span become one event with their count. A span holds few e
 | Given | an OpenTelemetry subscriber, and a run whose guest was refused one lookup several times and another once |
 | When | the run's trace is exported |
 | Then | the span they stood under carries one event for each name, the first at the time of its first refusal. Each `kobako.count` says how many the trace kept |
+
+## `OB-155` A short callback becomes a count on the span around it
+
+| Attribute | Value |
+| --- | --- |
+| relates | `OB-027`, `OB-154` |
+
+| Step | Statement |
+| --- | --- |
+| Given | an OpenTelemetry subscriber, and a run whose callbacks each succeeded within 50 milliseconds |
+| When | the run's trace is exported |
+| Then | no callback is a span. The span around them carries `kobako.<name>.count` and `.total`, in seconds, with a dot for the name's colon |
+
+## `OB-156` A callback worth a look stays a span
+
+| Attribute | Value |
+| --- | --- |
+| refines | `OB-155` |
+| relates | `OB-064`, `OB-065` |
+
+| Step | Statement |
+| --- | --- |
+| Given | an OpenTelemetry subscriber, and a run with a callback that raised, refused, was forced, or took over 50 milliseconds |
+| When | the run's trace is exported |
+| Then | that callback is a span, and no count includes it |
+
+## `OB-157` What stands under a short callback moves to the span around it
+
+| Attribute | Value |
+| --- | --- |
+| refines | `OB-155` |
+| relates | `OB-150` |
+
+| Step | Statement |
+| --- | --- |
+| Given | an OpenTelemetry subscriber, and a short yield whose block calls a Service and is refused a lookup |
+| When | the run's trace is exported |
+| Then | the block's call and refusal stand under the outer `service:call` span |
