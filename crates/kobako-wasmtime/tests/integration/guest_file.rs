@@ -639,14 +639,14 @@ where
     }
 
     fn open(&self, dentry: &Dentry, how: &OpenHow) -> Result<Box<dyn FileOperations>, Errno> {
-        let opened = self.inner.open(dentry, how)?;
+        let file = self.inner.open(dentry, how)?;
         if dentry
             .inode()
             .is_none_or(|inode| inode.file_type() == kobako_runtime::filesystem::FileType::Dir)
         {
-            return Ok(opened);
+            return Ok(file);
         }
-        Ok(Box::new((self.wrap)(opened)))
+        Ok(Box::new((self.wrap)(file)))
     }
 
     /// Opens what it made, as a Filesystem ending in `finish_open` does, so the

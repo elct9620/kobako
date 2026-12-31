@@ -2718,12 +2718,12 @@ mod tests {
             dentry: &Dentry,
             how: &OpenHow,
         ) -> Result<Box<dyn FileOperations>, Errno> {
-            let opened = inner.open(dentry, how);
+            let result = inner.open(dentry, how);
             let run = self.0.lock().expect("never poisoned").take();
             if let Some(run) = run {
                 crate::sched::testing::join("the writer", thread::spawn(run));
             }
-            opened
+            result
         }
     }
 
@@ -2920,11 +2920,11 @@ mod tests {
         let view = OverlayDirInode::of(&inode).expect("the view holds the directory");
         *hook.lock.lock().unwrap() = Some(view.lock.clone());
         let open = |name| {
-            let opened = vfs::kern_path::filp_open(&cred, &root, name, &write).map(drop);
+            let result = vfs::kern_path::filp_open(&cred, &root, name, &write).map(drop);
             hook.end_count.fetch_add(1, Ordering::SeqCst);
-            opened
+            result
         };
-        let opened = thread::scope(|scope| {
+        let results = thread::scope(|scope| {
             let (first, second) = (scope.spawn(|| open("d/e/f")), scope.spawn(|| open("d/e/g")));
             (
                 crate::sched::testing::join_scoped("the first open", first),
@@ -2932,7 +2932,7 @@ mod tests {
             )
         });
         assert_eq!(
-            opened,
+            results,
             (Ok(()), Ok(())),
             "vfs::do_file_open to write two files of one lower directory at once must copy the \
              directory up once and open both"
@@ -3067,7 +3067,7 @@ mod tests {
             ..OpenHow::default()
         };
         let (tx, rx) = std::sync::mpsc::channel();
-        let (opened, removed) = thread::scope(|scope| {
+        let (open_result, removed) = thread::scope(|scope| {
             let removing = scope.spawn(|| {
                 tx.send(count_waits()).expect("the test takes the count");
                 within_max_wait(|| vfs::filename_unlinkat(&cred, &root, "d/f"))
@@ -3076,12 +3076,12 @@ mod tests {
             wait_until("the removal waiting for the workdir, or ending", || {
                 waits.load(Ordering::SeqCst) > 0 || removing.is_finished()
             });
-            let opened = vfs::kern_path::filp_open(&cred, &root, "d/f", &write).map(drop);
+            let open_result = vfs::kern_path::filp_open(&cred, &root, "d/f", &write).map(drop);
             drop(guard);
-            (opened, join_scoped("the removal", removing))
+            (open_result, join_scoped("the removal", removing))
         });
         assert_eq!(
-            (opened.is_ok(), removed),
+            (open_result.is_ok(), removed),
             (true, Ok(())),
             "vfs::filename_unlinkat of a file another Thread opens to write through an Overlay \
              must remove it"
@@ -3112,11 +3112,11 @@ mod tests {
                 *removed.lock().unwrap() = Some(join("the removal", removing));
             }
         });
-        let opened = vfs::kern_path::filp_open(&cred, &root, "d/f", &write)
+        let open_result = vfs::kern_path::filp_open(&cred, &root, "d/f", &write)
             .map(|file| file.getattr().map(|metadata| metadata.file_type));
         let removed = removed.lock().unwrap().take();
         assert_eq!(
-            (removed, opened.ok()),
+            (removed, open_result.ok()),
             (Some(Ok(())), Some(Ok(FileType::RegFile))),
             "File::getattr of a file opened to write through an Overlay as it is removed must \
              report a file"
@@ -3222,9 +3222,9 @@ mod tests {
     fn a_time_set_on_a_special_file_below_an_overlay_opens_nothing() {
         use crate::mount::{Access, Mount};
         use crate::vfs::{self, Path};
-        let opened = Arc::new(AtomicUsize::new(0));
+        let open_count = Arc::new(AtomicUsize::new(0));
         let overlay = Overlay::new(
-            vec![Filesystem::new(HoldsFifo(opened.clone())).expect("the instance must stand")],
+            vec![Filesystem::new(HoldsFifo(open_count.clone())).expect("the instance must stand")],
             Some(Filesystem::new(Tmpfs::new()).expect("the instance must stand")),
         )
         .expect("the Overlay must stack");
@@ -3242,7 +3242,7 @@ mod tests {
             &Iattr::for_times(None, Some(crate::vfs::SetTime::Now)),
         );
         assert_eq!(
-            (answer, opened.load(Ordering::SeqCst)),
+            (answer, open_count.load(Ordering::SeqCst)),
             (Err(Errno::PermissionDenied), 0),
             "vfs::do_utimes_pathon a FIFO a lower Layer holds through an Overlay must answer EACCES \
              and open nothing"
@@ -3323,9 +3323,9 @@ mod tests {
             truncate: true,
             ..OpenHow::default()
         };
-        let opened = vfs::kern_path::filp_open(&cred, &root, "file", &how);
+        let result = vfs::kern_path::filp_open(&cred, &root, "file", &how);
         assert!(
-            opened.is_ok_and(|mut file| file.read(&mut [0; 8]) == Ok(0)),
+            result.is_ok_and(|mut file| file.read(&mut [0; 8]) == Ok(0)),
             "vfs::do_file_open with O_TRUNC of a lower file past what the upper holds must land \
              on an empty file"
         );

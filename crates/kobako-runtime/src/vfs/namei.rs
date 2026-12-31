@@ -1860,7 +1860,7 @@ mod tests {
     #[derive(Default)]
     struct MovesBeforeOpen {
         root: Mutex<Option<Path>>,
-        opened: Mutex<Vec<String>>,
+        names: Mutex<Vec<String>>,
     }
 
     impl SecurityOperations for MovesBeforeOpen {
@@ -1883,7 +1883,7 @@ mod tests {
             _mode: FMode,
             _how: &OpenHow,
         ) -> Result<FileSecurity, Errno> {
-            self.opened
+            self.names
                 .lock()
                 .expect("never poisoned")
                 .push((path.name)());
@@ -1910,11 +1910,11 @@ mod tests {
             read: true,
             ..OpenHow::default()
         };
-        let opened = vfs::kern_path::filp_open(&Cred::new(vec![hooks.clone()]), &root, "f", &read);
+        let result = vfs::kern_path::filp_open(&Cred::new(vec![hooks.clone()]), &root, "f", &read);
         assert_eq!(
             (
-                opened.is_ok(),
-                hooks.opened.lock().expect("never poisoned").clone()
+                result.is_ok(),
+                hooks.names.lock().expect("never poisoned").clone()
             ),
             (true, vec!["/g".to_string()]),
             "vfs::kern_path::filp_open of f, moved to g once it was found and before file_open, \
@@ -2568,7 +2568,7 @@ mod tests {
     /// what it made.
     #[derive(Clone, Default)]
     struct CreatesOnly {
-        opened: Arc<AtomicUsize>,
+        open_count: Arc<AtomicUsize>,
     }
 
     /// A file its filesystem opens with no operation of its own.
@@ -2606,7 +2606,7 @@ mod tests {
         }
 
         fn open(&self, _dentry: &Dentry, _how: &OpenHow) -> Result<Box<dyn FileOperations>, Errno> {
-            self.opened.fetch_add(1, Ordering::SeqCst);
+            self.open_count.fetch_add(1, Ordering::SeqCst);
             Ok(Box::new(LacksOperations))
         }
     }
@@ -2632,7 +2632,7 @@ mod tests {
         assert_eq!(
             (
                 file.getattr().map(|made| made.file_type),
-                filesystem.opened.load(Ordering::SeqCst)
+                filesystem.open_count.load(Ordering::SeqCst)
             ),
             (Ok(FileType::RegFile), 1),
             "vfs::do_file_open making a file on a Filesystem with no atomic_open must open \
@@ -2677,7 +2677,7 @@ mod tests {
         let cred = Cred::new(vec![Arc::new(RefusesWhatWasMade)]);
         let answer = vfs::kern_path::filp_open(&cred, &Path::root(mount.mnt()), "made", &how);
         assert_eq!(
-            (answer.err(), filesystem.opened.load(Ordering::SeqCst)),
+            (answer.err(), filesystem.open_count.load(Ordering::SeqCst)),
             (Some(Errno::PermissionDenied), 0),
             "vfs::do_file_open making a file on a Filesystem with no atomic_open, under a \
              security module refusing the open, must never ask the Filesystem's open, as \
@@ -2981,10 +2981,10 @@ mod tests {
             read: true,
             ..OpenHow::default()
         };
-        let opened = vfs::kern_path::filp_open(&Arc::default(), &root, "file", &read);
+        let result = vfs::kern_path::filp_open(&Arc::default(), &root, "file", &read);
         assert_eq!(
             (
-                opened.is_ok(),
+                result.is_ok(),
                 fs.0.0.load(Ordering::SeqCst),
                 fs.0.1.load(Ordering::SeqCst)
             ),
@@ -3061,16 +3061,16 @@ mod tests {
             read: true,
             ..OpenHow::default()
         };
-        let opened = vfs::kern_path::filp_open(&Arc::default(), &root, "f", &read)
+        let dentry = vfs::kern_path::filp_open(&Arc::default(), &root, "f", &read)
             .map(|file| file.path().dentry().clone());
         let stored = root.mnt().sb().dentries().lookup(root.dentry(), "F");
         assert_eq!(
             (
-                opened.as_ref().map(|dentry| dentry.name()).ok(),
-                opened
+                dentry.as_ref().map(|dentry| dentry.name()).ok(),
+                dentry
                     .ok()
                     .zip(stored)
-                    .map(|(opened, stored)| Arc::ptr_eq(&opened, &stored)),
+                    .map(|(dentry, stored)| Arc::ptr_eq(&dentry, &stored)),
                 fs.0.load(Ordering::SeqCst)
             ),
             (Some("F".to_string()), Some(true), 0),
@@ -3095,10 +3095,10 @@ mod tests {
             read: true,
             ..OpenHow::default()
         };
-        let opened = vfs::kern_path::filp_open(&Arc::default(), &root, "f", &read)
+        let name = vfs::kern_path::filp_open(&Arc::default(), &root, "f", &read)
             .map(|file| file.path().dentry().name());
         assert_eq!(
-            opened,
+            name,
             Ok("F".to_string()),
             "vfs::do_file_open of `f` over a Filesystem whose atomic_open finds it stored as `F` \
              must hold the dentry of `F`, as finish_no_open hands back what d_add_ci returned"
@@ -4389,10 +4389,10 @@ mod tests {
             removed.store(true, Ordering::SeqCst);
             answer
         });
-        let opened = crate::sched::testing::join("the open", opener);
+        let result = crate::sched::testing::join("the open", opener);
         crate::sched::testing::join("the removal", remover).expect("the removal must land");
         assert_eq!(
-            opened,
+            result,
             Ok(()),
             "vfs::do_file_open with create of a file vfs::filename_unlinkat removes while the open is judged \
              must open it or make it, never answer NotFound"
@@ -4966,9 +4966,9 @@ mod tests {
                 .map(|file| file.mode().contains(FMode::CREATED))
                 .ok()
         };
-        let opened = (created("file"), created("missing"));
+        let results = (created("file"), created("missing"));
         assert_eq!(
-            (opened, calls.0.lock().map(|calls| calls.clone()).ok()),
+            (results, calls.0.lock().map(|calls| calls.clone()).ok()),
             (
                 (Some(false), Some(true)),
                 Some(vec!["open", "setattr(open)", "atomic_open"])
@@ -5000,13 +5000,9 @@ mod tests {
             create: true,
             ..OpenHow::default()
         };
-        let opened = vfs::kern_path::filp_open(&cred, &root, "missing", &create).err();
+        let err = vfs::kern_path::filp_open(&cred, &root, "missing", &create).err();
         assert_eq!(
-            (
-                found,
-                opened,
-                calls.0.lock().map(|calls| calls.clone()).ok()
-            ),
+            (found, err, calls.0.lock().map(|calls| calls.clone()).ok()),
             (
                 Some(Errno::NotFound),
                 Some(Errno::ReadOnlyFilesystem),
@@ -6053,21 +6049,21 @@ mod tests {
         let root =
             root_of(Filesystem::new(AnswersAtOnce::default()).expect("the instance must stand"));
         reach(&root, "c").expect("c is reached");
-        let (locking_again, end_count) =
+        let (relock_count, end_count) =
             (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
         let walks = ["a", "c/d"].map(|path| {
-            let (root, locking_again, end_count) =
-                (root.clone(), locking_again.clone(), end_count.clone());
+            let (root, relock_count, end_count) =
+                (root.clone(), relock_count.clone(), end_count.clone());
             thread::spawn(move || {
                 let (mut locks, other_end_count) = (0, end_count.clone());
                 vfs::inode::testing::on_dentry_lock(move || {
                     locks += 1;
                     if locks == 2 {
-                        locking_again.fetch_add(1, Ordering::SeqCst);
+                        relock_count.fetch_add(1, Ordering::SeqCst);
                         crate::sched::testing::wait_until(
                             "the other walk locking again, or ending",
                             || {
-                                locking_again.load(Ordering::SeqCst) == 2
+                                relock_count.load(Ordering::SeqCst) == 2
                                     || other_end_count.load(Ordering::SeqCst) > 0
                             },
                         );

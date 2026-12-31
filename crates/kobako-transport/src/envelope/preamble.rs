@@ -289,9 +289,9 @@ mod tests {
     // @behavior WE-050
     #[test]
     fn an_empty_preamble_counts_no_records() -> Result<(), EncodeError> {
-        let encoded = Preamble::default().encode()?;
+        let bytes = Preamble::default().encode()?;
         assert_eq!(
-            (encoded.as_slice(), Preamble::decode(&encoded)),
+            (bytes.as_slice(), Preamble::decode(&bytes)),
             (&[0u8, 0, 0, 0][..], Ok(Preamble::default())),
             "a Preamble with nothing set up through encode must write a zero count and read \
              back empty"

@@ -565,7 +565,7 @@ mod tests {
             let result = super::hand_preamble(&mut guest, b"setup");
 
             guest.calls.reentry_trap = trapped();
-            let yielded = FrameYielder {
+            let yield_result = FrameYielder {
                 guest: &mut guest,
                 frame: 0,
             }
@@ -575,7 +575,7 @@ mod tests {
             assert_eq!(
                 (
                     matches!(result, Err(super::ImportEnd::Fault(_))),
-                    yielded.err(),
+                    yield_result.err(),
                     guest.answer.is_some(),
                 ),
                 (true, Some("unreachable".to_string()), true),

@@ -76,8 +76,8 @@ mod tests {
     fn round_trips_through_the_wire() -> Result<(), EncodeError> {
         let mut w = Writer::new();
         sample().write(&mut w)?;
-        let encoded = w.into_bytes();
-        let mut r = Reader::new(&encoded);
+        let bytes = w.into_bytes();
+        let mut r = Reader::new(&bytes);
         assert_eq!(
             ErrorRecord::read(&mut r),
             Ok(sample()),
@@ -95,8 +95,8 @@ mod tests {
         };
         let mut w = Writer::new();
         record.write(&mut w)?;
-        let encoded = w.into_bytes();
-        let mut r = Reader::new(&encoded);
+        let bytes = w.into_bytes();
+        let mut r = Reader::new(&bytes);
         assert_eq!(
             ErrorRecord::read(&mut r),
             Ok(record),

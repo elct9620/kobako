@@ -17,7 +17,7 @@ use super::{Errno, open_dir_nofollow};
 pub(super) fn walk(dir: &Dir, names: &[String]) -> Result<Dir, Errno> {
     FIDS.open(|| match kernel::walk(dir, names) {
         None | Some(Err(Errno::InvalidFilename)) => walk_each_name(dir, names),
-        Some(opened) => opened,
+        Some(result) => result,
     })
 }
 
@@ -250,9 +250,9 @@ mod tests {
     #[test]
     fn a_path_reaches_its_directory() {
         let tree = Tree::new("reach");
-        let opened = walk(&tree.dir(), &names("a/b")).expect("a/b must open");
+        let dir = walk(&tree.dir(), &names("a/b")).expect("a/b must open");
         assert!(
-            opened.open_dir("c").is_ok(),
+            dir.open_dir("c").is_ok(),
             "a/b opened beneath a directory must be the directory holding c"
         );
     }

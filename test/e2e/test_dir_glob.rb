@@ -31,11 +31,11 @@ class TestE2EDirGlob < Minitest::Test
 
   GLOBS_FROM_A_BASE = <<~RUBY
     Dir.chdir("/t")
-    yielded = []
+    paths = []
     [Dir.glob("*.rb", base: "sub"), Dir.glob("*", File::FNM_DOTMATCH, base: "/t/sub"),
      Dir.glob("/t/*.rb", base: "/x"), Dir.glob("*", sort: false).sort,
      Dir.glob("\\\\a.rb", File::FNM_NOESCAPE), Dir.glob(["*.txt", "*.rb"]), Dir["*.rb", "*.txt"],
-     Dir["*.txt", base: "/t"], Dir.glob("*.rb") { |path| yielded << path }, yielded]
+     Dir["*.txt", base: "/t"], Dir.glob("*.rb") { |path| paths << path }, paths]
   RUBY
 
   REFUSALS = <<~RUBY

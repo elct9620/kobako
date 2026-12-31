@@ -941,11 +941,11 @@ fn a_guest_sees_a_fifo_as_one_and_cannot_open_it() {
     let stat = guest
         .lstat("file.txt")
         .map(|stat| (stat.type_, stat.link_count));
-    let opened = guest
+    let result = guest
         .open("file.txt", OpenFlags::empty(), DescriptorFlags::READ)
         .map(drop);
     assert_eq!(
-        (stat, opened),
+        (stat, result),
         (Ok((DescriptorType::Fifo, 1)), Err(ErrorCode::Access)),
         "stat-at of a FIFO beneath a Bind Mount through wasi:filesystem must report a FIFO \
          named once, and open-at of it must answer access"
@@ -964,11 +964,11 @@ fn a_guest_sees_a_socket_as_one_and_cannot_open_it() {
     let directory = Bind::new(&host).expect("the host directory must open");
     let mut guest = Guest::new(&[grant(Arc::new(directory), Access::Read, None)]);
     let stat = guest.lstat("file.txt").map(|stat| stat.type_);
-    let opened = guest
+    let result = guest
         .open("file.txt", OpenFlags::empty(), DescriptorFlags::READ)
         .map(drop);
     assert_eq!(
-        (stat, opened),
+        (stat, result),
         (Ok(DescriptorType::Socket), Err(ErrorCode::Access)),
         "stat-at of a socket beneath a Bind Mount through wasi:filesystem must report a socket, \
          and open-at of it must answer access"
@@ -1040,13 +1040,13 @@ fn the_hermetic_profile_sees_every_time_at_the_unix_epoch() {
         Ok(5),
         "the write must succeed"
     );
-    let path = times(guest.lstat("file.txt").expect("the stat must succeed"));
+    let path_times = times(guest.lstat("file.txt").expect("the stat must succeed"));
     let file = guest
         .open("file.txt", OpenFlags::empty(), DescriptorFlags::READ)
         .expect("the file must open");
-    let opened = times(guest.stat(file).expect("the stat must succeed"));
+    let descriptor_times = times(guest.stat(file).expect("the stat must succeed"));
     assert_eq!(
-        (path, opened),
+        (path_times, descriptor_times),
         (AT_THE_EPOCH, AT_THE_EPOCH),
         "stat-at and stat of a written file through wasi:filesystem on the hermetic profile \
          must report each time as the Unix epoch"

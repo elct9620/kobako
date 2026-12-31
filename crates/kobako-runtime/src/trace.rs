@@ -727,9 +727,9 @@ mod tests {
         let dropped = buffer.enter("service:call", None, &[]);
         buffer.enter("service:yield", None, &[]);
         let trace = buffer.finish();
-        let yielded = trace.events.iter().find(|e| e.name == "service:yield");
+        let event = trace.events.iter().find(|e| e.name == "service:yield");
         assert_eq!(
-            (dropped, yielded.map(|e| e.parent)),
+            (dropped, event.map(|e| e.parent)),
             (None, Some(guest)),
             "a service:yield inside a service:call the trace dropped must name the sandbox:guest around it as its parent"
         );

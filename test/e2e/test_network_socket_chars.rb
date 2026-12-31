@@ -24,13 +24,13 @@ class TestE2ENetworkSocketChars < Minitest::Test
     bytes = []
     socket.each_byte { |byte| bytes << byte; break if bytes.size == 2 }
     chars = []
-    yielded = socket.each_char { |char| chars << char.bytes }.equal?(socket)
+    answer = socket.each_char { |char| chars << char.bytes }
     eof_answers = [
       socket.getc, outcome.call { socket.readchar }, socket.getbyte, outcome.call { socket.readbyte },
       outcome.call { socket.readline }, socket.each_byte { |byte| bytes << byte }.equal?(socket)
     ]
     byte = [socket.ungetc(233), socket.getbyte, outcome.call { socket.ungetc(300) }]
-    [first, pushed, line, bytes, chars, yielded, eof_answers, byte]
+    [first, pushed, line, bytes, chars, answer.equal?(socket), eof_answers, byte]
   RUBY
 
   ANSWERS = [

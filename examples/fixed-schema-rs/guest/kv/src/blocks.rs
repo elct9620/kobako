@@ -40,6 +40,6 @@ pub(crate) fn each_key(mrb: &Mrb, _self: Value) -> Result<i32, Error> {
 /// Read one yield's arguments — the shell's codec hands this position
 /// here, since the schema is the gem's.
 pub fn decode_yield(mrb: &Mrb, bytes: &[u8]) -> Option<Vec<Value>> {
-    let yielded = YieldKey::decode(bytes).ok()?;
-    Some(vec![mrb.str_new(&yielded.key).ok()?.as_value()])
+    let arguments = YieldKey::decode(bytes).ok()?;
+    Some(vec![mrb.str_new(&arguments.key).ok()?.as_value()])
 }

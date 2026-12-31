@@ -1238,7 +1238,7 @@ mod tests {
             HostDir::new("directory-bounded-fids-a"),
             HostDir::new("directory-bounded-fids-b"),
         ];
-        let opened = hosts.iter().map(|host| {
+        let pairs = hosts.iter().map(|host| {
             let (bind, file) = nested_tree(host, 100);
             let mount = crate::mount::Mount::new(
                 "/data",
@@ -1250,9 +1250,9 @@ mod tests {
             let file = vfs::kern_path::filp_open(&Arc::default(), &root, &file, &read);
             (file.is_ok(), bind)
         });
-        let (opened, binds): (Vec<_>, Vec<_>) = opened.unzip();
+        let (results, binds): (Vec<_>, Vec<_>) = pairs.unzip();
         assert!(
-            opened.iter().all(|&opened| opened) && FIDS.len() <= 64,
+            results.iter().all(|&is_ok| is_ok) && FIDS.len() <= 64,
             "an open of a file 100 directories beneath each of two binds must land, the process \
              keeping at most 64 of those directories open, keeping {}",
             FIDS.len()
@@ -1494,7 +1494,7 @@ mod tests {
             read: true,
             ..OpenHow::default()
         };
-        let opened = vfs::kern_path::filp_open(
+        let result = vfs::kern_path::filp_open(
             &crate::security::restrict_self(
                 &crate::security::prepare_creds(&[], None),
                 [&crate::grant::Grant::Mount(mount.clone())],
@@ -1505,7 +1505,7 @@ mod tests {
             &read,
         );
         assert_eq!(
-            opened.err(),
+            result.err(),
             Some(Errno::NotFound),
             "vfs::do_file_open of a file another writer replaced after the Policy judged it must \
              answer ENOENT rather than open what stands there now"
@@ -1579,10 +1579,10 @@ mod tests {
             directory: true,
             ..OpenHow::default()
         };
-        let Ok(opened) = vfs::kern_path::filp_open(&Arc::default(), &root, "a", &how) else {
+        let Ok(file) = vfs::kern_path::filp_open(&Arc::default(), &root, "a", &how) else {
             panic!("the directory must open");
         };
-        let path = opened.path();
+        let path = file.path();
         fs::rename(host.0.join("a"), host.0.join("moved")).expect("the host must move it");
         fs::create_dir(host.0.join("a")).expect("the host must remake it");
         vfs::filename_rmdir(&Arc::default(), &root, "a").expect("the new directory must go");
@@ -2654,7 +2654,7 @@ mod tests {
         let host = HostDir::new("directory-nofollow");
         fs::write(host.0.join("target"), "x").expect("the host file must be written");
         crate::filesystem::testing::symlink("target", host.0.join("link"));
-        let opened = bind_host(&host.0)
+        let result = bind_host(&host.0)
             .open(
                 "link",
                 &OpenHow {
@@ -2664,7 +2664,7 @@ mod tests {
             )
             .map(drop);
         assert_eq!(
-            opened,
+            result,
             Err(Errno::FilesystemLoop),
             "a host link opened through a Bind must be refused as a link, its target unreached"
         );
@@ -2987,7 +2987,7 @@ mod tests {
         let reuses = ino("dir") == first;
         let first = ino("dir");
         let directory = bind_host(&host.0);
-        let opened = directory.open_dir("dir").expect("the directory must open");
+        let dir = directory.open_dir("dir").expect("the directory must open");
         fs::remove_dir(host.0.join("dir")).expect("the host directory must go");
         let removed = format!("{} (deleted)", host.0.join("dir").display());
         let held_open = fs::read_dir("/proc/self/fd")
@@ -2996,7 +2996,7 @@ mod tests {
             .any(|target| target.to_string_lossy() == removed);
         fs::create_dir(host.0.join("dir")).expect("the host directory must be made");
         let made = ino("dir");
-        drop(opened);
+        drop(dir);
         assert!(
             held_open,
             "a directory Bind::open_dir opened must stay open once removed"

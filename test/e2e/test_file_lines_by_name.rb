@@ -30,9 +30,9 @@ class TestE2EFileLinesByName < Minitest::Test
   RUBY
 
   CHOMPS = <<~RUBY
-    yielded = []
-    File.foreach("/m/crlf", chomp: true) { |line| yielded << line }
-    [File.readlines("/m/crlf", chomp: true), yielded, File.readlines("/m/crlf", "", chomp: true),
+    lines = []
+    File.foreach("/m/crlf", chomp: true) { |line| lines << line }
+    [File.readlines("/m/crlf", chomp: true), lines, File.readlines("/m/crlf", "", chomp: true),
      File.open("/m/crlf") { |f| [f.gets(chomp: true), f.gets("\\n", chomp: true), f.gets("x", chomp: true)] }]
   RUBY
 

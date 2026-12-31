@@ -267,7 +267,7 @@ mod tests {
             .with_policy(policy.clone());
         let cred = restrict_self(&prepare_creds(&[], None), [&Grant::Mount(mount.clone())])
             .expect("every Mount stands");
-        let opened = crate::vfs::kern_path::filp_open(
+        let result = crate::vfs::kern_path::filp_open(
             &cred,
             &Path::root(mount.mnt()),
             "f",
@@ -275,7 +275,7 @@ mod tests {
         );
         assert_eq!(
             (
-                opened.map(|file| file.is_path()),
+                result.map(|file| file.is_path()),
                 policy.0.load(std::sync::atomic::Ordering::SeqCst)
             ),
             (Ok(true), 0),

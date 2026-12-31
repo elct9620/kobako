@@ -155,9 +155,9 @@ mod tests {
             block_given: false,
             payload: b"\x92\x90\x80",
         };
-        let encoded = body(&call)?;
+        let bytes = body(&call)?;
         assert_eq!(
-            Call::decode(&encoded),
+            Call::decode(&bytes),
             Ok(call),
             "a constant-path Call must survive a host encode and decode unchanged"
         );
@@ -173,9 +173,9 @@ mod tests {
             block_given: true,
             payload: b"",
         };
-        let encoded = body(&call)?;
+        let bytes = body(&call)?;
         assert_eq!(
-            Call::decode(&encoded),
+            Call::decode(&bytes),
             Ok(call),
             "a Handle-targeted Call must survive a host encode and decode unchanged"
         );
@@ -194,9 +194,9 @@ mod tests {
             block_given: false,
             payload: &[0xc1, 0xff, 0x00],
         };
-        let encoded = body(&call)?;
+        let bytes = body(&call)?;
         assert_eq!(
-            Call::decode(&encoded).map(|c| c.payload.to_vec()),
+            Call::decode(&bytes).map(|c| c.payload.to_vec()),
             Ok(vec![0xc1, 0xff, 0x00]),
             "a payload the envelope cannot parse must still cross unchanged"
         );

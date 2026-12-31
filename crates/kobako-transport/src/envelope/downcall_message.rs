@@ -69,13 +69,13 @@ mod tests {
     fn each_downcall_carries_the_body_written_after_its_header() {
         let body = |message: &mut Vec<u8>| message.extend_from_slice(b"1 + 1");
         let run = DowncallMessage::run("Entry", body).unwrap();
-        let yielded = DowncallMessage::yield_to(3, body);
+        let yield_message = DowncallMessage::yield_to(3, body);
         let eval = DowncallMessage::eval(body);
         assert_eq!(
             [
                 Downcall::decode(eval.bytes()),
                 Downcall::decode(run.bytes()),
-                Downcall::decode(yielded.bytes()),
+                Downcall::decode(yield_message.bytes()),
             ],
             [
                 Ok(Downcall::Eval(b"1 + 1")),
@@ -102,7 +102,7 @@ mod tests {
         for rewrite in rewrites {
             let eval = DowncallMessage::eval(rewrite);
             let run = DowncallMessage::run("Entry", rewrite).unwrap();
-            let yielded = DowncallMessage::yield_to(3, rewrite);
+            let yield_message = DowncallMessage::yield_to(3, rewrite);
             assert!(
                 matches!(Downcall::decode(eval.bytes()), Ok(Downcall::Eval(_)))
                     && matches!(
@@ -113,7 +113,7 @@ mod tests {
                         }))
                     )
                     && matches!(
-                        Downcall::decode(yielded.bytes()),
+                        Downcall::decode(yield_message.bytes()),
                         Ok(Downcall::Yield { frame: 3, .. })
                     ),
                 "a DowncallMessage whose frontend rewrote its header must still send the request \

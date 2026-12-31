@@ -50,9 +50,9 @@ mod tests {
             entrypoint: "Entry",
             payload: &[0x92, 0x90, 0x80],
         };
-        let encoded = body(&run)?;
+        let bytes = body(&run)?;
         assert_eq!(
-            Run::decode(&encoded),
+            Run::decode(&bytes),
             Ok(run),
             "a Run must survive a host encode and decode unchanged"
         );
@@ -66,9 +66,9 @@ mod tests {
             entrypoint: "Entry",
             payload: &[],
         };
-        let encoded = body(&run)?;
+        let bytes = body(&run)?;
         assert_eq!(
-            Run::decode(&encoded),
+            Run::decode(&bytes),
             Ok(run),
             "a Run with an empty payload must decode as empty, not as a truncation"
         );

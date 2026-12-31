@@ -18,7 +18,7 @@ fn stands(filesystem: &Arc<impl FileSystemType>, path: &str) -> bool {
 }
 
 /// Whether an open answered a descriptor, or the code it answered instead.
-fn opened(answer: Result<Descriptor, ErrorCode>) -> Result<(), ErrorCode> {
+fn open_result(answer: Result<Descriptor, ErrorCode>) -> Result<(), ErrorCode> {
     answer.map(drop)
 }
 
@@ -85,8 +85,9 @@ fn an_unlink_with_a_trailing_slash_answers_for_the_name_itself() {
 #[test]
 fn an_open_following_no_link_refuses_a_link_to_a_directory() {
     let (_host, mut guest) = mount_link("open-nofollow", make_directory, Access::Read, None);
-    let answers = ["file.txt", "file.txt/"]
-        .map(|path| opened(guest.open_nofollow(path, OpenFlags::empty(), DescriptorFlags::READ)));
+    let answers = ["file.txt", "file.txt/"].map(|path| {
+        open_result(guest.open_nofollow(path, OpenFlags::empty(), DescriptorFlags::READ))
+    });
     assert_eq!(
         answers,
         [Err(ErrorCode::Loop), Ok(())],
@@ -120,7 +121,7 @@ fn a_path_through_a_link_beneath_a_mount_with_a_policy_is_judged_where_it_leads(
     );
     let followed = [
         guest.read_file("file.txt/key").map(drop),
-        opened(guest.open("file.txt", OpenFlags::empty(), DescriptorFlags::READ)),
+        open_result(guest.open("file.txt", OpenFlags::empty(), DescriptorFlags::READ)),
     ];
     assert_eq!(
         (results, kept, followed),
@@ -229,7 +230,7 @@ fn a_step_out_of_where_a_link_led_lands_beside_it() {
     let answer = |overlay| {
         let mut guest = beneath(&host, overlay);
         let dir = guest.open_dir().expect("dir must open as a directory");
-        opened(guest.open_at(
+        open_result(guest.open_at(
             dir,
             PathFlags::empty(),
             "in/inner/../../sub/y",
@@ -279,7 +280,7 @@ fn a_path_ending_in_a_dot_makes_nothing_where_no_directory_stands() {
     let root = guest.root();
     let answers = [
         guest.create_directory_at(root, "missing/."),
-        opened(guest.open_nofollow("missing/.", OpenFlags::CREATE, DescriptorFlags::READ)),
+        open_result(guest.open_nofollow("missing/.", OpenFlags::CREATE, DescriptorFlags::READ)),
     ];
     assert_eq!(
         (answers, stands(&tmpfs, "missing")),
@@ -331,8 +332,9 @@ fn a_path_ending_in_a_dot_is_neither_removed_nor_moved() {
 #[test]
 fn a_create_of_what_already_stands_changes_nothing() {
     let mut guest = Guest::new(&[mounted(file_and_directory(), Access::Read)]);
-    let answers = ["file.txt", "dir"]
-        .map(|path| opened(guest.open_nofollow(path, OpenFlags::CREATE, DescriptorFlags::READ)));
+    let answers = ["file.txt", "dir"].map(|path| {
+        open_result(guest.open_nofollow(path, OpenFlags::CREATE, DescriptorFlags::READ))
+    });
     assert_eq!(
         answers,
         [Ok(()), Err(ErrorCode::IsDirectory)],
@@ -361,7 +363,7 @@ fn a_create_of_a_host_file_that_only_reads_opens_it() {
         DescriptorFlags::READ,
     );
     assert_eq!(
-        opened(answer),
+        open_result(answer),
         Ok(()),
         "open-at with create and no write of a read-only host file beneath a Bind Mount through \
          wasi:filesystem must open it"
@@ -434,7 +436,7 @@ fn an_exclusive_create_follows_no_link_at_the_end() {
         DescriptorFlags::WRITE,
     );
     assert_eq!(
-        (opened(answer), host.0.join("nowhere").exists()),
+        (open_result(answer), host.0.join("nowhere").exists()),
         (Err(ErrorCode::Exist), false),
         "open-at following links, with create and exclusive, of a link to nothing beneath a Bind \
          Mount through wasi:filesystem must answer exist, as Linux's O_EXCL does, and make \
@@ -454,7 +456,7 @@ fn a_create_through_a_trailing_slash_answers_eisdir_before_following_a_link() {
         DescriptorFlags::READ,
     );
     assert_eq!(
-        (opened(answer), host.0.join("nowhere").exists()),
+        (open_result(answer), host.0.join("nowhere").exists()),
         (Err(ErrorCode::IsDirectory), false),
         "open-at with create of gone/, gone a host link to nothing beneath a Bind Mount, through \
          wasi:filesystem must answer is-directory, as Linux does, and make nothing"
@@ -562,7 +564,8 @@ fn a_mount_whose_policy_decides_may_be_written() {
 fn an_open_that_may_create_asks_to_make_the_file_before_it_finds_what_stands() {
     let open = |path| {
         let (mut guest, policy) = recorded(Access::ReadWrite);
-        let answer = opened(guest.open_nofollow(path, OpenFlags::CREATE, DescriptorFlags::READ));
+        let answer =
+            open_result(guest.open_nofollow(path, OpenFlags::CREATE, DescriptorFlags::READ));
         (answer, asks(&policy))
     };
     assert_eq!(
@@ -609,7 +612,7 @@ fn a_mount_whose_policy_refuses_its_root_still_reads_beneath_it() {
 #[test]
 fn an_open_of_a_missing_path_that_makes_nothing_answers_enoent() {
     let write_new = |guest: &mut Guest| {
-        opened(guest.open_nofollow("new.txt", OpenFlags::empty(), DescriptorFlags::WRITE))
+        open_result(guest.open_nofollow("new.txt", OpenFlags::empty(), DescriptorFlags::WRITE))
     };
     let read_only = write_new(&mut Guest::new(&[mounted(
         file_and_directory(),
@@ -634,12 +637,12 @@ fn what_stands_at_a_path_answers_before_a_read_only_mount_refuses() {
     let mut guest = Guest::new(&[mounted(file_and_directory(), Access::Read)]);
     assert_eq!(
         (
-            opened(guest.open_nofollow(
+            open_result(guest.open_nofollow(
                 "file.txt",
                 OpenFlags::CREATE | OpenFlags::EXCLUSIVE,
                 DescriptorFlags::READ
             )),
-            opened(guest.open_nofollow("dir", OpenFlags::empty(), DescriptorFlags::WRITE)),
+            open_result(guest.open_nofollow("dir", OpenFlags::empty(), DescriptorFlags::WRITE)),
         ),
         (Err(ErrorCode::Exist), Err(ErrorCode::IsDirectory)),
         "open-at with create and exclusive of a file, and to write a directory, beneath a \
@@ -691,7 +694,7 @@ fn the_runtime_answers_for_an_operation_a_filesystem_lacks() {
     assert_eq!(
         (
             guest.create_directory_at(root, "new.txt"),
-            opened(guest.open_nofollow("new.txt", OpenFlags::CREATE, DescriptorFlags::READ)),
+            open_result(guest.open_nofollow("new.txt", OpenFlags::CREATE, DescriptorFlags::READ)),
             guest.remove_directory_at(root, "dir"),
             guest.unlink_file_at(root, "file.txt"),
             guest.rename_at(root, "file.txt", root, "moved"),

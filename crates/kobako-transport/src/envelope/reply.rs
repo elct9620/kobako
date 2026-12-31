@@ -136,7 +136,7 @@ mod tests {
     }
 
     /// The message a guest would write for `reply`.
-    fn yield_encoded(reply: &YieldReply) -> Result<Vec<u8>, EncodeError> {
+    fn yield_message(reply: &YieldReply) -> Result<Vec<u8>, EncodeError> {
         match reply.clone() {
             YieldReply::Ok(value) => YieldReply::Ok(OkMessage::from(&*value)),
             YieldReply::Break => YieldReply::Break,
@@ -158,9 +158,9 @@ mod tests {
             CallReply::Break,
             CallReply::Unsupported(Unsupported::new("no such operation")),
         ] {
-            let encoded = reply.clone().encode()?;
+            let bytes = reply.clone().encode()?;
             assert_eq!(
-                decode_owned(&encoded),
+                decode_owned(&bytes),
                 Ok(reply),
                 "a Reply must survive a host encode and decode on every arm"
             );
@@ -172,9 +172,9 @@ mod tests {
     fn an_ok_reply_is_sent_in_the_message_its_value_was_written_into() -> Result<(), EncodeError> {
         let message = OkMessage::from(&[0x2a; 64][..]);
         let written = message.as_ptr();
-        let encoded = CallReply::Ok(message).encode()?;
+        let bytes = CallReply::Ok(message).encode()?;
         assert_eq!(
-            encoded[1..].as_ptr(),
+            bytes[1..].as_ptr(),
             written,
             "an ok Reply through CallReply::encode must keep the message its value was written \
              into, not copy the value into another"
@@ -185,9 +185,9 @@ mod tests {
     // @behavior WE-019
     #[test]
     fn an_empty_ok_body_round_trips() -> Result<(), EncodeError> {
-        let encoded = CallReply::Ok(OkMessage::from(&[][..])).encode()?;
+        let bytes = CallReply::Ok(OkMessage::from(&[][..])).encode()?;
         assert_eq!(
-            CallReply::decode(&encoded),
+            CallReply::decode(&bytes),
             Ok(CallReply::Ok(&[][..])),
             "a Reply whose payload is empty must decode as an empty value, not a truncation"
         );
@@ -226,9 +226,9 @@ mod tests {
             YieldReply::Unsupported(Unsupported::new("no block support")),
         ];
         for arm in arms {
-            let encoded = yield_encoded(&arm)?;
+            let bytes = yield_message(&arm)?;
             assert_eq!(
-                YieldReply::decode(encoded),
+                YieldReply::decode(bytes),
                 Ok(arm),
                 "every live Yield Reply arm must survive a host encode and decode"
             );

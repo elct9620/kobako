@@ -159,8 +159,8 @@ mod tests {
             let fault = Fault::new(kind, "boom");
             let mut w = Writer::new();
             fault.write(&mut w)?;
-            let encoded = w.into_bytes();
-            let mut r = Reader::new(&encoded);
+            let bytes = w.into_bytes();
+            let mut r = Reader::new(&bytes);
             assert_eq!(
                 Fault::read(&mut r),
                 Ok(fault),
@@ -173,8 +173,8 @@ mod tests {
     // @behavior WE-039
     #[test]
     fn a_kind_the_reader_does_not_know_degrades_to_undefined() {
-        let encoded = vec![0xfe, 0, 0, 0, 1, b'x'];
-        let mut r = Reader::new(&encoded);
+        let bytes = vec![0xfe, 0, 0, 0, 1, b'x'];
+        let mut r = Reader::new(&bytes);
         assert_eq!(
             Fault::read(&mut r),
             Ok(Fault::new(FaultKind::Undefined, "x")),
@@ -189,8 +189,8 @@ mod tests {
         let mut w = Writer::new();
         Fault::new(FaultKind::Undefined, "no such method").write(&mut w)?;
         w.bytes(b"a field a later contract version appended")?;
-        let encoded = w.into_bytes();
-        let mut r = Reader::new(&encoded);
+        let bytes = w.into_bytes();
+        let mut r = Reader::new(&bytes);
         assert_eq!(
             Fault::read(&mut r),
             Ok(Fault::new(FaultKind::Undefined, "no such method")),

@@ -127,7 +127,7 @@ mod tests {
     }
 
     /// The message a guest would write for `outcome`.
-    fn encoded(outcome: &Outcome) -> Result<Vec<u8>, EncodeError> {
+    fn message_of(outcome: &Outcome) -> Result<Vec<u8>, EncodeError> {
         match outcome.clone() {
             Outcome::Ok(value) => Outcome::Ok(OkMessage::from(&*value)),
             Outcome::Panic(panic) => Outcome::Panic(panic),
@@ -140,9 +140,9 @@ mod tests {
     #[test]
     fn an_ok_outcome_round_trips() -> Result<(), EncodeError> {
         let outcome = Outcome::Ok(OkValue::of(vec![0x2a], 0));
-        let encoded = encoded(&outcome)?;
+        let bytes = message_of(&outcome)?;
         assert_eq!(
-            Outcome::decode(encoded),
+            Outcome::decode(bytes),
             Ok(outcome),
             "an ok Outcome must survive a host encode and decode unchanged"
         );
@@ -168,9 +168,9 @@ mod tests {
     #[test]
     fn a_panic_round_trips() -> Result<(), EncodeError> {
         let outcome = Outcome::Panic(panic_sample());
-        let encoded = encoded(&outcome)?;
+        let bytes = message_of(&outcome)?;
         assert_eq!(
-            Outcome::decode(encoded),
+            Outcome::decode(bytes),
             Ok(outcome),
             "a Panic Outcome must survive a host encode and decode unchanged"
         );
@@ -184,9 +184,9 @@ mod tests {
             available: vec!["Worker".into(), "Helper".into()],
             ..panic_sample()
         });
-        let encoded = encoded(&outcome)?;
+        let bytes = message_of(&outcome)?;
         assert_eq!(
-            Outcome::decode(encoded),
+            Outcome::decode(bytes),
             Ok(outcome),
             "a Panic offering a correction must carry its names through in order"
         );
@@ -196,8 +196,8 @@ mod tests {
     // @behavior WE-030
     #[test]
     fn a_panic_offering_no_correction_decodes_as_an_empty_list() -> Result<(), EncodeError> {
-        let encoded = encoded(&Outcome::Panic(panic_sample()))?;
-        match Outcome::decode(encoded) {
+        let bytes = message_of(&Outcome::Panic(panic_sample()))?;
+        match Outcome::decode(bytes) {
             Ok(Outcome::Panic(panic)) => assert!(
                 panic.available.is_empty(),
                 "a Panic with no correction to offer must decode as an empty list, not a decode error"
@@ -215,7 +215,7 @@ mod tests {
             ..panic_sample()
         };
         assert_eq!(
-            Outcome::decode(encoded(&Outcome::Panic(service.clone()))?),
+            Outcome::decode(message_of(&Outcome::Panic(service.clone()))?),
             Ok(Outcome::Panic(service)),
             "a Panic written with Service attribution must decode back to it, since the \
              origin field is all a host reads to attribute"
@@ -226,10 +226,10 @@ mod tests {
     // @behavior WE-032
     #[test]
     fn bytes_past_the_available_list_are_refused() -> Result<(), EncodeError> {
-        let mut encoded = encoded(&Outcome::Panic(panic_sample()))?;
-        encoded.push(0x2a);
+        let mut bytes = message_of(&Outcome::Panic(panic_sample()))?;
+        bytes.push(0x2a);
         assert!(
-            Outcome::decode(encoded).is_err(),
+            Outcome::decode(bytes).is_err(),
             "a Panic is self-delimiting to its last field, so trailing bytes must fail as a framing desync"
         );
         Ok(())
@@ -258,7 +258,7 @@ mod tests {
     #[test]
     fn golden_layout_pins_the_ok_tag() -> Result<(), EncodeError> {
         assert_eq!(
-            encoded(&Outcome::Ok(OkValue::of(vec![0x2a], 0)))?,
+            message_of(&Outcome::Ok(OkValue::of(vec![0x2a], 0)))?,
             vec![0x10, 0x2a],
             "an ok Outcome must encode as tag byte 0x10 followed by the value alone"
         );
@@ -278,7 +278,7 @@ mod tests {
             available: vec!["W".into()],
         };
         assert_eq!(
-            encoded(&Outcome::Panic(panic))?,
+            message_of(&Outcome::Panic(panic))?,
             vec![
                 0x14, // tag: panic
                 0, 0, 0, 7, b's', b'e', b'r', b'v', b'i', b'c', b'e', // origin

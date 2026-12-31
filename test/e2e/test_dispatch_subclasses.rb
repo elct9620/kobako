@@ -134,9 +134,9 @@ class TestE2EDispatchSubclasses < Minitest::Test
   # @behavior T-476
   def test_a_value_narrowing_itself_is_never_yielded_as_what_it_holds
     SEALED.each do |name, value|
-      [value, [value]].each do |yielded|
+      [value, [value]].each do |argument|
         assert_raises(Kobako::ServiceError, "#{name} defining respond_to_guest? must not reach a block as data") do
-          eval_with(yielded, "Held.each { |value| value.class.to_s }")
+          eval_with(argument, "Held.each { |value| value.class.to_s }")
         end
       end
     end

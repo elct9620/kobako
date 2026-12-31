@@ -134,15 +134,15 @@ impl Note {
             return Err(Fault::new(FaultKind::Argument, "each_tag requires a block"));
         };
         let tags = self.lock().tags.clone();
-        let mut yielded = 0;
+        let mut count = 0;
         for tag in tags {
             match yielder.call_values(&[Value::Str(tag)]) {
-                Ok(_) => yielded += 1,
+                Ok(_) => count += 1,
                 Err(YieldError::Break) => break,
                 Err(err) => return Err(err.into()),
             }
         }
-        Ok(Value::Int(yielded))
+        Ok(Value::Int(count))
     }
 }
 
