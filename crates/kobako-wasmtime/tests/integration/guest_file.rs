@@ -781,16 +781,16 @@ fn a_failure_no_error_code_names_raises_eio() {
 #[test]
 fn a_close_the_filesystem_refuses_still_closes_the_scripts_file() {
     const CLOSES: &str = r#"f = File.open("/data/note.txt"); begin; f.close; print "closed"; rescue SystemCallError; print "refused"; end; print f.closed?; nil"#;
-    let refused = WrapsFiles::over_note("hello", RefusesClose);
-    let unheld = WrapsFiles::over_note("hello", RefusesCloseAsUnheld);
-    let (Some(refused), Some(unheld)) = (
-        run(CLOSES, &[mount(refused, Access::Read)], Vec::new()),
-        run(CLOSES, &[mount(unheld, Access::Read)], Vec::new()),
+    let denied_close = WrapsFiles::over_note("hello", RefusesClose);
+    let unheld_close = WrapsFiles::over_note("hello", RefusesCloseAsUnheld);
+    let (Some(denied_close), Some(unheld_close)) = (
+        run(CLOSES, &[mount(denied_close, Access::Read)], Vec::new()),
+        run(CLOSES, &[mount(unheld_close, Access::Read)], Vec::new()),
     ) else {
         return;
     };
     assert_eq!(
-        [refused, unheld],
+        [denied_close, unheld_close],
         [Ok("closedtrue".to_string()), Ok("closedtrue".to_string())],
         "File#close of a file whose Filesystem refuses its close as denied, or as one it does not hold, \
          through the bundled guest must succeed and leave the file closed"

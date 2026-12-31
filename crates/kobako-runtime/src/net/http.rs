@@ -2790,7 +2790,7 @@ mod tests {
         // hyper asks how much it holds only between reads, so a head is refused
         // for certain past twice the buffer.
         let past_the_buffer = format!("x-a: a{}", "\r\n b".repeat(MAX_READ_BUFFER));
-        let refused = answers_of_heads(
+        let errors = answers_of_heads(
             [
                 "content-length : 2\r\ncontent-length: 3",
                 "content-length: 2\r\n 3",
@@ -2805,9 +2805,9 @@ mod tests {
         )
         .map(|answer| answer.err());
         assert!(
-            refused.iter().all(Option::is_some),
+            errors.iter().all(Option::is_some),
             "two lengths that differ, a space inside a name, no name, a CR or a NUL in a fold, \
-             and a fold longer than a head may be must each be refused; got {refused:?}"
+             and a fold longer than a head may be must each be refused; got {errors:?}"
         );
     }
 
@@ -3813,7 +3813,7 @@ mod tests {
             )
             .err()
         };
-        let refused = ["host", "Content-Length", "transfer-encoding", "connection"]
+        let errors = ["host", "Content-Length", "transfer-encoding", "connection"]
             .iter()
             .flat_map(|name| {
                 [
@@ -3824,7 +3824,7 @@ mod tests {
             })
             .collect::<Vec<_>>();
         assert_eq!(
-            refused,
+            errors,
             vec![Some(HttpError::Denied); 12],
             "a header rewrite or credential writing a header the guest may not set must answer \
              Denied with nothing sent"

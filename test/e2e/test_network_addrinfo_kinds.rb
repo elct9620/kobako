@@ -22,8 +22,8 @@ class TestE2ENetworkAddrinfoKinds < Minitest::Test
 
   # @behavior NW-141
   def test_a_lookup_refuses_a_kind_glibcs_table_has_no_entry_for
-    refused = ["Socket::ResolutionError", -7, "getaddrinfo: ai_socktype not supported"]
-    assert_equal [refused] * 4, localhost_sandbox(80).eval(UNLISTED_KINDS).value,
+    error = ["Socket::ResolutionError", -7, "getaddrinfo: ai_socktype not supported"]
+    assert_equal [error] * 4, localhost_sandbox(80).eval(UNLISTED_KINDS).value,
                  "Addrinfo.getaddrinfo, Socket.getaddrinfo, and Addrinfo#family_addrinfo asked for a kind or " \
                  "protocol glibc's table has no entry for, or SOCK_SEQPACKET, must raise Socket::ResolutionError " \
                  "with EAI_SOCKTYPE before the name or the service is read, never a Trap"

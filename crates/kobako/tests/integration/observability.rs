@@ -324,11 +324,11 @@ fn a_run_left_out_of_the_sample_carries_no_trace() {
 // @behavior OB-007
 #[test]
 fn a_sandbox_sample_rate_outside_zero_to_one_is_refused() {
-    let refused = Sandbox::new("unused.wasm", with_rate(-0.1));
+    let result = Sandbox::new("unused.wasm", with_rate(-0.1));
 
     assert!(
         matches!(
-            refused,
+            result,
             Err(Error::Argument {
                 kind: ArgumentKind::SampleRate,
                 ..

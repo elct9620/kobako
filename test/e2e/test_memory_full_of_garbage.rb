@@ -30,7 +30,7 @@ class TestE2EMemoryFullOfGarbage < Minitest::Test
     sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM, memory_limit: BUDGET).bind("Texts", Texts.new)
 
     SERVICE_CALLS.each do |call|
-      assert_empty refusals_of(call) { sandbox }, refused(call)
+      assert_empty refusals_of(call) { sandbox }, message_for(call)
     end
   end
 
@@ -67,7 +67,7 @@ class TestE2EMemoryFullOfGarbage < Minitest::Test
   def test_a_value_a_service_yields_lands
     sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM, memory_limit: BUDGET).bind("Rows", Rows.new)
 
-    assert_empty refusals_of("Rows.each { |row| row }") { sandbox }, refused("Rows.each { |row| row }")
+    assert_empty refusals_of("Rows.each { |row| row }") { sandbox }, message_for("Rows.each { |row| row }")
   end
 
   FILE_CALLS = [
@@ -80,7 +80,7 @@ class TestE2EMemoryFullOfGarbage < Minitest::Test
     FILE_CALLS.each do |call|
       script = "file = File.open('/m/file'); out = File.open('/m/out', 'w'); #{call}"
 
-      assert_empty refusals_of(script) { file_sandbox }, refused(call)
+      assert_empty refusals_of(script) { file_sandbox }, message_for(call)
     end
   end
 
@@ -91,7 +91,7 @@ class TestE2EMemoryFullOfGarbage < Minitest::Test
         with_sending_server { |port| refusals_of(on_socket(port, call), [garbage]) { socket_sandbox(port) } }
       end
 
-      assert_empty refusals, refused(call)
+      assert_empty refusals, message_for(call)
     end
   end
 
@@ -115,7 +115,7 @@ class TestE2EMemoryFullOfGarbage < Minitest::Test
       with_draining_server { |port| refusals_of(on_socket(port, call), [garbage]) { socket_sandbox(port) } }
     end
 
-    assert_empty refusals, refused(call)
+    assert_empty refusals, message_for(call)
   end
 
   # @behavior S-342
@@ -124,7 +124,7 @@ class TestE2EMemoryFullOfGarbage < Minitest::Test
       refusals_of("Net::HTTP.get('127.0.0.1', '/', #{port})") { http_sandbox(port, memory_limit: BUDGET) }
     end
 
-    assert_empty refusals, refused("Net::HTTP.get of 300 KB")
+    assert_empty refusals, message_for("Net::HTTP.get of 300 KB")
   end
 
   # @behavior S-342
@@ -133,7 +133,7 @@ class TestE2EMemoryFullOfGarbage < Minitest::Test
       refusals_of("Net::HTTP.get('127.0.0.1', '/', #{port})") { http_sandbox(port, memory_limit: BUDGET) }
     end
 
-    assert_empty refusals, refused("Net::HTTP.get answered 120 KB of headers")
+    assert_empty refusals, message_for("Net::HTTP.get answered 120 KB of headers")
   end
 
   private
@@ -149,7 +149,7 @@ class TestE2EMemoryFullOfGarbage < Minitest::Test
     end
   end
 
-  def refused(call)
+  def message_for(call)
     "#{call}, after a run let go of Strings filling its 4 MiB memory_limit, must land whatever room is left"
   end
 

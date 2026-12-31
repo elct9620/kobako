@@ -189,8 +189,8 @@ const PERMISSION_PATHS: [&str; 22] = [
 /// of permissions, so which refusal answers first is the host's to reach, and two
 /// refusals of one call agree whatever each names.
 fn one_succeeded(ours: &str, theirs: &str) -> bool {
-    let refused = |answer: &str| answer.starts_with('E');
-    refused(ours) != refused(theirs)
+    let is_refused = |answer: &str| answer.starts_with('E');
+    is_refused(ours) != is_refused(theirs)
 }
 
 #[test]

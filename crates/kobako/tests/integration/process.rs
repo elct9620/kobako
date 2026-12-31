@@ -542,7 +542,7 @@ fn a_stream_given_a_setting_it_cannot_take_is_refused() {
     let Some(sandbox) = real_sandbox() else {
         return;
     };
-    let refused = sandbox
+    let err = sandbox
         .open(["-e", "1"])
         .stdin(Stdio::Capture)
         .spawn()
@@ -550,7 +550,7 @@ fn a_stream_given_a_setting_it_cannot_take_is_refused() {
 
     assert!(
         matches!(
-            refused,
+            err,
             Some(Error::Argument {
                 kind: ArgumentKind::Stdio,
                 ..
@@ -565,11 +565,11 @@ fn an_argument_holding_a_nul_is_refused() {
     let Some(sandbox) = real_sandbox() else {
         return;
     };
-    let refused = sandbox.open(["-e", "p ARGV", "a\0b"]).spawn().err();
+    let err = sandbox.open(["-e", "p ARGV", "a\0b"]).spawn().err();
 
     assert!(
         matches!(
-            refused,
+            err,
             Some(Error::Argument {
                 kind: ArgumentKind::Nul,
                 ..

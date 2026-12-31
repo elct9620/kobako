@@ -918,13 +918,13 @@ mod tests {
     // @behavior RT-345
     #[test]
     fn a_refusal_between_the_reads_still_answers_econnrefused() {
-        let refused = || io::Error::from(io::ErrorKind::ConnectionRefused);
+        let err = || io::Error::from(io::ErrorKind::ConnectionRefused);
         let kinds = [
             connect_outcome(Err(io::Error::from(io::ErrorKind::InvalidInput)), || {
-                Ok(Some(refused()))
+                Ok(Some(err()))
             }),
             connect_outcome(Err(io::Error::from(io::ErrorKind::NotConnected)), || {
-                Ok(Some(refused()))
+                Ok(Some(err()))
             }),
             connect_outcome(Err(io::Error::from(io::ErrorKind::NotConnected)), || {
                 Ok(None)

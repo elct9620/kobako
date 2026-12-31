@@ -24,13 +24,13 @@ class TestE2ENetworkHttpMethods < Minitest::Test
       request = kind.new("/")
       [request.request_body_permitted?, request.response_body_permitted?]
     end
-    refused = [refusal.call { Net::HTTPGenericRequest.new("GET", false, true, nil) },
-               refusal.call { Net::HTTPGenericRequest.new("GET", false) },
-               refusal.call { Net::HTTP::Get.new("/", {}, 3) }]
+    messages = [refusal.call { Net::HTTPGenericRequest.new("GET", false, true, nil) },
+                refusal.call { Net::HTTPGenericRequest.new("GET", false) },
+                refusal.call { Net::HTTP::Get.new("/", {}, 3) }]
     bodies = [http.request(purge).body,
               http.request(Net::HTTPGenericRequest.new("HEAD", false, false, "/hd")).body,
               http.request(Net::HTTPGenericRequest.new("POST", true, true, "/pb"), "zz").body]
-    [shape, permits, refused, bodies]
+    [shape, permits, messages, bodies]
   RUBY
 
   GENERIC_ANSWERS = [

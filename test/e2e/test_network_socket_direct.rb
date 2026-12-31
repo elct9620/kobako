@@ -55,12 +55,12 @@ class TestE2ENetworkSocketDirect < Minitest::Test
     socket.write("\\r\\n")
     IO.select([socket])
     read = [socket.recv(2, 0), socket.recv(2, 64)]
-    refused = [2, 1].map do |flag|
+    errors = [2, 1].map do |flag|
       socket.recv(1, flag)
     rescue SystemCallError => e
       [e.class.to_s, e.message]
     end
-    [read, refused]
+    [read, errors]
   RUBY
 
   # @behavior NW-135
@@ -68,8 +68,8 @@ class TestE2ENetworkSocketDirect < Minitest::Test
     with_answering_peers("abcd") do |port, mock|
       value = loopback_sandbox(port, network: mock).eval(format(FLAGS, port:)).value
 
-      refused = ["Errno::ENOTSUP", "Operation not supported - recvfrom(2)"]
-      assert_equal [%w[ab cd], [refused, refused]], value,
+      error = ["Errno::ENOTSUP", "Operation not supported - recvfrom(2)"]
+      assert_equal [%w[ab cd], [error, error]], value,
                    "TCPSocket#recv with flags 0 and MSG_DONTWAIT must read, and with MSG_PEEK or MSG_OOB raise " \
                    "Errno::ENOTSUP, since WASI carries no receive flag"
     end

@@ -78,8 +78,8 @@ class TestE2ENetworkDialCounts < Minitest::Test
   end
 
   NEVER_LEAVES = <<~RUBY
-    refused = (1..3).map do
-      TCPSocket.new(%<refused>p, 80)
+    errors = (1..3).map do
+      TCPSocket.new(%<refused_address>p, 80)
     rescue => e
       e.class.to_s
     end
@@ -94,7 +94,7 @@ class TestE2ENetworkDialCounts < Minitest::Test
     rescue SystemCallError
       :dialed
     end
-    [refused.uniq, connected]
+    [errors.uniq, connected]
   RUBY
 
   REFUSED_ADDRESS = "93.184.216.99"
@@ -111,7 +111,8 @@ class TestE2ENetworkDialCounts < Minitest::Test
   # @behavior NW-255
   def test_an_attempt_that_never_leaves_the_host_spends_nothing
     mock = mock_resolving({ "app.test" => PUBLIC })
-    value = guarded_sandbox(mock).eval(format(NEVER_LEAVES, refused: REFUSED_ADDRESS, address: PUBLIC)).value
+    script = format(NEVER_LEAVES, refused_address: REFUSED_ADDRESS, address: PUBLIC)
+    value = guarded_sandbox(mock).eval(script).value
 
     assert_equal [[["Errno::EACCES"], :dialed], ["app.test"]], [value, mock.lookups],
                  "under connection_limit: 2, connects a policy refuses, a lookup of an address, and a second " \

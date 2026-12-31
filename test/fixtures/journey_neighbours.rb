@@ -112,19 +112,19 @@ GUEST
 # own caps, then asks again.
 LEAF = <<~GUEST.freeze
   values = []
-  refused = []
+  errors = []
   begin
     loop { values << TCPSocket.new("127.0.0.1", #{ECHO}) }
   rescue Errno::EAGAIN => e
-    refused << e.class.to_s
+    errors << e.class.to_s
   end
   begin
     loop { 4.times { |at| Dir.children("/b\#{at}/d").each { |name| values << File.open("/b\#{at}/d/\#{name}") } } }
   rescue #{CAP_REFUSAL} => e
-    refused << e.class.to_s
+    errors << e.class.to_s
   end
   3.times { values << ("x" * 1_000_000) }
-  Crowd::Ctl.holds("leaf refused " + refused.join(" "))
+  Crowd::Ctl.holds("leaf refused " + errors.join(" "))
   while Crowd::Ctl.going?
     begin
       File.open("/b0/d/note.txt")

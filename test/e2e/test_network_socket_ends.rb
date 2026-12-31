@@ -17,12 +17,12 @@ class TestE2ENetworkSocketEnds < Minitest::Test
       pack.call(1, "<any>"), pack.call(1, nil), pack.call(1, 5), pack.call(443, "::1"), pack.call(70_000, "1.2.3.4")
     ]
     unpack = ->(port, host) { Socket.unpack_sockaddr_in(Socket.pack_sockaddr_in(port, host)) }
-    refused = %w[xx x].map do |sockaddr|
+    messages = %w[xx x].map do |sockaddr|
       Socket.unpack_sockaddr_in(sockaddr)
     rescue ArgumentError => e
       e.message
     end
-    [packed, unpack.call(8080, "1.2.3.4"), unpack.call(1, "fe80::1"), unpack.call(9, "localhost"), refused]
+    [packed, unpack.call(8080, "1.2.3.4"), unpack.call(1, "fe80::1"), unpack.call(9, "localhost"), messages]
   RUBY
 
   PACKED_ADDRESSES = [

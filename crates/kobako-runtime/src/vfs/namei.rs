@@ -3163,13 +3163,13 @@ mod tests {
         let allowed = make("made");
         let after_allowed = asked.load(Ordering::SeqCst);
         hook.refuse_writes.store(true, Ordering::SeqCst);
-        let refused = make("refused");
+        let results = make("refused");
         let denied = || Err(Errno::PermissionDenied);
         assert_eq!(
             (
                 allowed,
                 after_allowed,
-                refused,
+                results,
                 asked.load(Ordering::SeqCst)
             ),
             ((Ok(()), Ok(())), 2, (denied(), denied()), 2),

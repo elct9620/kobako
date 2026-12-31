@@ -727,7 +727,7 @@ mod tests {
         );
         let cred = prepare_creds(&[], None);
         let admitted = dial_datagram(&net, &cred, Some(peer.local_addr().unwrap()));
-        let refused = dial_datagram(
+        let result = dial_datagram(
             &net,
             &cred,
             Some(format!("127.0.0.2:{port}").parse().unwrap()),
@@ -736,7 +736,7 @@ mod tests {
             crate::net::ProtoOps::release(&**sock);
         }
         assert!(
-            admitted.is_ok() && matches!(refused, Err(Errno::PermissionDenied)),
+            admitted.is_ok() && matches!(result, Err(Errno::PermissionDenied)),
             "a UDP socket's connect must pass an address a udp endpoint names and refuse one \
              only a tcp endpoint names"
         );

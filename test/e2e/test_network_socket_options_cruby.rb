@@ -94,12 +94,12 @@ class TestE2ENetworkSocketOptionsCruby < Minitest::Test
   TO_INT_OPTION = <<~RUBY
     o = Object.new
     def o.to_int = 2
-    refused = begin
+    error = begin
       Socket::Option.int(:INET, :SOCKET, :KEEPALIVE, true)
     rescue TypeError => e
       e.class.to_s
     end
-    [Socket::Option.int(:INET, :SOCKET, :KEEPALIVE, o).int, refused]
+    [Socket::Option.int(:INET, :SOCKET, :KEEPALIVE, o).int, error]
   RUBY
 
   # @behavior NW-209

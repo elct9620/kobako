@@ -196,9 +196,9 @@ mod tests {
     #[test]
     fn register_source_refuses_a_name_past_the_symbol_limit() {
         let name = format!("A{}", "b".repeat(65_534));
-        let refused = Snippets::default().register_source(&name, "X = 1");
+        let result = Snippets::default().register_source(&name, "X = 1");
         assert!(
-            matches!(&refused, Err(Error::Argument { kind: ArgumentKind::Name, message }) if message.contains("constant name")),
+            matches!(&result, Err(Error::Argument { kind: ArgumentKind::Name, message }) if message.contains("constant name")),
             "a snippet name one byte past the symbol limit through register_source must be refused, \
              naming the constraint"
         );

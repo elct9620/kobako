@@ -69,7 +69,7 @@ class TestE2ENetworkUdpCruby < Minitest::Test
   end
 
   REFUSAL_PROBES = <<~RUBY
-    refused = lambda do |&call|
+    attempt = lambda do |&call|
       call.call
       :passed
     rescue StandardError => e
@@ -77,15 +77,15 @@ class TestE2ENetworkUdpCruby < Minitest::Test
     end
     socket = UDPSocket.new
     [
-      refused.call { UDPSocket.new(99) }.first,
-      refused.call { UDPSocket.new(:INET6) }.first,
-      refused.call { UDPSocket.new("PF_INET").close },
-      refused.call { UDPSocket.new("FOO") },
-      refused.call { UDPSocket.new(nil) }.first,
-      refused.call { UDPSocket.new(Socket::AF_INET, 0) }.last,
-      refused.call { socket.send("ping") }.last,
-      refused.call { socket.recv }.last,
-      refused.call { Socket.new(2, 1) }.first
+      attempt.call { UDPSocket.new(99) }.first,
+      attempt.call { UDPSocket.new(:INET6) }.first,
+      attempt.call { UDPSocket.new("PF_INET").close },
+      attempt.call { UDPSocket.new("FOO") },
+      attempt.call { UDPSocket.new(nil) }.first,
+      attempt.call { UDPSocket.new(Socket::AF_INET, 0) }.last,
+      attempt.call { socket.send("ping") }.last,
+      attempt.call { socket.recv }.last,
+      attempt.call { Socket.new(2, 1) }.first
     ]
   RUBY
 

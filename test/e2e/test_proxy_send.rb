@@ -40,12 +40,12 @@ class TestE2EProxySend < Minitest::Test
   def test_a_call_through_send_reaches_the_guests_own_method
     assert_equal [[1, 2, 3], "NoMethodError"], eval_with_log(<<~GUEST),
       def Log.local(arg, key:) = [arg, key, yield]
-      refused = begin
+      result = begin
         Log.send(:eval, "1")
       rescue NoMethodError
         "NoMethodError"
       end
-      [Log.send(:local, 1, key: 2) { 3 }, refused]
+      [Log.send(:local, 1, key: 2) { 3 }, result]
     GUEST
                  "Log.send must run a method defined on Log with its argument, keyword and block, and refuse eval"
   end

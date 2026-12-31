@@ -1266,14 +1266,14 @@ mod tests {
     // @behavior FS-067
     #[test]
     fn a_tmpfs_tried_with_a_list_it_cannot_hold_answers_why() {
-        let refused = [
+        let results = [
             Tmpfs::try_from_iter([("/", "x")]),
             Tmpfs::try_from_iter([("a", "x"), ("a/b", "y")]),
             Tmpfs::try_from_iter([("a", "x"), ("/a", "y")]),
         ]
         .map(|tried| tried.map(drop));
         assert_eq!(
-            refused,
+            results,
             [
                 Err(SeedError::Root),
                 Err(SeedError::FileAndDirectory("a".to_string())),

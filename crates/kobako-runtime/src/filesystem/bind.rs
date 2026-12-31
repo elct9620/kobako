@@ -1328,7 +1328,7 @@ mod tests {
             None,
         )
         .expect("the Overlay must stack");
-        let refused = Some(Errno::IsADirectory);
+        let expected = Some(Errno::IsADirectory);
         for answer in [
             read(Arc::new(crate::filesystem::Tmpfs::new())),
             read(Arc::new(
@@ -1338,7 +1338,7 @@ mod tests {
         ] {
             assert_eq!(
                 answer,
-                (refused.clone(), refused.clone()),
+                (expected.clone(), expected.clone()),
                 "File::read and pread of a directory of each built-in Filesystem must answer \
                  EISDIR, as generic_read_dir does"
             );
@@ -2057,13 +2057,13 @@ mod tests {
             read: true,
             ..OpenHow::default()
         };
-        let refused = open_in(&dir, "pipe", &read, false).err();
+        let err = open_in(&dir, "pipe", &read, false).err();
         let mut events = [0u8; 256];
         // SAFETY: `events` is writable for its whole length.
         let reported =
             unsafe { libc::read(watch.as_raw_fd(), events.as_mut_ptr().cast(), events.len()) };
         assert_eq!(
-            (refused, reported),
+            (err, reported),
             (Some(Errno::PermissionDenied), -1),
             "a FIFO a Bind is asked to open must be refused as permission denied with no open \
              of it reported to a watch on its host directory"
@@ -2388,9 +2388,9 @@ mod tests {
     // @behavior FS-191
     #[test]
     fn a_name_carried_out_as_it_is_opened_answers_not_found() {
-        let refused = io::Error::new(io::ErrorKind::PermissionDenied, "a path led outside");
+        let err = io::Error::new(io::ErrorKind::PermissionDenied, "a path led outside");
         assert_eq!(
-            to_error(refused),
+            to_error(err),
             Errno::NotFound,
             "cap-std's refusal of a single name leading out of a Bind's directory must answer \
              ENOENT, as a move carried it away"
