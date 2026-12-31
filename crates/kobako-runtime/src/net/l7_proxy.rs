@@ -25,7 +25,7 @@ use crate::egress::{
 };
 use crate::header::{FieldError, is_token, to_field_name, to_field_value};
 use crate::policy::Policy;
-use crate::trace::{EXCEPTION, Key, Span, Value};
+use crate::trace::{EXCEPTION, Key, Span, SpanId, Value};
 
 /// One entry's request policy.
 pub(crate) type RequestPolicy = Arc<dyn for<'a> Policy<Request<'a>>>;
@@ -143,7 +143,8 @@ impl L7Proxy {
                 (Key::Borrowed("url"), Value::text(url_of(&request))),
             ],
         );
-        let outcome = self.start(cred, request, open_connections, budget);
+        let id = span.as_ref().and_then(Span::id);
+        let outcome = self.start(cred, request, open_connections, budget, id);
         if let Some(span) = span {
             match &outcome {
                 Ok(exchange) => exchange.trace(span.detach()),
@@ -186,6 +187,7 @@ impl L7Proxy {
         mut request: OutgoingRequest,
         open_connections: &Arc<OpenConnections>,
         budget: &Arc<ConnectionBudget>,
+        span: Option<SpanId>,
     ) -> Result<Arc<Exchange>, HttpError> {
         let in_origin_form = to_origin_form(&request.path_with_query).as_deref()
             == Some(request.path_with_query.as_str());
@@ -301,7 +303,7 @@ impl L7Proxy {
             &*self.outbound,
             request,
             |charge| {
-                Connector::new(
+                let mut connector = Connector::new(
                     &self.net,
                     rulesets,
                     &self.resolver,
@@ -309,7 +311,9 @@ impl L7Proxy {
                     destination,
                     port,
                     charge,
-                )
+                )?;
+                connector.span = span;
+                Ok(connector)
             },
             open_connections,
         )

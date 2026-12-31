@@ -8,6 +8,7 @@ require "test_helper"
 class TestObservabilityDeniedHttpRequests < Minitest::Test
   include DeniedAccess
   include E2eGuestHelper
+  include Handshake
   include NetworkSandboxes
 
   # A sampled Sandbox whose api.test, resolving to +addresses+, allows a GET
@@ -52,5 +53,27 @@ class TestObservabilityDeniedHttpRequests < Minitest::Test
                   http_denials(http_ruled_sandbox(mock:), url)],
                  "a guest's Net::HTTP.get to a name with two private addresses its endpoint does not lead to must " \
                  "record one net:deny_access with reason address, and none once a public one was dialed"
+  end
+
+  # The execution of a GET of api.test in +sandbox+, the name answered only
+  # once the guest waits on it.
+  def get_while_held(sandbox, mock)
+    mock.hold("api.test") do
+      running = Thread.new { sandbox.eval(format(RESCUING, 'Net::HTTP.get(URI("http://api.test/v1/a"))')) }
+      wait_until_run_waits("api.test's request neither waited nor ended", sandbox, running)
+      running
+    end.value
+  end
+
+  # @behavior OB-152
+  def test_a_request_refused_after_a_slow_lookup_is_recorded_under_its_own_span
+    mock = mock_resolving({ "api.test" => PRIVATE })
+    events = get_while_held(http_ruled_sandbox(mock:), mock).events
+    request = events.find { |event| event.name == "net:http_request" }
+    instant = events.find { |event| event.phase == :instant }
+
+    assert_equal [request.id, "address"], [instant&.parent_id, instant&.payload&.fetch(:reason)],
+                 "a guest's Net::HTTP.get refused for its address once a slow lookup answered must record its " \
+                 "net:deny_access under its own net:http_request span"
   end
 end

@@ -256,8 +256,9 @@ pub trait Recorder: Send + Sync {
     /// exit gives wins over one recorded.
     fn record(&self, id: SpanId, payload: &Payload);
 
-    /// Write the instant `name` under the innermost span still open.
-    fn write_instant(&self, name: &'static str, payload: &Payload);
+    /// Write the instant `name` under `parent` while it is open, or under the
+    /// innermost span still open.
+    fn write_instant(&self, name: &'static str, parent: Option<SpanId>, payload: &Payload);
 
     /// Count one event the run could not keep, though no entry was refused:
     /// a guest's exit the endpoint would not write.
@@ -279,11 +280,11 @@ pub(crate) fn recorder() -> Option<Arc<dyn Recorder>> {
     crate::sched::Task::current().recorder()
 }
 
-/// Write the instant `name` under the innermost span open on the calling
-/// thread's run, when the run is recorded.
-pub(crate) fn write_instant(name: &'static str, payload: &Payload) {
+/// Write the instant `name` under `parent`, or the innermost span open on the
+/// calling thread's run, when the run is recorded.
+pub(crate) fn write_instant(name: &'static str, parent: Option<SpanId>, payload: &Payload) {
     if let Some(recorder) = recorder() {
-        recorder.write_instant(name, payload);
+        recorder.write_instant(name, parent, payload);
     }
 }
 
@@ -309,6 +310,11 @@ impl Span {
         if let Some((recorder, id)) = self.0.take() {
             recorder.exit(id, payload);
         }
+    }
+
+    /// The id its entry took, for an instant written once it is detached.
+    pub(crate) fn id(&self) -> Option<SpanId> {
+        self.0.as_ref().map(|&(_, id)| id)
     }
 
     /// Keep `payload` for the exit to carry however the span closes.
@@ -437,6 +443,11 @@ fn merge(base: &mut Vec<(Key, Value)>, payload: &Payload) {
 }
 
 impl State {
+    fn is_open(&self, id: SpanId) -> bool {
+        self.open_spans.iter().any(|&(open, _)| open == id)
+            || self.detached_spans.iter().any(|&(open, _, _)| open == id)
+    }
+
     /// Write the exit closing `id`, carrying what it recorded under what
     /// `payload` gives.
     fn close(&mut self, id: SpanId, name: &'static str, time: Duration, payload: &Payload) {
@@ -545,15 +556,13 @@ impl Recorder for TraceBuffer {
 
     fn record(&self, id: SpanId, payload: &Payload) {
         let mut state = self.state();
-        let open = state.open_spans.iter().any(|&(open, _)| open == id)
-            || state.detached_spans.iter().any(|&(open, _, _)| open == id);
-        if !open {
+        if !state.is_open(id) {
             return;
         }
         merge(state.recorded_payloads.entry(id).or_default(), payload);
     }
 
-    fn write_instant(&self, name: &'static str, payload: &Payload) {
+    fn write_instant(&self, name: &'static str, parent: Option<SpanId>, payload: &Payload) {
         let time = self.origin.elapsed();
         let mut state = self.state();
         if state.finished || state.kept_instants == self.instant_capacity {
@@ -563,7 +572,9 @@ impl Recorder for TraceBuffer {
         state.kept_instants += 1;
         let id = SpanId(state.next_id);
         state.next_id += 1;
-        let parent = state.open_spans.last().map(|&(open, _)| open);
+        let parent = parent
+            .filter(|&id| state.is_open(id))
+            .or_else(|| state.open_spans.last().map(|&(open, _)| open));
         state.events.push(Event {
             name,
             phase: Phase::Instant,
@@ -695,7 +706,7 @@ mod tests {
     fn a_full_room_of_instants_leaves_the_spans_room_free() {
         let buffer = TraceBuffer::with_capacity(2);
         for _ in 0..3 {
-            buffer.write_instant("net:deny_access", &[]);
+            buffer.write_instant("net:deny_access", None, &[]);
         }
         let span = buffer.enter("service:call", None, &[]);
         assert!(
@@ -717,9 +728,12 @@ mod tests {
         let buffer = TraceBuffer::new();
         let outer = buffer.enter("outer", None, &[]).expect("room");
         let inner = buffer.enter("inner", None, &[]).expect("room");
-        buffer.write_instant("inside", &[]);
+        buffer.write_instant("inside", None, &[]);
+        buffer.detach(inner);
+        buffer.write_instant("beside", None, &[]);
+        buffer.write_instant("named", Some(inner), &[]);
         buffer.exit(inner, &[]);
-        buffer.write_instant("after", &[]);
+        buffer.write_instant("closed", Some(inner), &[]);
         let trace = buffer.finish();
         let parents: Vec<_> = trace
             .events
@@ -729,8 +743,14 @@ mod tests {
             .collect();
         assert_eq!(
             parents,
-            [("inside", Some(inner)), ("after", Some(outer))],
-            "an instant must name the innermost span open as it was written as its parent"
+            [
+                ("inside", Some(inner)),
+                ("beside", Some(outer)),
+                ("named", Some(inner)),
+                ("closed", Some(outer)),
+            ],
+            "an instant must stand under the span it names while that is open, detached or not, and \
+             otherwise under the innermost span open as it was written"
         );
     }
 

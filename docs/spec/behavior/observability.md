@@ -1763,8 +1763,8 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 | Step | Statement |
 | --- | --- |
 | Given | a trace buffer with a span open inside another |
-| When | an instant is written, the inner span closes, and a second instant is written |
-| Then | the first instant's parent is the inner span, and the second's the outer one |
+| When | an instant is written, the inner span is detached or closes, and a second instant is written |
+| Then | the first instant's parent is the inner span, and the second's the outer one. An instant naming a detached span still open stands under it |
 
 ## `OB-147` A connect no endpoint opens records one refusal
 
@@ -1840,7 +1840,7 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 | --- | --- |
 | Given | a sandbox whose sample rate is one, and an `http` endpoint whose name resolves to several addresses |
 | When | the guest sends a request there |
-| Then | one `net:deny_access` instant holds `address` as its `reason` when no address is allowed. None is recorded while one is |
+| Then | one `net:deny_access` instant holds `address` as its `reason` when no address is allowed. It stands under the request's span however long the lookup took. None is recorded while one is |
 
 ## `OB-153` An access a policy refuses records one refusal
 

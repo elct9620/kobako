@@ -24,11 +24,12 @@ use super::lookup::{NameLookup, Resolver};
 use super::namespace::TcpSockets;
 use super::socket::{BindHash, Destination};
 use super::task::PollBudget;
-use super::trace::trace_deny_access;
+use super::trace::trace_deny_access_under;
 use super::{Namespace, ProtoOps, SockOpt, Stack, TcpSock};
 use crate::Errno;
 use crate::egress::{DenyReason, Host, Protocol, Ruleset};
 use crate::errno::CarriedErrno;
+use crate::trace::SpanId;
 use crate::wait::WaitQueueHead;
 
 /// The only dialer the outbound seam has: it reaches the one authority the
@@ -62,6 +63,8 @@ pub struct Connector {
     pub(crate) wait: Option<Arc<WaitQueueHead>>,
     /// What one poll of the exchange's task may move on the connection.
     pub(crate) poll_budget: Arc<PollBudget>,
+    /// The request's span, which a refused dial is recorded under.
+    pub(crate) span: Option<SpanId>,
 }
 
 impl Connector {
@@ -103,6 +106,7 @@ impl Connector {
             write_closed: Arc::default(),
             wait: None,
             poll_budget: Arc::default(),
+            span: None,
         })
     }
 
@@ -176,7 +180,8 @@ impl Connector {
         }
         Err(last.unwrap_or_else(|| {
             let (host, port) = self.authority();
-            trace_deny_access(DenyReason::Address, &host, Some((port, Protocol::Http)));
+            let service = Some((port, Protocol::Http));
+            trace_deny_access_under(self.span, DenyReason::Address, &host, service);
             HttpError::Denied
         }))
     }
