@@ -162,11 +162,11 @@ impl State {
         self.receive_queue.len() >= self.inet.buffers.rcvbuf
     }
 
-    /// Whether a send may queue, as `sk_stream_wait_connect` answers one not
+    /// Fail unless a send may queue, as `sk_stream_wait_connect` answers one not
     /// connected: EAGAIN while it connects, a pending failure once, then
     /// EPIPE; and as `sk_stream_error` answers one past its failure or its
     /// writing side's shutdown: the failure once, then EPIPE.
-    fn sendable(&mut self) -> Result<(), Errno> {
+    fn ensure_sendable(&mut self) -> Result<(), Errno> {
         match self.phase {
             Phase::Connecting => Err(Errno::WouldBlock),
             Phase::Connected if !self.inet.send_shutdown && self.inet.err.is_none() => Ok(()),
@@ -462,7 +462,7 @@ impl TcpSock {
     /// have the reactor watch for room only while something waits for it.
     fn pump(&self, state: &mut State) {
         if state.phase == Phase::Connecting {
-            self.settle_connect(state);
+            self.finish_connect(state);
         }
         if state.phase == Phase::Connected {
             match Self::move_bytes(state) {
@@ -553,9 +553,9 @@ impl TcpSock {
         Ok(())
     }
 
-    /// Settle the connect under way once it finished, as `SO_ERROR` settles a
+    /// Finish the connect under way once the host did, as `SO_ERROR` answers a
     /// non-blocking `connect`: connected, or failed with what the host saw.
-    fn settle_connect(&self, state: &mut State) {
+    fn finish_connect(&self, state: &mut State) {
         let Some((stream, _)) = state.host.as_ref() else {
             return;
         };
@@ -591,7 +591,7 @@ impl TcpSock {
             && (reset
                 || state.phase != Phase::Connected
                 || (state.write_queue.is_empty() && state.fin_sent));
-        let orphan = settled.then(|| Self::let_go(&mut state)).flatten();
+        let orphan = settled.then(|| Self::destroy(&mut state)).flatten();
         drop(state);
         self.wait.wake_up();
         drop(orphan);
@@ -654,9 +654,10 @@ impl TcpSock {
         }
     }
 
-    /// Give back the socket's charge and memory and close the host socket,
-    /// answering what an orphan held for its caller to drop past the lock.
-    fn let_go(state: &mut State) -> Option<Orphan> {
+    /// Give back the socket's charge and memory and close the host socket, as
+    /// `inet_csk_destroy_sock` ends one nothing holds, answering what an
+    /// orphan held for its caller to drop past the lock.
+    fn destroy(state: &mut State) -> Option<Orphan> {
         // A connect under way ends with the socket, as `tcp_close` takes one
         // in `SYN_SENT` straight to `TCP_CLOSE`; its span closes as forced.
         state.connect_span = None;
@@ -732,7 +733,7 @@ impl TcpSock {
         if matches!(state.phase, Phase::Connecting | Phase::Connected) {
             Self::done_with_error(&mut state, Errno::ConnectionAborted);
         }
-        let orphan = Self::let_go(&mut state);
+        let orphan = Self::destroy(&mut state);
         drop(state);
         self.wait.wake_up();
         drop(orphan);
@@ -768,7 +769,7 @@ impl TcpSock {
     /// rather than leave the peer a stream with a gap.
     pub fn send_whole(&self, buf: &[u8]) -> Result<(), Errno> {
         let mut state = self.state();
-        state.sendable()?;
+        state.ensure_sendable()?;
         if buf.is_empty() {
             return Ok(());
         }
@@ -898,7 +899,7 @@ impl ProtoOps for TcpSock {
     /// buffer answers EAGAIN, and a socket that may not send answers why.
     fn sendmsg(&self, buf: &[u8]) -> Result<usize, Errno> {
         let mut state = self.state();
-        state.sendable()?;
+        state.ensure_sendable()?;
         let copy = buf.len().min(state.stream_wspace());
         if copy == 0 && !buf.is_empty() {
             return Err(Errno::WouldBlock);
@@ -1032,7 +1033,7 @@ impl ProtoOps for TcpSock {
             self.pump_and_wake(state);
             return;
         }
-        let orphan = Self::let_go(&mut state);
+        let orphan = Self::destroy(&mut state);
         drop(state);
         self.wait.wake_up();
         drop(orphan);

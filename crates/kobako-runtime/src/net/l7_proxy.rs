@@ -38,7 +38,7 @@ pub(crate) struct Binding {
 }
 
 /// A binding with its endpoints compiled.
-struct Bound {
+struct CompiledBinding {
     rules: Ruleset,
     headers: Vec<Arc<dyn HeaderRewrite>>,
     credentials: Vec<Arc<dyn Credential>>,
@@ -55,7 +55,7 @@ pub struct L7Proxy {
     resolve: Vec<ResolvePolicy>,
     request: Vec<RequestPolicy>,
     /// Each entry's own endpoints and what is bound to them.
-    bindings: Vec<Bound>,
+    bindings: Vec<CompiledBinding>,
     outbound: Arc<dyn Outbound>,
 }
 
@@ -75,7 +75,7 @@ impl L7Proxy {
             .into_iter()
             .filter(|binding| !binding.headers.is_empty() || !binding.credentials.is_empty())
             .map(|binding| {
-                Ok(Bound {
+                Ok(CompiledBinding {
                     rules: Ruleset::new(binding.endpoints)?,
                     headers: binding.headers,
                     credentials: binding.credentials,

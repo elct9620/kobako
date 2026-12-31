@@ -28,7 +28,7 @@ module Kobako
     end
 
     module Conventions
-      GUEST_SPAN: String
+      INSTRUMENT_SPAN: String
       SERVICE_CALL_SPAN: String
       HTTP_REQUEST_SPAN: String
       CONNECT_SPAN: String
@@ -93,13 +93,13 @@ module Kobako
 
       def self?.wire_of: (String direction, String bytes) -> Conventions::attributes
 
-      def self?.jsonable: (untyped value) -> untyped
+      def self?.as_json: (untyped value) -> untyped
 
       def self?.members_of: (Hash[untyped, untyped] hash) -> Hash[String, untyped]
 
       def self?.key_of: (untyped key) -> String
 
-      def self?.legible: (untyped value) -> untyped
+      def self?.scrub: (untyped value) -> untyped
 
       def self?.scalar_of: (untyped value) -> untyped
     end

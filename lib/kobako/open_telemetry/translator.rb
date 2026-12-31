@@ -46,7 +46,7 @@ module Kobako
       def start(event)
         parent = @spans[event.parent_id]
         context = parent ? ::OpenTelemetry::Trace.context_with_span(parent, parent_context: @context) : @context
-        tracer = event.name == Conventions::GUEST_SPAN ? @guest_tracer : @tracer
+        tracer = event.name == Conventions::INSTRUMENT_SPAN ? @guest_tracer : @tracer
         span = tracer.start_span(Conventions.name_of(event), with_parent: context, start_timestamp: time_of(event),
                                                              kind: Conventions.kind_of(event),
                                                              attributes: entry_attributes_of(event))

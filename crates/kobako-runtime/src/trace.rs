@@ -23,7 +23,7 @@ pub(crate) const MAX_EVENTS: usize = 2048;
 pub(crate) const MAX_GUEST_EVENTS: usize = 2048;
 
 /// The name of every span a guest marks itself.
-pub(crate) const GUEST_SPAN: &str = "guest:instrument";
+pub(crate) const INSTRUMENT_SPAN: &str = "guest:instrument";
 
 /// The name of the span a frontend opens around a whole run.
 pub const ROOT_SPAN: &str = "sandbox:invocation";
@@ -34,7 +34,7 @@ pub const INSTANTIATE_SPAN: &str = "sandbox:instantiate";
 
 /// The name of the span every runtime writes while the guest's export runs,
 /// until its answer is read.
-pub const SANDBOX_GUEST_SPAN: &str = "sandbox:guest";
+pub const GUEST_SPAN: &str = "sandbox:guest";
 
 /// The bytes one text value keeps, as Linux caps one write to `trace_marker`
 /// at 4096 bytes.
@@ -380,8 +380,8 @@ impl TraceBuffer {
     pub fn finish(&self) -> Trace {
         let time = self.origin.elapsed();
         let mut state = self.state();
-        state.force_from(0, time);
-        state.force_under(None, time);
+        state.force_close_from(0, time);
+        state.force_close_under(None, time);
         state.finished = true;
         Trace {
             events: std::mem::take(&mut state.events),
@@ -395,9 +395,9 @@ impl TraceBuffer {
     }
 }
 
-/// Put `payload` over `base`, each key it gives replacing the value
-/// `base` had for it.
-fn put_over(base: &mut Vec<(Key, Value)>, payload: &Payload) {
+/// Merge `payload` into `base`, each key it gives replacing the value
+/// `base` had for it, as Ruby's `Hash#merge!` does.
+fn merge(base: &mut Vec<(Key, Value)>, payload: &Payload) {
     base.retain(|(key, _)| payload.iter().all(|(other, _)| other != key));
     base.extend_from_slice(payload);
 }
@@ -407,22 +407,22 @@ impl State {
     /// `payload` gives.
     fn close(&mut self, id: SpanId, name: &'static str, time: Duration, payload: &Payload) {
         let mut exit_payload = self.recorded_payloads.remove(&id).unwrap_or_default();
-        put_over(&mut exit_payload, payload);
+        merge(&mut exit_payload, payload);
         self.events.push(exit_event(id, name, time, &exit_payload));
     }
 
     /// Close as forced every span open from `at` up, innermost first, each
     /// after the detached spans that end with it.
-    fn force_from(&mut self, at: usize, time: Duration) {
+    fn force_close_from(&mut self, at: usize, time: Duration) {
         while self.open_spans.len() > at {
             let (id, name) = self.open_spans.pop().expect("a span open from `at` up");
-            self.force_under(Some(id), time);
+            self.force_close_under(Some(id), time);
             self.close(id, name, time, &FORCED_EXIT);
         }
     }
 
     /// Close as forced every detached span that ends with `parent`.
-    fn force_under(&mut self, parent: Option<SpanId>, time: Duration) {
+    fn force_close_under(&mut self, parent: Option<SpanId>, time: Duration) {
         let (to_close, to_keep) = std::mem::take(&mut self.detached_spans)
             .into_iter()
             .partition(|&(_, _, under)| under == parent || parent.is_none());
@@ -451,7 +451,7 @@ impl Recorder for TraceBuffer {
         // Each kept entry holds room for itself and its exit, so the entry
         // fits while its room has two events left.
         let state = &mut *state;
-        let (kept_entries, capacity) = if name == GUEST_SPAN {
+        let (kept_entries, capacity) = if name == INSTRUMENT_SPAN {
             (&mut state.kept_guest_entries, self.guest_capacity)
         } else {
             (&mut state.kept_entries, self.capacity)
@@ -493,8 +493,8 @@ impl Recorder for TraceBuffer {
         let Some(at) = state.open_spans.iter().rposition(|&(open, _)| open == id) else {
             return;
         };
-        state.force_from(at + 1, time);
-        state.force_under(Some(id), time);
+        state.force_close_from(at + 1, time);
+        state.force_close_under(Some(id), time);
         let (_, name) = state.open_spans.remove(at);
         state.close(id, name, time, payload);
     }
@@ -516,7 +516,7 @@ impl Recorder for TraceBuffer {
         if !open {
             return;
         }
-        put_over(state.recorded_payloads.entry(id).or_default(), payload);
+        merge(state.recorded_payloads.entry(id).or_default(), payload);
     }
 
     fn count_dropped(&self) {
@@ -621,8 +621,8 @@ mod tests {
     #[test]
     fn a_full_guest_room_leaves_kobakos_room_free() {
         let buffer = TraceBuffer::with_capacity(2);
-        let guest = buffer.enter(GUEST_SPAN, None, &[]);
-        let refused = buffer.enter(GUEST_SPAN, None, &[]);
+        let guest = buffer.enter(INSTRUMENT_SPAN, None, &[]);
+        let refused = buffer.enter(INSTRUMENT_SPAN, None, &[]);
         let kobako = buffer.enter("service:call", None, &[]);
         assert_eq!(
             (guest.is_some(), refused.is_none()),
@@ -740,7 +740,7 @@ mod tests {
     fn a_detached_span_ends_with_the_span_it_opened_under() {
         let buffer = TraceBuffer::new();
         let guest = buffer.enter("sandbox:guest", None, &[]).expect("room");
-        let block = buffer.enter(GUEST_SPAN, None, &[]).expect("room");
+        let block = buffer.enter(INSTRUMENT_SPAN, None, &[]).expect("room");
         let request = buffer.enter("net:http_request", None, &[]).expect("room");
         buffer.detach(request);
         buffer.exit(block, &[]);

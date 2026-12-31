@@ -104,7 +104,7 @@ impl Nameserver {
         lookup: &NameLookup,
     ) -> Option<Result<Vec<IpAddr>, LookupError>> {
         let real = match lookup.answer()? {
-            Ok(real) if lookup.is_of_address() => return Some(Ok(real)),
+            Ok(real) if lookup.is_literal() => return Some(Ok(real)),
             Ok(real) => real,
             Err(err) => return Some(Err(err)),
         };
