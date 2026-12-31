@@ -4,6 +4,7 @@ require_relative "../codec"
 require_relative "../errors"
 require_relative "../payload"
 require_relative "call"
+require_relative "error"
 require_relative "reflection"
 require_relative "yield_exits"
 require_relative "yielder"
@@ -44,6 +45,15 @@ module Kobako
       }.freeze
       private_constant :BARE_FAULTS
 
+      # The class the host records for each failure that is kobako's own
+      # rather than the Service's: the one the guest reads it under, since
+      # the class raised here is known to nobody outside.
+      RECORDED_CLASSES = {
+        UndefinedTargetError => NoServiceError,
+        Kobako::Codec::Error => Error
+      }.freeze
+      private_constant :RECORDED_CLASSES
+
       # The per-invocation state arrives as arguments so the Dispatcher
       # stays stateless and neither the resolver nor the Context publishes
       # accessors for it.
@@ -57,7 +67,7 @@ module Kobako
       # stays uncaught and traps the invocation rather than being masked as a
       # rescuable fault.
       rescue StandardError => e
-        [:fault, *fault_of(e, exits), e] # : Kobako::Transport::answer
+        [:fault, *fault_of(e, exits), exception_of(e)] # : Kobako::Transport::answer
       end
 
       class << self
@@ -106,6 +116,12 @@ module Kobako
           fault("runtime", [name, message].compact.join(": "))
         end
 
+        # The exception the host records of +error+.
+        def exception_of(error)
+          _, klass = RECORDED_CLASSES.find { |raised, _| error.is_a?(raised) }
+          klass ? klass.new(error.message) : error
+        end
+
         # What +error+ says, in UTF-8 before anything is joined to it, or nil
         # where a Service's own #message raises: its class is then all there
         # is to report, as Ruby prints one it cannot ask. Wherever it says its
@@ -138,26 +154,11 @@ module Kobako
           raise UndefinedTargetError, e.message
         end
 
-        # The envelope already discriminated the two target forms, so no
-        # else-branch is needed.
+        # The envelope already discriminated the two target forms, a path and
+        # a Handle id.
         def resolve_target(target, resolver, handles)
-          case target
-          when String
-            resolve_path(target, resolver)
-          when Integer
-            resolve_handle(target, handles)
-          end
-        end
-
-        def resolve_path(path, resolver)
-          resolver.lookup(path)
-        rescue KeyError => e
-          raise UndefinedTargetError, e.message
-        end
-
-        def resolve_handle(id, handles)
-          handles.exposure(id)
-        rescue Kobako::SandboxError => e
+          target.is_a?(String) ? resolver.lookup(target) : handles.exposure(target)
+        rescue KeyError, Kobako::SandboxError => e
           raise UndefinedTargetError, e.message
         end
 

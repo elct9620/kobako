@@ -23,7 +23,7 @@ mod snapshot;
 mod trace;
 
 use magnus::{
-    Error as MagnusError, IntoValue, RArray, RHash, RModule, RString, Ruby, StaticSymbol, Symbol,
+    Error as MagnusError, RArray, RClass, RHash, RModule, RString, Ruby, StaticSymbol, Symbol,
     TypedData, Value, error::ErrorType, function, method, prelude::*,
     typed_data::DataTypeFunctions, value::Opaque,
 };
@@ -78,7 +78,11 @@ fn root_exit_of(
     }
     match &snapshot.completion {
         Completion::Trap(trap) => exception(Exception::new(
-            class_name_of(ruby, errors::trap_class(ruby, trap), interrupted),
+            class_name_of(
+                ruby,
+                errors::trap_class(ruby, trap).as_r_class(),
+                interrupted,
+            ),
             trap.to_string(),
         )),
         completion => completion_exit_of(completion, verb).unwrap_or_default(),
@@ -86,9 +90,9 @@ fn root_exit_of(
 }
 
 /// `error` as the run's trace names an exception, by its class and
-/// message; `None` for what is no exception, as a `throw`. Either reads empty
-/// where Ruby cannot answer it, and an interrupt landing meanwhile is left
-/// pending.
+/// message; `None` for what is no exception, as a `throw`. The message reads
+/// empty where Ruby cannot answer it, and an interrupt landing meanwhile is
+/// left pending.
 pub(crate) fn exception_of(ruby: &Ruby, error: &MagnusError) -> Option<Exception> {
     read_exception(ruby, error, &mut run::set_pending)
 }
@@ -103,7 +107,7 @@ fn read_exception(
     match error.error_type() {
         ErrorType::Jump(_) => None,
         ErrorType::Error(class, message) => Some(Exception::new(
-            class_name_of(ruby, *class, interrupted),
+            class_name_of(ruby, class.as_r_class(), interrupted),
             message.to_string(),
         )),
         ErrorType::Exception(exception) => {
@@ -134,17 +138,24 @@ fn to_utf8(ruby: &Ruby, text: RString) -> Result<String, MagnusError> {
     )
 }
 
-/// The name `Module#name` gives `class`, empty for an anonymous one.
+/// The name of `class`, or of the nearest class above it that has one: Ruby
+/// names a class no constant reaches by its address, which differs every time.
 fn class_name_of(
     ruby: &Ruby,
-    class: impl IntoValue,
+    mut class: RClass,
     interrupted: &mut dyn FnMut(MagnusError),
 ) -> String {
-    let class = class.into_value_with(ruby);
-    let name = || class.funcall::<_, _, Option<String>>("name", ());
-    run::ok_unless_interrupted(ruby, name, interrupted)
-        .flatten()
-        .unwrap_or_default()
+    loop {
+        let name = || class.funcall::<_, _, Option<String>>("name", ());
+        let name = run::ok_unless_interrupted(ruby, name, interrupted).flatten();
+        if let Some(name) = name.filter(|name| !name.starts_with("#<")) {
+            return name;
+        }
+        let Ok(superclass) = class.superclass() else {
+            return String::new();
+        };
+        class = superclass;
+    }
 }
 
 /// `kind` arrives as a Symbol so the registry never names the wire's

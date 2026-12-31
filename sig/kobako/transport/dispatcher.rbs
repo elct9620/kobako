@@ -9,6 +9,8 @@ module Kobako
 
       BARE_FAULTS: Hash[singleton(StandardError), String]
 
+      RECORDED_CLASSES: Hash[singleton(StandardError), singleton(NoServiceError) | singleton(Error)]
+
       def self.dispatch: (Kobako::Transport::Call call, Kobako::Transport::_ServiceResolver resolver, Kobako::Transport::_HandleTable handles, Kobako::Transport::YieldExits exits, Kobako::Transport::_GuestYielder guest_yielder) -> Kobako::Transport::answer
 
       private
@@ -21,6 +23,8 @@ module Kobako
 
       def self.fault_of: (StandardError error, Kobako::Transport::YieldExits exits) -> [String, String, Integer?]
 
+      def self.exception_of: (StandardError error) -> StandardError
+
       def self.message_of: (StandardError error, String name) -> String?
 
       def self.invoke: (Kobako::Transport::Exposure exposure, String method, Array[untyped] args, Hash[Symbol, untyped] kwargs, Kobako::Transport::Yielder? yielder) -> untyped
@@ -30,10 +34,6 @@ module Kobako
       def self.resolve_arg: (untyped value, Kobako::Codec::_HandleTable handles) -> untyped
 
       def self.resolve_target: (String | Integer target, Kobako::Transport::_ServiceResolver resolver, Kobako::Transport::_HandleTable handles) -> Kobako::Transport::Exposure
-
-      def self.resolve_path: (String path, Kobako::Transport::_ServiceResolver resolver) -> Kobako::Transport::Exposure
-
-      def self.resolve_handle: (Integer id, Kobako::Transport::_HandleTable handles) -> Kobako::Transport::Exposure
 
       def self.encode_ok: (untyped value, Kobako::Codec::_HandleTable handles) -> String
 

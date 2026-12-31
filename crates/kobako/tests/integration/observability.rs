@@ -13,45 +13,90 @@ use kobako::{
     ArgumentKind, Error, Fault, FaultKind, Handles, OkMessage, Options, Receiver, Sandbox, Yielder,
 };
 
-/// A service that fails every call, as a Rust service fails: with a `Fault`.
+/// A service that fails each call with the kind its method names, and leaves
+/// `hidden` out of the guest's reach.
 struct Refuses;
 
 impl Receiver for Refuses {
     fn call(
         &self,
-        _method: &str,
+        method: &str,
         _payload: &[u8],
         _block: Option<&mut Yielder<'_>>,
         _handles: &Handles<'_>,
     ) -> Result<OkMessage, Fault> {
-        Err(Fault::new(FaultKind::Runtime, "no such key"))
+        let kind = FaultKind::from_name(method).expect("the method names a kind");
+        Err(Fault::new(kind, "no such key"))
+    }
+
+    fn responds_to_guest(&self, method: &str) -> bool {
+        method != "hidden"
     }
 }
 
-// @behavior OB-036
-#[test]
-fn a_service_that_fails_closes_its_call_with_its_fault() {
-    let Some(mut sandbox) = real_sandbox_with(with_rate(1.0)) else {
-        return;
-    };
+/// The class and the message the first `service:call` of `script` closed with,
+/// once `script` has rescued the failure and ended well.
+fn service_failure_of(service: impl Receiver, script: &str) -> Option<(String, String)> {
+    let mut sandbox = real_sandbox_with(with_rate(1.0))?;
     sandbox
-        .bind("Host::Store", Arc::new(Refuses))
+        .bind("Host::Store", Arc::new(service))
         .expect("a constant path binds");
-    let execution = sandbox
-        .eval("begin; Host::Store.fetch('a'); rescue => e; e.message; end")
-        .expect("the guest ran");
+    let execution = sandbox.eval(script).expect("the guest ran");
+    if let Err(error) = execution.payload() {
+        panic!(
+            "the guest must rescue the failure as {script:?} names it, yet it ended with {error}"
+        );
+    }
+    match exit_payload_of(&execution, "service:call")?.as_slice() {
+        [(Key::Borrowed("exception"), Value::List(pair))] => match pair.as_slice() {
+            [Value::Text(class), Value::Text(message)] => Some((class.clone(), message.clone())),
+            _ => None,
+        },
+        _ => None,
+    }
+}
 
+// @behavior OB-036 OB-142 OB-143
+#[test]
+fn a_failed_service_call_closes_with_the_class_the_guest_reads() {
+    if real_sandbox_with(with_rate(1.0)).is_none() {
+        return;
+    }
+    let unreachable = "method :hidden is not exposed to the guest";
+    for (method, class, message) in [
+        ("runtime", "Kobako::ServiceError", "no such key"),
+        ("argument", "Kobako::ServiceArgumentError", "no such key"),
+        ("undefined", "Kobako::NoServiceError", "no such key"),
+        ("internal", "Kobako::Transport::Error", "no such key"),
+        ("hidden", "Kobako::NoServiceError", unreachable),
+    ] {
+        let script = format!(
+            "begin; Host::Store.{method}; rescue {class} => e; raise if e.class != {class}; end"
+        );
+        assert_eq!(
+            service_failure_of(Refuses, &script),
+            Some((class.to_owned(), message.to_owned())),
+            "a guest calling `{method}` on a Rust Service that fails must close its service:call \
+             span with {class} and the message, the class the guest rescues"
+        );
+    }
+}
+
+// @behavior OB-143
+#[test]
+fn a_block_that_raises_closes_the_yielding_call_with_a_block_error() {
+    if real_sandbox_with(with_rate(1.0)).is_none() {
+        return;
+    }
     assert_eq!(
-        exit_payload_of(&execution, "service:call"),
-        Some(vec![(
-            Key::Borrowed("exception"),
-            Value::List(vec![
-                Value::Text("runtime".into()),
-                Value::Text("no such key".into())
-            ])
-        )]),
-        "a Rust Service failing with a runtime Fault must close its service:call span with the fault's \
-         kind and message as the exception"
+        service_failure_of(
+            YieldsOnce,
+            "begin; Host::Store.call { raise 'mine' }; rescue => e; nil; end"
+        )
+        .map(|(class, _)| class),
+        Some("Kobako::BlockError".to_owned()),
+        "a guest block raising inside a Rust Service's yield must close the service:call span \
+         with Kobako::BlockError"
     );
 }
 

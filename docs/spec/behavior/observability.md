@@ -1695,3 +1695,42 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 | Given | an OpenTelemetry subscriber, and a sandbox that records content |
 | When | an evaluation answers a Hash keyed by twenty NaNs |
 | Then | `output.value` holds the first value under the text, and the last under its inspection. The run answers all twenty |
+
+## `OB-142` A call refused before its Service ran closes with the class the guest reads
+
+| Attribute | Value |
+| --- | --- |
+| refines | `OB-035` |
+| relates | `OB-036`, `T-139`, `T-288` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a sandbox whose sample rate is one, and a Service |
+| When | the guest calls a method the Service lacks, or passes more values than the budget allows |
+| Then | the `service:call` exit carries `Kobako::NoServiceError`, or `Kobako::Transport::Error` past the budget, and its message, as the guest reads it |
+
+## `OB-143` A Rust Service's fault closes its call with the class of its kind
+
+| Attribute | Value |
+| --- | --- |
+| refines | `OB-036` |
+| relates | `OB-142` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a sandbox whose sample rate is one, and a Service of the Rust SDK. It fails with a `Fault` rather than an exception |
+| When | the guest calls it and rescues the failure |
+| Then | the `service:call` exit carries the class the guest reads for the fault's kind. A block's failure carries `Kobako::BlockError`, as a Ruby Service meets it |
+
+## `OB-144` An exception of a class with no name records its nearest named class
+
+| Attribute | Value |
+| --- | --- |
+| refines | `OB-036` |
+| relates | `OB-074` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a sandbox whose sample rate is one, and a Service raising an exception of a class no constant reaches |
+| When | the guest calls it |
+| Then | the `service:call` exit names the nearest class above it that has a name. The root's exit does too when the exception ends the run |
