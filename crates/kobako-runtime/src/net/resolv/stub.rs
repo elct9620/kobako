@@ -330,11 +330,11 @@ fn reply_of(bytes: &[u8], id: u16, name: &str, rtype: TYPE) -> Option<Reply> {
         return Some(Reply::Failed);
     }
     let question = packet.questions.first()?;
-    let asked = packet.questions.len() == 1
+    let is_match = packet.questions.len() == 1
         && question.qtype == QTYPE::TYPE(rtype)
         && question.qclass == QCLASS::CLASS(CLASS::IN)
         && is_same_name(&question.qname, name);
-    if !asked {
+    if !is_match {
         return None;
     }
     if packet.has_flags(PacketFlag::TRUNCATION) {

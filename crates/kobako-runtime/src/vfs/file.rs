@@ -285,11 +285,11 @@ impl PollMask {
         self.0 & mask.0 == mask.0
     }
 
-    /// Whether a poll asking `asked` finds this ready: it holds what was
+    /// Whether a poll asking `interest` finds this ready: it holds what was
     /// asked, or an error or a hang-up whatever was asked, as `do_pollfd`
     /// adds `EPOLLERR` and `EPOLLHUP` to every poll's events.
-    pub fn is_ready_for(self, asked: Self) -> bool {
-        self.contains(asked) || self.contains(Self::ERR) || self.contains(Self::HUP)
+    pub fn is_ready_for(self, interest: Self) -> bool {
+        self.contains(interest) || self.contains(Self::ERR) || self.contains(Self::HUP)
     }
 }
 

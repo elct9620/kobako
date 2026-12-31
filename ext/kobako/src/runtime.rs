@@ -787,7 +787,7 @@ impl Runtime {
                 })
             })?;
         let (mut snapshot, verb_name) = match answer {
-            Ok(answered) => answered,
+            Ok(value) => value,
             Err(error) => {
                 return Err(match pending_error {
                     Some(pending_error) => pending_error.into_error(),

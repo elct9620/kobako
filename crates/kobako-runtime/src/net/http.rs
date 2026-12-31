@@ -3160,14 +3160,16 @@ mod tests {
     }
 
     /// A bearer credential replacing `kobako-token` with `s3cret`, its source
-    /// counting into `asked` each time it is asked.
-    fn bearer_credential(asked: &Arc<AtomicUsize>) -> Arc<dyn crate::egress::Credential> {
-        let asked = asked.clone();
+    /// counting into `credential_calls` each time it is asked.
+    fn bearer_credential(
+        credential_calls: &Arc<AtomicUsize>,
+    ) -> Arc<dyn crate::egress::Credential> {
+        let credential_calls = credential_calls.clone();
         let credential = crate::egress::replace(
             crate::egress::Placement::Bearer,
             "kobako-token",
             move |_: &crate::egress::Request<'_>| {
-                asked.fetch_add(1, Ordering::SeqCst);
+                credential_calls.fetch_add(1, Ordering::SeqCst);
                 Ok(Some(crate::egress::Secret::new("s3cret")))
             },
         );
@@ -3210,26 +3212,26 @@ mod tests {
     /// handed, and the dials its host saw.
     struct BoundEndpoint {
         net: Invocation,
-        asked: Arc<AtomicUsize>,
+        credential_calls: Arc<AtomicUsize>,
         seam: Arc<RecordsSent>,
         stack: Arc<CountsDials>,
     }
 
     impl BoundEndpoint {
         fn new() -> Self {
-            let asked = Arc::new(AtomicUsize::new(0));
+            let credential_calls = Arc::new(AtomicUsize::new(0));
             let mut entry = Builder::default();
             entry
                 .endpoint(Endpoint::new("api.example.com", 443).unwrap())
                 .rewrite(rewrite(&[("x-trace", Some("1"))]))
-                .credential(bearer_credential(&asked));
+                .credential(bearer_credential(&credential_calls));
             let egress = Egress::new("api", Arc::new(entry)).unwrap();
             let seam = Arc::new(RecordsSent::default());
             let stack = Arc::new(CountsDials::default());
             let net = Invocation::for_egress(&egress, stack.clone(), seam.clone());
             Self {
                 net,
-                asked,
+                credential_calls,
                 seam,
                 stack,
             }
@@ -3253,7 +3255,7 @@ mod tests {
         /// request the seam was handed carried, and the dials the host saw.
         fn seen(&self) -> (usize, Vec<usize>, usize) {
             (
-                self.asked.load(Ordering::SeqCst),
+                self.credential_calls.load(Ordering::SeqCst),
                 self.seam
                     .0
                     .lock()
@@ -3285,7 +3287,7 @@ mod tests {
     fn a_trace_request_takes_the_rewrites_but_no_credential() {
         let endpoint = BoundEndpoint::new();
         let answers = ["TRACE", "trace", "GET"].map(|method| endpoint.send(method, b""));
-        let (asked, credentials, _) = endpoint.seen();
+        let (credential_calls, credentials, _) = endpoint.seen();
         let traced = endpoint
             .seam
             .0
@@ -3299,7 +3301,7 @@ mod tests {
             ("x-trace".to_string(), b"1".to_vec()),
         ];
         assert_eq!(
-            (answers, asked, credentials, traced),
+            (answers, credential_calls, credentials, traced),
             (
                 [None; 3],
                 1,
@@ -4910,11 +4912,11 @@ mod tests {
         let status = |exchange: &Exchange| exchange.response().map(|head| head.map(|h| h.status));
         let exchange =
             send().unwrap_or_else(|_| panic!("the count has room for the first request"));
-        let (answered, read) = (status(&exchange), exchange.read(&mut [0; 1]));
+        let (first, read) = (status(&exchange), exchange.read(&mut [0; 1]));
         drop(exchange);
         let next = send().map(|next| status(&next));
         assert_eq!(
-            (answered, read, next),
+            (first, read, next),
             (Some(Ok(200)), Ok(1), Ok(Some(Ok(200)))),
             "with an open_connection_limit of 1, a request sent after the guest dropped an \
              exchange whose endless body was still filling must be admitted and answered, so \

@@ -91,11 +91,11 @@ impl Event {
 /// it decides the answer.
 fn class(event: &Event) -> String {
     let answer = first_word(&event.answer);
-    let asked = match &event.call {
+    let flags = match &event.call {
         Call::Open(open) => format!(" create={} exclusive={}", open.create, open.exclusive),
         _ => String::new(),
     };
-    format!("{}{asked} {answer}", event.call.kind())
+    format!("{}{flags} {answer}", event.call.kind())
 }
 
 /// One thread's sequence.

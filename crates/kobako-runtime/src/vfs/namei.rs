@@ -822,7 +822,7 @@ fn walk_with_reval<T>(
             nd.path_init(start, path)?;
             walk(nd)
         }
-        answered => answered,
+        result => result,
     }
 }
 
@@ -836,7 +836,7 @@ pub(super) fn retry_estale<W, T>(
 ) -> Result<T, Errno> {
     match act(walk()?) {
         Err(Errno::StaleNetworkFileHandle) => act(walk()?),
-        answered => answered,
+        result => result,
     }
 }
 
@@ -2223,7 +2223,7 @@ mod tests {
     #[derive(Clone, Default)]
     struct HoldsSharedLookup {
         shared: Arc<OnceLock<Arc<Inode>>>,
-        asked: Arc<AtomicUsize>,
+        lookups: Arc<AtomicUsize>,
         answers: Arc<AtomicBool>,
     }
 
@@ -2245,7 +2245,7 @@ mod tests {
         fn lookup(&self, dentry: &Dentry) -> Result<Lookup, Errno> {
             let name = dentry.name();
             if name == "b" {
-                self.asked.fetch_add(1, Ordering::SeqCst);
+                self.lookups.fetch_add(1, Ordering::SeqCst);
                 crate::sched::testing::wait_until("the test letting `b` answer", || {
                     self.answers.load(Ordering::SeqCst)
                 });
@@ -2299,7 +2299,7 @@ mod tests {
             thread::spawn(move || reach(&root, "b"))
         };
         crate::sched::testing::wait_until("the first walk asking about `b`", || {
-            fs.asked.load(Ordering::SeqCst) == 1
+            fs.lookups.load(Ordering::SeqCst) == 1
         });
         let (tx, rx) = mpsc::channel();
         let waiting = thread::spawn(move || {
@@ -2327,7 +2327,7 @@ mod tests {
                             .is_ok_and(|dentry| Arc::ptr_eq(dentry, &first))
                     })
                     .collect::<Vec<_>>(),
-                fs.asked.load(Ordering::SeqCst)
+                fs.lookups.load(Ordering::SeqCst)
             ),
             (vec![true, true], 1),
             "{what} reaching `b` while another walk looks it up, over a Filesystem handing \
@@ -2344,13 +2344,13 @@ mod tests {
         stale: Mutex<String>,
         armed: AtomicBool,
         always: bool,
-        asked: AtomicUsize,
+        lookups: AtomicUsize,
     }
 
     impl AnswersStale {
         fn arm(&self, name: &str) {
             *self.stale.lock().expect("unpoisoned") = name.to_string();
-            self.asked.store(0, Ordering::SeqCst);
+            self.lookups.store(0, Ordering::SeqCst);
             self.armed.store(true, Ordering::SeqCst);
         }
     }
@@ -2358,7 +2358,7 @@ mod tests {
     impl wrap::Hook for AnswersStale {
         fn lookup(&self, inner: &dyn InodeOperations, dentry: &Dentry) -> Result<Lookup, Errno> {
             if *self.stale.lock().expect("unpoisoned") == dentry.name() {
-                self.asked.fetch_add(1, Ordering::SeqCst);
+                self.lookups.fetch_add(1, Ordering::SeqCst);
                 if self.armed.swap(self.always, Ordering::SeqCst) {
                     return Err(Errno::StaleNetworkFileHandle);
                 }
@@ -2471,7 +2471,7 @@ mod tests {
         let root = stale_root(&hook);
         hook.arm(name);
         let answer = run(&Arc::default(), &root);
-        (answer, hook.asked.load(Ordering::SeqCst))
+        (answer, hook.lookups.load(Ordering::SeqCst))
     }
 
     // Without walking again, a directory found moving meanwhile would fail the
@@ -3109,7 +3109,7 @@ mod tests {
     /// any change once `refuse_writes` says.
     #[derive(Default)]
     struct RecordsPermission {
-        asked: Mutex<Vec<(String, Mask)>>,
+        calls: Mutex<Vec<(String, Mask)>>,
         refuse_writes: AtomicBool,
     }
 
@@ -3120,8 +3120,8 @@ mod tests {
             dentry: &Dentry,
             mask: Mask,
         ) -> Result<(), Errno> {
-            let mut asked = self.asked.lock().expect("never poisoned");
-            asked.push((dentry.name(), mask));
+            let mut calls = self.calls.lock().expect("never poisoned");
+            calls.push((dentry.name(), mask));
             if self.refuse_writes.load(Ordering::SeqCst) && mask.contains(Mask::WRITE) {
                 Err(Errno::PermissionDenied)
             } else {
@@ -3147,8 +3147,8 @@ mod tests {
     fn a_module_is_asked_only_what_a_filesystems_permission_allowed() {
         let hook = Arc::new(RecordsPermission::default());
         let root = permission_root(&hook);
-        let asked = Arc::new(AtomicUsize::new(0));
-        let cred = crate::cred::Cred::new(vec![Arc::new(CountsChanges(asked.clone()))]);
+        let calls = Arc::new(AtomicUsize::new(0));
+        let cred = crate::cred::Cred::new(vec![Arc::new(CountsChanges(calls.clone()))]);
         let how = OpenHow {
             write: true,
             create: true,
@@ -3161,7 +3161,7 @@ mod tests {
             )
         };
         let allowed = make("made");
-        let after_allowed = asked.load(Ordering::SeqCst);
+        let after_allowed = calls.load(Ordering::SeqCst);
         hook.refuse_writes.store(true, Ordering::SeqCst);
         let results = make("refused");
         let denied = || Err(Errno::PermissionDenied);
@@ -3170,7 +3170,7 @@ mod tests {
                 allowed,
                 after_allowed,
                 results,
-                asked.load(Ordering::SeqCst)
+                calls.load(Ordering::SeqCst)
             ),
             ((Ok(()), Ok(())), 2, (denied(), denied()), 2),
             "vfs::filename_mkdirat and vfs::do_file_open making a name must ask a security \
@@ -3199,9 +3199,9 @@ mod tests {
         let root = permission_root(&hook);
         let cred = Arc::default();
         let asks = |call: &dyn Fn()| {
-            hook.asked.lock().expect("never poisoned").clear();
+            hook.calls.lock().expect("never poisoned").clear();
             call();
-            hook.asked.lock().expect("never poisoned").clone()
+            hook.calls.lock().expect("never poisoned").clone()
         };
         let name = |name: &str, mask| (name.to_string(), mask);
         let change = Mask::WRITE | Mask::EXEC;
@@ -3248,7 +3248,7 @@ mod tests {
         vfs::kern_path::filp_open(&Arc::default(), &root, "a/b/f", &append)
             .expect("the file opens");
         assert!(
-            hook.asked
+            hook.calls
                 .lock()
                 .expect("never poisoned")
                 .ends_with(&[("f".to_string(), Mask::OPEN | Mask::WRITE | Mask::APPEND)]),
@@ -3264,12 +3264,12 @@ mod tests {
         let root = permission_root(&hook);
         let cred = Arc::default();
         let asks = |from: &str, to: &str| {
-            hook.asked.lock().expect("never poisoned").clear();
+            hook.calls.lock().expect("never poisoned").clear();
             vfs::filename_renameat2(&cred, &root, from, &root, to).expect("the move lands");
-            hook.asked.lock().expect("never poisoned").clone()
+            hook.calls.lock().expect("never poisoned").clone()
         };
-        let asked_of_d = |asked: Vec<(String, Mask)>| {
-            asked
+        let asked_of_d = |calls: Vec<(String, Mask)>| {
+            calls
                 .into_iter()
                 .any(|(name, mask)| name == "d" && mask == Mask::WRITE)
         };
@@ -3503,16 +3503,16 @@ mod tests {
     }
 
     /// A filesystem of `files` whose link `l` moves `from` to `to` through
-    /// `moved`, which is set once that mount stands.
+    /// `root`, which is set once that mount stands.
     fn moving_link_filesystem(
         files: &[(&'static str, &'static str)],
-        moved: &Arc<OnceLock<Path>>,
+        root: &Arc<OnceLock<Path>>,
         from: &'static str,
         to: &'static str,
     ) -> Arc<Filesystem> {
         let link = MovesWhenFollowed {
             cred: Arc::default(),
-            root: moved.clone(),
+            root: root.clone(),
             from,
             to,
         };
@@ -3532,14 +3532,13 @@ mod tests {
             "/other",
             &Filesystem::new(Tmpfs::from_iter([("x/k", "k")])).unwrap(),
         );
-        let moved = Arc::new(OnceLock::new());
-        moved
-            .set(Path::root(elsewhere.mnt()))
+        let root = Arc::new(OnceLock::new());
+        root.set(Path::root(elsewhere.mnt()))
             .ok()
             .expect("set only here");
         let walked = mount_at(
             "/data",
-            &moving_link_filesystem(&[("a/keep", "k"), ("c", "stays")], &moved, "x", "y"),
+            &moving_link_filesystem(&[("a/keep", "k"), ("c", "stays")], &root, "x", "y"),
         );
         let stat = vfs::vfs_fstatat(
             &Arc::default(),
@@ -3560,16 +3559,15 @@ mod tests {
     // @behavior RT-240
     #[test]
     fn a_dotdot_a_move_through_another_mount_of_its_filesystem_landed_before_asks_again() {
-        let moved = Arc::new(OnceLock::new());
+        let root = Arc::new(OnceLock::new());
         let shared = moving_link_filesystem(
             &[("a/keep", "k"), ("x/k", "k"), ("c", "stays")],
-            &moved,
+            &root,
             "x",
             "y",
         );
         let other_sandbox = mount_at("/data", &shared);
-        moved
-            .set(Path::root(other_sandbox.mnt()))
+        root.set(Path::root(other_sandbox.mnt()))
             .ok()
             .expect("set only here");
         let walked = mount_at("/data", &shared);
@@ -3594,15 +3592,15 @@ mod tests {
     #[test]
     fn a_dotdot_back_onto_a_filesystem_mounted_twice_learns_of_a_move_between() {
         let outer = Filesystem::new(Tmpfs::from_iter([("inner/keep", "k"), ("x/k", "k")])).unwrap();
-        let moved = Arc::new(OnceLock::new());
-        let inner = moving_link_filesystem(&[("again/keep", "k")], &moved, "x", "y");
+        let root = Arc::new(OnceLock::new());
+        let inner = moving_link_filesystem(&[("again/keep", "k")], &root, "x", "y");
         let mounts = [
             mount_at("/data", &outer),
             mount_at("/data/inner", &inner),
             mount_at("/data/inner/again", &outer),
         ];
         let outer_root = Path::root(mounts[0].mnt());
-        moved.set(outer_root.clone()).ok().expect("set only here");
+        root.set(outer_root.clone()).ok().expect("set only here");
         let grants: Vec<_> = mounts.into_iter().map(crate::grant::Grant::Mount).collect();
         let cred = crate::security::restrict_self(&Arc::default(), grants.iter())
             .expect("every mount stands");
@@ -3726,13 +3724,14 @@ mod tests {
             create: true,
             ..OpenHow::default()
         };
-        let asked = |call: &dyn Fn()| {
+        let lookups_of = |call: &dyn Fn()| {
             counts.0.store(0, Ordering::SeqCst);
             call();
             counts.0.load(Ordering::SeqCst)
         };
-        let made_dir = asked(&|| vfs::filename_mkdirat(&cred, &root, "dir").expect("mkdir"));
-        let made_file = asked(&|| {
+        let mkdir_lookups =
+            lookups_of(&|| vfs::filename_mkdirat(&cred, &root, "dir").expect("mkdir"));
+        let create_lookups = lookups_of(&|| {
             assert!(
                 vfs::kern_path::filp_open(&cred, &root, "file", &how).is_ok(),
                 "the file must be made"
@@ -3740,11 +3739,11 @@ mod tests {
         });
         let _file =
             vfs::kern_path::filp_open(&cred, &root, "file", &how).expect("the file must stand");
-        let moved = asked(&|| {
+        let rename_lookups = lookups_of(&|| {
             vfs::filename_renameat2(&cred, &root, "file", &root, "moved").expect("the move")
         });
         assert_eq!(
-            (made_dir, made_file, moved),
+            (mkdir_lookups, create_lookups, rename_lookups),
             (1, 1, 1),
             "vfs::filename_mkdirat and vfs::do_file_open of a new name, and vfs::filename_renameat2 \
              of a held file onto one, must each look the new name up once"
@@ -4181,9 +4180,9 @@ mod tests {
     // @behavior RT-200
     #[test]
     fn an_open_refuses_a_link_before_its_filesystem_is_asked() {
-        let asked = Arc::new(AtomicUsize::new(0));
+        let opens = Arc::new(AtomicUsize::new(0));
         let root = root_of(
-            Filesystem::new(OpensItsLinks(asked.clone())).expect("the instance must stand"),
+            Filesystem::new(OpensItsLinks(opens.clone())).expect("the instance must stand"),
         );
         let read = OpenHow {
             read: true,
@@ -4191,7 +4190,7 @@ mod tests {
         };
         let answer = vfs::kern_path::filp_open(&Arc::default(), &root, "link", &read);
         assert_eq!(
-            (answer.err(), asked.load(Ordering::SeqCst)),
+            (answer.err(), opens.load(Ordering::SeqCst)),
             (Some(Errno::FilesystemLoop), 0),
             "vfs::do_file_open of a link to read following none, over a Filesystem that would \
              open it, must answer ELOOP and leave the Filesystem unasked"
@@ -4201,15 +4200,15 @@ mod tests {
     // @behavior RT-302
     #[test]
     fn an_open_standing_for_a_path_opens_nothing() {
-        let asked = Arc::new(AtomicUsize::new(0));
+        let opens = Arc::new(AtomicUsize::new(0));
         let root = root_of(
-            Filesystem::new(OpensItsLinks(asked.clone())).expect("the instance must stand"),
+            Filesystem::new(OpensItsLinks(opens.clone())).expect("the instance must stand"),
         );
         let answer = vfs::kern_path::filp_open(&Arc::default(), &root, "link", &OpenHow::default());
         assert_eq!(
             (
                 answer.map(|file| file.is_path()),
-                asked.load(Ordering::SeqCst)
+                opens.load(Ordering::SeqCst)
             ),
             (Ok(true), 0),
             "vfs::do_file_open of a link asking neither to read nor to write, following none, \
@@ -4535,9 +4534,9 @@ mod tests {
         let made = crate::sched::testing::within_max_wait(|| {
             vfs::filename_mkdirat(&Arc::default(), &replaced, "made")
         });
-        let moved = crate::sched::testing::join("the mover", mover);
+        let rename_result = crate::sched::testing::join("the mover", mover);
         assert_eq!(
-            (made, moved),
+            (made, rename_result),
             (Err(Errno::NotFound), Ok(())),
             "vfs::filename_mkdirat through a directory vfs::filename_renameat2 is replacing must \
              wait for the move, answer NotFound, and leave the move to succeed"
@@ -4620,9 +4619,9 @@ mod tests {
         let removed = crate::sched::testing::within_max_wait(|| {
             vfs::filename_unlinkat(&Arc::default(), &root, "DIR/F")
         });
-        let moved = crate::sched::testing::join("the mover", mover);
+        let rename_result = crate::sched::testing::join("the mover", mover);
         assert_eq!(
-            (moved, removed, counts.load(Ordering::SeqCst) > 0),
+            (rename_result, removed, counts.load(Ordering::SeqCst) > 0),
             (Ok(()), Err(Errno::NotFound), true),
             "vfs::filename_unlinkat of `DIR/F` while vfs::filename_renameat2 moves `dir/f`, over a Filesystem \
              storing both as `DIR/F`, must wait for the move and then find nothing"
@@ -4634,12 +4633,12 @@ mod tests {
     /// look up.
     #[derive(Default)]
     struct ReportsUpperCase {
-        asked: AtomicUsize,
+        lookups: AtomicUsize,
     }
 
     impl wrap::Hook for ReportsUpperCase {
         fn lookup(&self, inner: &dyn InodeOperations, dentry: &Dentry) -> Result<Lookup, Errno> {
-            self.asked.fetch_add(1, Ordering::SeqCst);
+            self.lookups.fetch_add(1, Ordering::SeqCst);
             let stored = dentry.name().to_uppercase();
             Ok(match inner.lookup(dentry)? {
                 Lookup::Found(inode) if stored != dentry.name() => Lookup::Spelled {
@@ -4663,7 +4662,7 @@ mod tests {
         let walked = super::filename_lookup(&Arc::default(), &root, "f", false)
             .and_then(|nd| Ok((nd.path()?.name(), nd.file_type()?)));
         assert_eq!(
-            (walked, hook.asked.load(Ordering::SeqCst)),
+            (walked, hook.lookups.load(Ordering::SeqCst)),
             (Ok(("F".to_string(), FileType::RegFile)), 1),
             "vfs::filename_lookup of `f` over a Filesystem storing it as `F` must ask its lookup \
              once and hold the dentry of `F`, as d_add_ci records the entry found"
@@ -4770,9 +4769,14 @@ mod tests {
         let _ = hook.root.set(root.clone());
         let dir = reach(&root, "d").expect("d is reached");
         let stale = reach(&root, "d").map(|_| ());
-        let moved = reach(&root, "c").expect("c is reached where d moved");
         assert_eq!(
-            (stale, Arc::ptr_eq(&dir, &moved)),
+            (
+                stale,
+                Arc::ptr_eq(
+                    &dir,
+                    &reach(&root, "c").expect("c is reached where d moved")
+                )
+            ),
             (Err(Errno::NotFound), true),
             "vfs::filename_lookup of `d` finding it stale while vfs::filename_renameat2 moves it \
              to `c` must leave its dentry at `c`, as lookup_fast retries once d_seq moved"
@@ -5340,7 +5344,7 @@ mod tests {
 
     /// A directory whose lookup of `x` counts itself and holds until told to go on.
     struct HoldsLookup {
-        asked: AtomicUsize,
+        lookups: AtomicUsize,
         reached_tx: Mutex<mpsc::Sender<()>>,
         resume_rx: Mutex<mpsc::Receiver<()>>,
     }
@@ -5361,7 +5365,7 @@ mod tests {
         }
 
         fn lookup(&self, _dentry: &Dentry) -> Result<Lookup, Errno> {
-            self.asked.fetch_add(1, Ordering::SeqCst);
+            self.lookups.fetch_add(1, Ordering::SeqCst);
             self.reached_tx
                 .lock()
                 .expect("never poisoned")
@@ -5384,7 +5388,7 @@ mod tests {
     #[derive(Default)]
     struct AsksItsOwnName {
         root: OnceLock<Path>,
-        asked: AtomicUsize,
+        lookups: AtomicUsize,
     }
 
     impl FileSystemType for AsksItsOwnName {
@@ -5407,7 +5411,7 @@ mod tests {
         }
 
         fn lookup(&self, _dentry: &Dentry) -> Result<Lookup, Errno> {
-            if self.asked.fetch_add(1, Ordering::SeqCst) == 0 {
+            if self.lookups.fetch_add(1, Ordering::SeqCst) == 0 {
                 let root = self.root.get().expect("the root is set before any walk");
                 vfs::vfs_fstatat(&Arc::default(), root, "x", false)?;
             }
@@ -5429,7 +5433,7 @@ mod tests {
             vfs::vfs_fstatat(&Arc::default(), &root, "x", false).map(|found| found.file_type)
         });
         assert_eq!(
-            (answer, filesystem.asked.load(Ordering::SeqCst)),
+            (answer, filesystem.lookups.load(Ordering::SeqCst)),
             (Ok(FileType::RegFile), 2),
             "vfs_fstatat of a name whose lookup asks the runtime about that name must ask the \
              Filesystem again within the lookup and answer, rather than wait on itself"
@@ -5442,7 +5446,7 @@ mod tests {
         let (reached_tx, reached_rx) = mpsc::channel();
         let (resume_tx, resume_rx) = mpsc::channel();
         let holds = Arc::new(HoldsLookup {
-            asked: AtomicUsize::new(0),
+            lookups: AtomicUsize::new(0),
             reached_tx: Mutex::new(reached_tx),
             resume_rx: Mutex::new(resume_rx),
         });
@@ -5473,7 +5477,7 @@ mod tests {
             crate::sched::testing::join("the second walk", second),
         );
         assert_eq!(
-            (answers, holds.asked.load(Ordering::SeqCst)),
+            (answers, holds.lookups.load(Ordering::SeqCst)),
             ((Some(Errno::NotFound), Some(Errno::NotFound)), 1),
             "vfs::vfs_fstatat of one name from two walks at once must ask the Filesystem's \
              lookup once, the second waiting for the first's answer"
@@ -5497,7 +5501,7 @@ mod tests {
         }
 
         fn lookup(&self, dentry: &Dentry) -> Result<Lookup, Errno> {
-            if self.0.asked.load(Ordering::SeqCst) > 0 {
+            if self.0.lookups.load(Ordering::SeqCst) > 0 {
                 return Ok(Lookup::Absent);
             }
             self.0.lookup(dentry)?;
@@ -5511,7 +5515,7 @@ mod tests {
         let (reached_tx, reached_rx) = mpsc::channel();
         let (resume_tx, resume_rx) = mpsc::channel();
         let filesystem = Arc::new(PanicsOnce(HoldsLookup {
-            asked: AtomicUsize::new(0),
+            lookups: AtomicUsize::new(0),
             reached_tx: Mutex::new(reached_tx),
             resume_rx: Mutex::new(resume_rx),
         }));
@@ -5611,7 +5615,7 @@ mod tests {
             (
                 own,
                 others,
-                filesystem.0.lock().map(|asked| asked.clone()).ok()
+                filesystem.0.lock().map(|threads| threads.clone()).ok()
             ),
             (Ok(()), Ok(()), Some(vec![thread::current().id()])),
             "Dentries::alloc_parallel must mark the dentry it makes in lookup for its walk, so \
@@ -5833,7 +5837,7 @@ mod tests {
         let (reached_tx, reached_rx) = mpsc::channel();
         let (resume_tx, resume_rx) = mpsc::channel();
         let holds = Arc::new(HoldsLookup {
-            asked: AtomicUsize::new(0),
+            lookups: AtomicUsize::new(0),
             reached_tx: Mutex::new(reached_tx),
             resume_rx: Mutex::new(resume_rx),
         });
@@ -5868,7 +5872,7 @@ mod tests {
         let (reached_tx, reached_rx) = mpsc::channel();
         let (resume_tx, resume_rx) = mpsc::channel();
         let holds = Arc::new(HoldsLookup {
-            asked: AtomicUsize::new(0),
+            lookups: AtomicUsize::new(0),
             reached_tx: Mutex::new(reached_tx),
             resume_rx: Mutex::new(resume_rx),
         });
@@ -5989,10 +5993,10 @@ mod tests {
         resume_tx.send(()).expect("the held move must be waiting");
         crate::sched::testing::join("the owner", owner)
             .unwrap_or_else(|_| panic!("the held move must land"));
-        let moved = crate::sched::testing::join("the mover", mover);
+        let rename_result = crate::sched::testing::join("the mover", mover);
         let stands = |path| vfs::vfs_fstatat(&cred, &root, path, false).is_ok();
         assert_eq!(
-            (renamed, moved, stands("a/moved"), stands("b/y")),
+            (renamed, rename_result, stands("a/moved"), stands("b/y")),
             (Ok(()), Err(Errno::NotFound), true, false),
             "vfs::filename_renameat2 of `a/x` that waited while another writer renamed it must \
              answer ENOENT and leave `a/moved`, which the Policy refuses, where it stands"

@@ -668,12 +668,12 @@ mod tests {
             crate::mount::Access::ReadWrite,
         )
         .expect("/data is a guest path");
-        let asked = Arc::new(Mutex::new(Vec::new()));
-        let cred = crate::cred::Cred::new(vec![Arc::new(RecordsChanges(asked.clone()))]);
+        let names = Arc::new(Mutex::new(Vec::new()));
+        let cred = crate::cred::Cred::new(vec![Arc::new(RecordsChanges(names.clone()))]);
         let root = crate::vfs::Path::root(mount.mnt());
         let made = crate::vfs::filename_mkdirat(&cred, &root, "d");
         assert_eq!(
-            (made, asked.lock().expect("never poisoned").clone()),
+            (made, names.lock().expect("never poisoned").clone()),
             (Ok(()), vec![String::new()]),
             "vfs::filename_mkdirat through an Overlay must ask a security module of the view's \
              directory alone, as overlayfs makes its Layers' calls with its creator_cred"
@@ -944,10 +944,10 @@ mod tests {
     // @behavior FS-147
     #[test]
     fn a_time_set_through_an_overlay_leaves_its_lower_layer_as_it_was() {
-        let asked = Arc::new(AtomicUsize::new(0));
+        let calls = Arc::new(AtomicUsize::new(0));
         let upper = Arc::new(Tmpfs::new());
         let overlay = Overlay::new(
-            vec![Filesystem::new(KeepsTimes(asked.clone())).expect("the instance must stand")],
+            vec![Filesystem::new(KeepsTimes(calls.clone())).expect("the instance must stand")],
             Some(Filesystem::new(upper.clone()).expect("the instance must stand")),
         )
         .unwrap_or_else(|_| panic!("the Overlay must make"));
@@ -967,7 +967,7 @@ mod tests {
         assert_eq!(
             (
                 answer,
-                asked.load(Ordering::SeqCst),
+                calls.load(Ordering::SeqCst),
                 kern_path(upper).vfs_lstat("upper/file").is_ok()
             ),
             (Ok(()), 0, true),
@@ -1110,9 +1110,9 @@ mod tests {
             .vfs_mkdir("new")
             .expect("the directory must be made");
         overwrite(&overlay, "new/made", b"made");
-        let moved = overlay.rename("new", &overlay, "dir");
+        let result = overlay.rename("new", &overlay, "dir");
         assert_eq!(
-            (moved, names(&overlay, "dir")),
+            (result, names(&overlay, "dir")),
             (Ok(()), vec!["made".to_string()]),
             "a directory renamed through Overlay::rename onto one the view shows empty, whose \
              upper copy holds only a whiteout, must take its place and show only its own entries"
@@ -1134,10 +1134,10 @@ mod tests {
         overlay
             .vfs_mkdir("dir")
             .expect("the directory must be made again");
-        let moved = overlay.rename("dir", &overlay, "moved");
+        let result = overlay.rename("dir", &overlay, "moved");
         assert_eq!(
             (
-                moved,
+                result,
                 overlay.vfs_lstat("dir").err(),
                 overlay
                     .open_dir("moved")
@@ -1445,11 +1445,11 @@ mod tests {
         vfs::vfs_fstatat(&cred, &overlay, "a/x", false).expect("a/x must stand");
         vfs::filename_renameat2(&cred, &upper, "upper/a", &upper, "upper/b")
             .expect("the upper's directory must move");
-        let answered = crate::sched::testing::within_max_wait(|| {
+        let err = crate::sched::testing::within_max_wait(|| {
             vfs::filename_renameat2(&cred, &overlay, "a/x", &overlay, "a/y").err()
         });
         assert_ne!(
-            answered,
+            err,
             Some(Errno::Interrupted),
             "vfs::filename_renameat2 through an Overlay whose upper another Mount changed must \
              answer within its bound"
@@ -2756,9 +2756,9 @@ mod tests {
     fn a_time_set_on_a_file_whose_name_was_taken_leaves_its_lower_layer() {
         use crate::mount::{Access, Mount};
         use crate::vfs::{self, OpenHow, Path};
-        let asked = Arc::new(AtomicUsize::new(0));
+        let calls = Arc::new(AtomicUsize::new(0));
         let overlay = Overlay::new(
-            vec![Filesystem::new(KeepsTimes(asked.clone())).expect("the instance must stand")],
+            vec![Filesystem::new(KeepsTimes(calls.clone())).expect("the instance must stand")],
             Some(Filesystem::new(Tmpfs::new()).expect("the instance must stand")),
         )
         .expect("the Overlay must stack");
@@ -2791,7 +2791,7 @@ mod tests {
             &Iattr::for_times(None, Some(crate::vfs::SetTime::Now)),
         );
         assert_eq!(
-            (answer, asked.load(Ordering::SeqCst)),
+            (answer, calls.load(Ordering::SeqCst)),
             (Err(Errno::AlreadyExists), 0),
             "vfs::do_utimes_fd on a held lower file whose name another entry took must answer \
              EEXIST and leave the lower Layer unasked"
@@ -3171,10 +3171,10 @@ mod tests {
         view.vfs_rmdir("a").expect("the directory must be removed");
         view.vfs_mkdir("b").expect("the directory must be made");
         let guard = hold_the_upper_once_landed(&upper);
-        let moved = view.rename("b", &view, "a");
+        let result = view.rename("b", &view, "a");
         guard.lock().unwrap().take();
         assert_eq!(
-            (moved, view.vfs_mkdir("b")),
+            (result, view.vfs_mkdir("b")),
             (Ok(()), Ok(())),
             "a rename through an Overlay that landed as its run could wait no more must answer \
              that it moved, and leave its old name free"

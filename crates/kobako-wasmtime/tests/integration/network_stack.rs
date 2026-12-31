@@ -211,9 +211,9 @@ fn a_mocks_held_name_answers_once_its_hold_ends() {
     });
     let while_held = (answer.is_none(), mock.lookups(), mock.dialed_addresses());
     drop(hold);
-    let answered = answer.or_else(|| done_rx.recv_timeout(support::MAX_WAIT).ok());
+    let answer = answer.or_else(|| done_rx.recv_timeout(support::MAX_WAIT).ok());
     assert_eq!(
-        (while_held, answered.as_deref()),
+        (while_held, answer.as_deref()),
         (
             (true, vec!["held.test".to_string()], Vec::new()),
             Some("[:connected]")

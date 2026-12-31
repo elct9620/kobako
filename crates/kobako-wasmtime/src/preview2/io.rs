@@ -849,9 +849,9 @@ impl streams::HostOutputStream for Invocation {
         if contents.is_empty() {
             return Ok(0);
         }
-        let moved = contents.len() as u64;
+        let len = contents.len() as u64;
         streams::HostOutputStream::write(self, this, contents)?;
-        Ok(moved)
+        Ok(len)
     }
 
     /// As `splice`, waiting first for `dst` to take something and then for
@@ -1109,7 +1109,7 @@ mod tests {
         let (pollable,) =
             call::<(i64,), (i32,)>(&mut store, &instance, "subscribe", (300_000_000,))
                 .expect("a pollable");
-        let answered = run_task(Some(start + MAX_WAIT), || {
+        let result = run_task(Some(start + MAX_WAIT), || {
             let task = Task::current();
             let signaller = std::thread::spawn(move || {
                 wait_until("the poll's wait to sleep", || {
@@ -1117,16 +1117,16 @@ mod tests {
                 });
                 task.signal();
             });
-            let answered = call::<(i32, i32), ()>(&mut store, &instance, "poll", (pollable, 1));
+            let result = call::<(i32, i32), ()>(&mut store, &instance, "poll", (pollable, 1));
             signaller.join().expect("the signalling thread finishes");
-            answered
+            result
         });
         let spent = start.elapsed();
         assert!(
-            answered.is_ok() && spent >= Duration::from_millis(300),
+            result.is_ok() && spent >= Duration::from_millis(300),
             "poll on three hundred milliseconds of subscribe-duration, its interruptible wait ended \
              by a signal that is not fatal, must wait again and answer once they pass; got \
-             {answered:?} after {spent:?}"
+             {result:?} after {spent:?}"
         );
     }
 

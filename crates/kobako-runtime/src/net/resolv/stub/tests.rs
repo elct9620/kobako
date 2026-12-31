@@ -329,7 +329,7 @@ fn a_server_answers_both_questions() {
 
 #[test]
 fn a_server_answering_one_question_gives_that_answer() {
-    let answered = |failing: RCODE| {
+    let lookup = |failing: RCODE| {
         let server = serve_udp(move |query| match rtype_of(query) {
             TYPE::A => Some(reply_to(
                 query,
@@ -344,7 +344,7 @@ fn a_server_answering_one_question_gives_that_answer() {
     };
     let a_only = Some(Some(vec!["93.184.216.34".parse().unwrap()]));
     assert_eq!(
-        (answered(RCODE::NoError), answered(RCODE::ServerFailure)),
+        (lookup(RCODE::NoError), lookup(RCODE::ServerFailure)),
         (a_only.clone(), a_only),
         "a server that answers A but drops or fails AAAA must still give the A answer, as \
          glibc's send_dg takes the one reply it has"

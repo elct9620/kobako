@@ -340,11 +340,11 @@ mod tests {
     #[test]
     fn a_path_a_policy_cannot_be_handed_is_too_long() {
         let policy = Arc::new(CountsAsks::default());
-        let asked = policy.clone();
+        let calls = policy.clone();
         let made = made_past_the_limit(move |mount| mount.with_policy(policy));
-        let asked_past_the_limit = asked.0.load(std::sync::atomic::Ordering::SeqCst);
+        let call_count = calls.0.load(std::sync::atomic::Ordering::SeqCst);
         assert_eq!(
-            (made, asked_past_the_limit),
+            (made, call_count),
             (Err(Errno::InvalidFilename), 1),
             "vfs::filename_mkdirat through a directory moved past PATH_MAX, beneath a Policy, \
              must answer ENAMETOOLONG, the Policy asked only of the open before the move"
@@ -455,7 +455,7 @@ mod tests {
     struct MovesEachPass {
         guarding: std::sync::OnceLock<std::thread::ThreadId>,
         plain: std::sync::OnceLock<Path>,
-        moved: std::sync::atomic::AtomicUsize,
+        moves: std::sync::atomic::AtomicUsize,
     }
 
     impl MovesEachPass {
@@ -474,7 +474,7 @@ mod tests {
             let from = dentry.name();
             if guarding
                 && (from == "p" || from == "q")
-                && self.moved.load(Ordering::SeqCst) < Self::MOVES
+                && self.moves.load(Ordering::SeqCst) < Self::MOVES
             {
                 let to = if from == "p" { "q" } else { "p" };
                 let root = self.plain.get().expect("the plain Mount stands").clone();
@@ -490,7 +490,7 @@ mod tests {
                 .join()
                 .expect("the move must not panic")
                 .expect("the move must land");
-                self.moved.fetch_add(1, Ordering::SeqCst);
+                self.moves.fetch_add(1, Ordering::SeqCst);
             }
             ops.revalidate(dir, dentry)
         }
@@ -508,7 +508,7 @@ mod tests {
         let hook = Arc::new(MovesEachPass {
             guarding: std::sync::OnceLock::new(),
             plain: std::sync::OnceLock::new(),
-            moved: std::sync::atomic::AtomicUsize::new(0),
+            moves: std::sync::atomic::AtomicUsize::new(0),
         });
         let filesystem = Filesystem::new(Wrap::new(Arc::new(tmpfs), hook.clone()))
             .expect("the instance must stand");
@@ -516,7 +516,7 @@ mod tests {
         hook.plain.set(Path::root(plain.mnt())).ok();
         hook.guarding.set(std::thread::current().id()).ok();
         assert_eq!(
-            (guard.check(dir.path()), hook.moved.load(Ordering::SeqCst)),
+            (guard.check(dir.path()), hook.moves.load(Ordering::SeqCst)),
             (Err(Errno::WouldBlock), 1),
             "WalkGuard::check of a directory another Mount moves while it is asked, beneath a \
              Policy, must answer EAGAIN from the pass that met the move"

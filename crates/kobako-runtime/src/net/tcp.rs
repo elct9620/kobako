@@ -1901,7 +1901,7 @@ mod tests {
                 {
                     std::thread::sleep(Duration::from_millis(1));
                 }
-                answered => break answered,
+                result => break result,
             }
         };
         assert!(

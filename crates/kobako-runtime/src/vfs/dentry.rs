@@ -96,7 +96,7 @@ struct State {
     inode: Option<Arc<Inode>>,
     /// Where the lookup of the name stands, so a negative dentry says nothing
     /// stands there rather than that nobody asked.
-    asked: LookupState,
+    lookup_state: LookupState,
     /// Whether a walk finds it by its name, as Linux's `d_hash` links it into
     /// `dentry_hashtable`; one still in lookup, or let go of, is not.
     hashed: bool,
@@ -130,7 +130,7 @@ impl Dentry {
                 parent,
                 name: name.to_string(),
                 inode: None,
-                asked: LookupState::Unasked,
+                lookup_state: LookupState::Unasked,
                 hashed: false,
             }),
             this: this.clone(),
@@ -293,7 +293,7 @@ impl Dentry {
                 in_lookup.remove(&at);
             }
             let mut state = self.state();
-            state.asked = LookupState::Answered;
+            state.lookup_state = LookupState::Answered;
             if !state.hashed {
                 table.insert(at, &this);
                 state.hashed = true;
@@ -355,7 +355,7 @@ impl Dentry {
     /// tells a Filesystem's `atomic_open` the dentry it must look up first.
     pub fn in_lookup(&self) -> bool {
         matches!(
-            self.state().asked,
+            self.state().lookup_state,
             LookupState::Allocated(_) | LookupState::Asking(_)
         )
     }
@@ -484,11 +484,11 @@ impl Dentry {
     fn begin_lookup(&self) -> Result<InLookup, Errno> {
         self.wait_lookup()?;
         let mut state = self.state();
-        Ok(match state.asked {
+        Ok(match state.lookup_state {
             LookupState::Asking(_) => InLookup::Within,
             LookupState::Answered => InLookup::Answered,
             LookupState::Allocated(_) | LookupState::Unasked => {
-                state.asked = LookupState::Asking(sched::current());
+                state.lookup_state = LookupState::Asking(sched::current());
                 InLookup::Begun
             }
         })
@@ -503,7 +503,7 @@ impl Dentry {
             #[cfg(test)]
             sched::testing::woken_by_signal();
             let state = self.state();
-            match state.asked {
+            match state.lookup_state {
                 LookupState::Allocated(walk) | LookupState::Asking(walk) if walk == current => {
                     return Ok(true);
                 }
@@ -511,7 +511,7 @@ impl Dentry {
                     drop(state);
                     wait::wait_event(&self.wait, sched::Resource::Lock, || {
                         !matches!(
-                            self.state().asked,
+                            self.state().lookup_state,
                             LookupState::Allocated(_) | LookupState::Asking(_)
                         )
                     })?;
@@ -531,7 +531,7 @@ impl Dentry {
             let at = key(&parent, &name);
             let mut state = self.state();
             if matches!(
-                state.asked,
+                state.lookup_state,
                 LookupState::Allocated(_) | LookupState::Asking(_)
             ) {
                 if in_lookup
@@ -540,7 +540,7 @@ impl Dentry {
                 {
                     in_lookup.remove(&at);
                 }
-                state.asked = LookupState::Unasked;
+                state.lookup_state = LookupState::Unasked;
             }
         }
         self.wait.wake_up();
@@ -819,7 +819,7 @@ impl Dentries {
                             self.ops.clone(),
                             &self.hashtables,
                         );
-                        dentry.state().asked = LookupState::Allocated(sched::current());
+                        dentry.state().lookup_state = LookupState::Allocated(sched::current());
                         in_lookup.insert(at, &dentry);
                         return Ok(dentry);
                     }
@@ -1444,11 +1444,11 @@ mod tests {
         dentries.move_dentry(&b, &target(&dentries, &y, "b"));
         dentries.move_dentry(&x, &target(&dentries, &root, "z"));
         drop(reading);
-        let answered = join("the path asked", asking);
+        let path = join("the path asked", asking);
         assert!(
-            ["/x/mid/b/leaf", "/y/b/leaf"].contains(&answered.as_str()),
+            ["/x/mid/b/leaf", "/y/b/leaf"].contains(&path.as_str()),
             "Dentry::path_raw while Dentries::move_dentry moves the directories above it must \
-             answer only a path the dentry stood at, got {answered}"
+             answer only a path the dentry stood at, got {path}"
         );
     }
 
@@ -1504,27 +1504,27 @@ mod tests {
             negative(&dentries, &root, "x"),
             negative(&dentries, &root, "y"),
         );
-        let moved = negative(&dentries, &x, "a");
+        let dentry = negative(&dentries, &x, "a");
         let (entered_tx, entered_rx) = mpsc::channel();
         let (release_tx, release_rx) = mpsc::channel::<()>();
         let moving = {
-            let (dentries, moved) = (dentries.clone(), moved.clone());
+            let (dentries, dentry) = (dentries.clone(), dentry.clone());
             thread::spawn(move || {
                 super::testing::on_move(move || {
                     entered_tx.send(()).ok();
                     release_rx.recv_timeout(MAX_WAIT).ok();
                 });
-                dentries.move_dentry(&moved, &target(&dentries, &y, "b"));
+                dentries.move_dentry(&dentry, &target(&dentries, &y, "b"));
             })
         };
         entered_rx
             .recv_timeout(MAX_WAIT)
             .expect("the move must leave the old name");
-        let midway = !locked_elsewhere(&moved) && dentries.unlinked(&moved);
+        let midway = !locked_elsewhere(&dentry) && dentries.unlinked(&dentry);
         release_tx.send(()).ok();
         join("the move", moving);
         assert_eq!(
-            (midway, dentries.unlinked(&moved)),
+            (midway, dentries.unlinked(&dentry)),
             (false, false),
             "Dentries::unlinked while Dentries::move_dentry moves the dentry must wait for the \
              move or answer that it still stands, and answer so once it landed"

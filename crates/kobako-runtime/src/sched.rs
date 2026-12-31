@@ -998,9 +998,9 @@ mod tests {
     fn a_frontends_answer_for_who_runs_stands_over_the_threads_own() {
         let named = Task::default();
         let carried = Task::default();
-        let asked = testing::naming(&named, || carried.carry(current));
+        let id = testing::naming(&named, || carried.carry(current));
         assert_eq!(
-            (asked, carried.carry(current)),
+            (id, carried.carry(current)),
             (named.state().id, carried.state().id),
             "a lock asking who runs must read the task the registered Parker names over \
              the one the thread carries, and the carried one once the Parker names none"

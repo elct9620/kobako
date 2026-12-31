@@ -112,10 +112,10 @@ impl<G: GuestInstance> Yielder for FrameYielder<'_, G> {
         // inside the service's pause.
         // A block the guest trapped in fails the yield as the trap that
         // ends the run, so the service meets the cap that fired.
-        let answered = sched::resume(|| drive_yield(self.guest, &request))
+        let result = sched::resume(|| drive_yield(self.guest, &request))
             .map_err(|msg| self.ending_trap(msg));
-        let block_answered = answered.is_ok();
-        let reply = answered.and_then(block_answer);
+        let block_answered = result.is_ok();
+        let reply = result.and_then(block_answer);
         // A block that raised closes its span with the exception, as does a
         // yield the guest does not serve, and one whose answer the host
         // cannot read closes with the sandbox's failure. A yield that failed

@@ -168,10 +168,10 @@ impl Receiver for YieldsBytes {
     ) -> Result<OkMessage, Fault> {
         let block = block.ok_or_else(|| Fault::new(FaultKind::Argument, "a block is required"))?;
         let args = host_schema::encode(&Plain::List(vec![Plain::Int(20)]));
-        let answered = block
+        let bytes = block
             .call_payload(&args)
             .map_err(|err| Fault::new(FaultKind::Runtime, format!("yield failed: {err}")))?;
-        Ok(OkMessage::from(&*answered))
+        Ok(OkMessage::from(&*bytes))
     }
 }
 

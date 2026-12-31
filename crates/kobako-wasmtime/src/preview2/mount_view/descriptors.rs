@@ -597,7 +597,7 @@ fn hashes_once_another_removes_the_file(
     let mut guest = Guest::new(&[mounted(tmpfs.clone(), Access::Read)]);
     let mut other = Guest::new(&[mounted(tmpfs, Access::ReadWrite)]);
     let root = guest.root();
-    let asked = if in_root {
+    let dir = if in_root {
         root
     } else {
         guest.open_dir().expect("dir must open")
@@ -607,7 +607,7 @@ fn hashes_once_another_removes_the_file(
     other
         .unlink_file_at(others_root, "file.txt")
         .expect("file.txt must be removed");
-    hashes_twice(&mut guest, asked, flags, path)
+    hashes_twice(&mut guest, dir, flags, path)
 }
 
 // @behavior RT-467

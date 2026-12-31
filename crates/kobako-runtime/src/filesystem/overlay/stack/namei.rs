@@ -48,18 +48,18 @@ impl OverlayFs {
         name: &str,
     ) -> Result<Option<(usize, LayerEntry)>, Errno> {
         let mut found = None;
-        let mut asked = name.to_string();
+        let mut name = name.to_string();
         let mut layers = level.as_slice();
-        while let Some((index, presence)) = topmost_presence(layers, &asked)? {
+        while let Some((index, presence)) = topmost_presence(layers, &name)? {
             let Presence::Entry(entry) = presence else {
                 return Ok(None);
             };
             let stored_name = entry.stored_name().to_string();
             found = Some((index, entry));
-            if stored_name == asked {
+            if stored_name == name {
                 break;
             }
-            asked = stored_name;
+            name = stored_name;
             layers = &layers[..index];
         }
         Ok(found)
