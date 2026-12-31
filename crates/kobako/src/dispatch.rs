@@ -10,7 +10,10 @@ use std::sync::{Arc, Mutex};
 
 use kobako_runtime::dispatch::{Answer as DispatchAnswer, DispatchHandler, Exception};
 use kobako_runtime::yielder::Yielder as RawYielder;
-use kobako_transport::envelope::{Call, CallReply, Target};
+use kobako_transport::envelope::{
+    Call, CallReply, NO_SERVICE_ERROR, SERVICE_ARGUMENT_ERROR, SERVICE_ERROR, TRANSPORT_ERROR,
+    Target,
+};
 
 use crate::catalog::Catalog;
 use crate::error::exception_of_trap;
@@ -116,8 +119,8 @@ impl CatalogHandler {
 impl DispatchHandler for CatalogHandler {
     /// An error is reserved for "the handler itself failed"; this
     /// handler reifies every failure as an envelope instead. A Rust
-    /// service fails with a `Fault` rather than an exception, so its kind
-    /// names the failure the run records.
+    /// service fails with a `Fault` rather than an exception, so the run
+    /// records it by the class of its kind.
     fn dispatch(
         &self,
         call: Call<'_>,
@@ -128,11 +131,25 @@ impl DispatchHandler for CatalogHandler {
 }
 
 /// A service's failure: the `Fault` the guest reads, which the run records by
-/// its kind. The `Fault` is an envelope shape, so it goes on as itself rather
-/// than encoded, leaving every other position to the host's schema.
+/// the class of its kind. The `Fault` is an envelope shape, so it goes on as
+/// itself rather than encoded, leaving every other position to the host's
+/// schema.
 fn fault_answer(fault: Fault) -> DispatchAnswer {
-    let exception = Exception::new(fault.kind.name(), fault.message.as_str());
+    let exception = Exception::new(class_of(fault.kind), fault.message.as_str());
     DispatchAnswer::with_exception(CallReply::Fault(fault), exception)
+}
+
+/// The class a run records a fault of `kind` under: the one the guest reads
+/// it as, but for a block's, which the guest continues as its own exception
+/// and the Ruby frontend records as this one.
+fn class_of(kind: FaultKind) -> &'static str {
+    match kind {
+        FaultKind::Undefined => NO_SERVICE_ERROR,
+        FaultKind::Argument => SERVICE_ARGUMENT_ERROR,
+        FaultKind::Internal => TRANSPORT_ERROR,
+        FaultKind::Block => "Kobako::BlockError",
+        _ => SERVICE_ERROR,
+    }
 }
 
 // The handler routes bytes, but a test needs a Service with behaviour to

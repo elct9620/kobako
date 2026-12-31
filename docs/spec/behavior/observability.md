@@ -1708,3 +1708,16 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 | Given | a sandbox whose sample rate is one, and a Service |
 | When | the guest calls a method the Service lacks, or passes more values than the budget allows |
 | Then | the `service:call` exit carries `Kobako::NoServiceError`, or `Kobako::Transport::Error` past the budget, and its message, as the guest reads it |
+
+## `OB-143` A Rust Service's fault closes its call with the class of its kind
+
+| Attribute | Value |
+| --- | --- |
+| refines | `OB-036` |
+| relates | `OB-142` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a sandbox whose sample rate is one, and a Service of the Rust SDK. It fails with a `Fault` rather than an exception |
+| When | the guest calls it and rescues the failure |
+| Then | the `service:call` exit carries the class the guest reads for the fault's kind. A block's failure carries `Kobako::BlockError`, as a Ruby Service meets it |
