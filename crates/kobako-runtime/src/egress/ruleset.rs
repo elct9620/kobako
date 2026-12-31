@@ -581,17 +581,17 @@ impl Ruleset {
         method: &str,
         path: &str,
     ) -> Result<Self, DenyReason> {
-        let holding = self
+        let applicable_rules = self
             .narrow_to(|rule| rule.serves(port, Protocol::Http) && rule.holds(host))
             .ok_or(DenyReason::Endpoint)?;
-        if holding
+        if applicable_rules
             .rules
             .iter()
             .any(|rule| rule.denies_request(method, path))
         {
             return Err(DenyReason::Denied);
         }
-        holding
+        applicable_rules
             .narrow_to(|rule| rule.allows_request(method, path))
             .ok_or(DenyReason::Rule)
     }

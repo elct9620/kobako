@@ -238,7 +238,7 @@ impl L7Proxy {
             .with_query(query.as_deref())
             .with_body(body.as_deref());
         let sent = view_of(&request.headers);
-        let allowing = self
+        let ruleset = self
             .net
             .ruleset()
             .narrow_to_request(&destination, port, &method, &path)
@@ -251,13 +251,13 @@ impl L7Proxy {
         }
         // Each must lead to the address dialed: the endpoints allowing the
         // request, and those binding each credential it carries.
-        let mut rulesets = vec![allowing];
+        let mut rulesets = vec![ruleset];
         let mut edits = Edits::default();
-        for bound in &self.bindings {
-            if !bound.rules.rewrites(&destination, port, &method, &path) {
+        for binding in &self.bindings {
+            if !binding.rules.rewrites(&destination, port, &method, &path) {
                 continue;
             }
-            for rewrite in &bound.headers {
+            for rewrite in &binding.headers {
                 let answer = rewrite
                     .call(&Request {
                         headers: &sent,
@@ -270,16 +270,16 @@ impl L7Proxy {
         request.headers = edits.applied_to(std::mem::take(&mut request.headers));
         if request.scheme == Scheme::Https && !is_trace {
             let rewritten = view_of(&request.headers);
-            for bound in &self.bindings {
-                let Some(binding) =
-                    bound
+            for binding in &self.bindings {
+                let Some(ruleset) =
+                    binding
                         .rules
                         .narrow_to_credential(request.scheme, &host, port, &method, &path)
                 else {
                     continue;
                 };
                 let written = edits.credentials.len();
-                for credential in &bound.credentials {
+                for credential in &binding.credentials {
                     let answer = credential
                         .call(&Request {
                             headers: &rewritten,
@@ -289,7 +289,7 @@ impl L7Proxy {
                     edits.credential(answer.unwrap_or_default())?;
                 }
                 if edits.credentials.len() > written {
-                    rulesets.push(binding);
+                    rulesets.push(ruleset);
                 }
             }
         }

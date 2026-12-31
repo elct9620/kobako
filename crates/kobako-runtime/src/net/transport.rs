@@ -123,9 +123,9 @@ impl Connector {
     /// connector tries each real address in turn, as an HTTP client's
     /// connector does, while a guest's TCP socket keeps a loop of its own; an
     /// address the filter refuses is passed over, and none admitted is
-    /// denied, which a recorded run keeps as one refusal. Each address dialed past the first spends one of the
-    /// connection budget as it is about to leave, and a spent budget ends the
-    /// dial with `ConnectionLimitReached`.
+    /// denied, which a recorded run keeps as one refusal. Each address dialed
+    /// past the first spends one of the connection budget as it is about to
+    /// leave, and a spent budget ends the dial with `ConnectionLimitReached`.
     pub async fn dial(&self) -> Result<Transport, HttpError> {
         let dests = match &self.target {
             Target::Address(ip) => vec![Destination::Literal(SocketAddr::new(*ip, self.port))],
