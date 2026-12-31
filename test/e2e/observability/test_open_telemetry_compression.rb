@@ -134,7 +134,7 @@ class TestObservabilityOpenTelemetryCompression < Minitest::Test
   end
 
   NESTED = <<~RUBY
-    Host::Once.call do
+    Host::Twice.call do
       Host::Inner.call
       Addrinfo.getaddrinfo("other.test", 80, nil, :STREAM)
     rescue Socket::ResolutionError
@@ -142,20 +142,21 @@ class TestObservabilityOpenTelemetryCompression < Minitest::Test
     end
   RUBY
 
-  # The spans of NESTED, its yield taking 10 ms, by their names.
+  # The spans of NESTED, each yield taking 10 ms, by their names.
   def nested_spans
     sandbox = mock_sandbox(Kobako::Network::Mock.new, sample_rate: 1.0) { |net| net.endpoint "db.test", port: 443 }
-              .bind("Host::Once", ->(&block) { block.call }).bind("Host::Inner", -> { 1 })
-    exported(Retimed.new(sandbox.eval(NESTED), 0.01)).to_h { |span| [span.name, span] }
+              .bind("Host::Twice", ->(&block) { 2.times { block.call } }).bind("Host::Inner", -> { 1 })
+    exported(Retimed.new(sandbox.eval(NESTED), 0.01)).group_by(&:name)
   end
 
   # @behavior OB-157
   def test_what_a_short_yields_block_did_stands_under_the_call_that_yielded
-    outer, inner = nested_spans.fetch_values("Host::Once/call", "Host::Inner/call")
+    (outer,), inner = nested_spans.fetch_values("Host::Twice/call", "Host::Inner/call")
+    refusals = outer.events.to_a.map { |event| [event.name, event.attributes["kobako.count"]] }
 
-    assert_equal [outer.span_id, ["net:deny_access"], 1],
-                 [inner.parent_span_id, outer.events&.map(&:name), outer.attributes["kobako.service.yield.count"]],
-                 "a Service call and a refused lookup inside a short yield's block must stand under the span of " \
-                 "the call that yielded, which counts the yield"
+    assert_equal [[outer.span_id] * 2, [["net:deny_access", 2]], 2],
+                 [inner.map(&:parent_span_id), refusals, outer.attributes["kobako.service.yield.count"]],
+                 "a Service call and a refused lookup in the block of two short yields must stand under the span " \
+                 "of the call that yielded, the refusals alike as one event counting 2"
   end
 end
