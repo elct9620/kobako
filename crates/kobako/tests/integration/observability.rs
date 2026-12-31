@@ -265,6 +265,46 @@ fn a_refused_connect_records_what_refused_it() {
     );
 }
 
+// @behavior OB-158
+#[test]
+fn refused_connects_never_crowd_out_a_later_service_call() {
+    let mock = Arc::new(Mock::default());
+    let mut options = with_rate(1.0);
+    options.stack = mock.clone();
+    options.resolver = mock;
+    let Some(mut sandbox) = real_sandbox_with(options) else {
+        return;
+    };
+    sandbox
+        .egress_with("db", |entry| {
+            let endpoint = Endpoint::new("93.184.216.34", 5432).expect("an address stands");
+            entry.endpoint(endpoint.with_protocol(Protocol::Tcp));
+        })
+        .expect("the entry is given before any run");
+    sandbox
+        .bind("Host::Store", Arc::new(Refuses))
+        .expect("a constant path binds");
+    let script =
+        "1030.times { begin; TCPSocket.new('93.184.216.35', 5432); rescue Errno::EACCES; end }
+                  begin; Host::Store.runtime; rescue Kobako::ServiceError; end";
+    let execution = sandbox.eval(script).expect("the guest ran");
+    let events = execution
+        .events()
+        .expect("a run at sample_rate 1.0 is recorded");
+    let entries_of = |name: &str| {
+        events
+            .iter()
+            .filter(|e| (e.name, e.phase) == (name, Phase::Entry))
+            .count()
+    };
+    assert_eq!(
+        (entries_of("net:connect"), entries_of("service:call")),
+        (1024, 1),
+        "a guest refused 1,030 TCPSocket.new through Sandbox::egress_with must leave 1,024 net:connect spans, \
+         and the service:call it makes afterwards must still be recorded"
+    );
+}
+
 // @behavior OB-004
 #[test]
 fn a_run_left_out_of_the_sample_carries_no_trace() {

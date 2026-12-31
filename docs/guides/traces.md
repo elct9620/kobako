@@ -91,7 +91,17 @@ Kobako::Sandbox.new(sample_rate: 1.0)      # this one alone
 
 A run left out has `nil` for `events` and reaches no subscriber. Its [usage](limits.md#measure-a-run) is still measured.
 
-A long run fills its trace, which keeps the first 2,048 events of kobako's and as many of the script's. What comes later is missing.
+### Long Runs
+
+A run keeps the first 1,024 spans of each name. A script that repeats one step never pushes out the others:
+
+```ruby
+execution.dropped_events                   # 0 when nothing is missing
+execution.events.select { |event| event.phase == :entry }.map(&:name).tally
+# {"net:connect" => 1024, "service:call" => 1, ...}
+```
+
+A name with 1,024 spans is full, and its later ones may be missing. What ran inside a missing span shows under the one around it.
 
 ## Record the Content
 

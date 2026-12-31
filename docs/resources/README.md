@@ -90,7 +90,7 @@ A run is treated as a small virtual machine. `memory_limit` is the guest's RAM, 
 | sockets, lookups, TLS sessions | `open_connection_limit` |
 | listings, request bodies, response heads | `open_file_limit` |
 | what one call carries | `memory_limit`, and 16 MiB for a message |
-| a sampled run's trace | a fixed number of events |
+| a sampled run's trace | a fixed number of events for each span name |
 | connections still sending after their run | 64 for the process, each for a fixed time |
 
 Linux lets that last kind stay for as long as its peer responds. Here a peer could keep a place by taking a byte at a time, so fairness decides instead.

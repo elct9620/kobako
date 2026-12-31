@@ -10,7 +10,7 @@
 use kobako_transport::envelope::{CallReply, FieldValue, OkMessage, SpanEntry, SpanExit, span};
 
 use crate::trace::{
-    self, EXCEPTION, INSTRUMENT_SPAN, Key, MAX_GUEST_EVENTS, MAX_TEXT_BYTES, SpanId, Value,
+    self, EXCEPTION, INSTRUMENT_SPAN, Key, MAX_EVENTS, MAX_TEXT_BYTES, SpanId, Value,
 };
 
 /// The bytes a span's label keeps, as Cloudflare cuts a span name to 64
@@ -21,8 +21,8 @@ pub(crate) const MAX_LABEL_BYTES: usize = 64;
 /// to `trace_marker`.
 pub(crate) const MAX_FIELD_BYTES: usize = MAX_TEXT_BYTES;
 
-/// The guest spans open at once, as many as the guest's room can keep.
-const MAX_OPEN_SPANS: usize = MAX_GUEST_EVENTS / 2;
+/// The guest spans open at once, as many as the trace keeps of one name.
+const MAX_OPEN_SPANS: usize = MAX_EVENTS / 2;
 
 /// The spans a guest has open on one instance, innermost last.
 #[derive(Default)]
@@ -87,19 +87,20 @@ impl Spans {
 /// attributes on it.
 fn payload_of(exit: &SpanExit<'_>) -> Vec<(Key, Value)> {
     let refused = exit.fields.iter().any(|(key, _)| span::is_reserved(key));
-    let mut kept_bytes = 0;
+    let mut payload_bytes = 0;
     let exception = exit.exception.map(|(class, message)| {
-        kept_bytes = size_of::<(Key, Value)>();
-        let class = charge(class, &mut kept_bytes);
-        Value::exception(class, charge(message, &mut kept_bytes))
+        payload_bytes = size_of::<(Key, Value)>();
+        let class = charge(class, &mut payload_bytes);
+        Value::exception(class, charge(message, &mut payload_bytes))
     });
     let mut payload: Vec<(Key, Value)> = exit
         .fields
         .iter()
         .take_while(|_| !refused)
         .map_while(|&(key, field)| {
-            kept_bytes += size_of_field(key, field);
-            (kept_bytes <= MAX_FIELD_BYTES).then(|| (Key::Owned(key.to_owned()), value_of(field)))
+            payload_bytes += size_of_field(key, field);
+            (payload_bytes <= MAX_FIELD_BYTES)
+                .then(|| (Key::Owned(key.to_owned()), value_of(field)))
         })
         .collect();
     let skipped = exit.fields.len() - payload.len();
@@ -119,10 +120,10 @@ fn payload_of(exit: &SpanExit<'_>) -> Vec<(Key, Value)> {
 }
 
 /// The first bytes of `text` the exit's room still holds after
-/// `kept_bytes`, charged to it.
-fn charge<'a>(text: &'a str, kept_bytes: &mut usize) -> &'a str {
-    let head = trace::truncate(text, MAX_FIELD_BYTES.saturating_sub(*kept_bytes));
-    *kept_bytes += head.len();
+/// `payload_bytes`, charged to it.
+fn charge<'a>(text: &'a str, payload_bytes: &mut usize) -> &'a str {
+    let head = trace::truncate(text, MAX_FIELD_BYTES.saturating_sub(*payload_bytes));
+    *payload_bytes += head.len();
     head
 }
 
@@ -367,13 +368,16 @@ mod tests {
             let id = id_of(spans.enter(0, SpanEntry { label: "p" }));
             spans.exit(0, &exit(id, fields));
         });
-        let kept = MAX_FIELD_BYTES / size_of::<(Key, Value)>();
+        let field_count = MAX_FIELD_BYTES / size_of::<(Key, Value)>();
         assert_eq!(
             (
                 guest_exit(&trace).map(|e| e.payload.len()),
                 dropped_fields_of(&trace)
             ),
-            (Some(kept + 1), i64::try_from(10_000 - kept).ok()),
+            (
+                Some(field_count + 1),
+                i64::try_from(10_000 - field_count).ok()
+            ),
             "a guest exit with 10000 fields of an empty key and no value must keep only as many \
              as 4096 bytes hold, and count the rest as dropped fields"
         );

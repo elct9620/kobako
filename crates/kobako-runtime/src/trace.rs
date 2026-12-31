@@ -12,15 +12,12 @@ use std::time::{Duration, Instant, SystemTime};
 
 use kobako_transport::envelope::span;
 
-/// The events one run keeps of kobako's own spans, entries and exits
-/// together. 1024 spans, the most Cloudflare's tail workers keep open at
-/// once, held as the run's total, so a long run costs no more than a short
-/// one.
+/// The events one run keeps of the spans of one name, entries and exits
+/// together, as systemd's journal limits each service apart, so a guest
+/// repeating one act never crowds out the spans of another. 1024 spans, the
+/// most Cloudflare's tail workers keep open at once. A name is never the
+/// guest's to choose, so a long run costs no more than a short one.
 pub(crate) const MAX_EVENTS: usize = 2048;
-
-/// The events one run keeps of the guest's own spans, in a room apart from
-/// kobako's, so a guest marking spans never crowds out kobako's.
-pub(crate) const MAX_GUEST_EVENTS: usize = 2048;
 
 /// The instants one run keeps, in a room apart from the spans', so a guest
 /// refused over and over never crowds them out. As many as OpenTelemetry's
@@ -96,8 +93,8 @@ impl Value {
     /// `text` as a value, cut to `MAX_TEXT_BYTES` bytes on a character boundary.
     pub fn text(text: impl Into<String>) -> Self {
         let mut text = text.into();
-        let kept_len = truncate(&text, MAX_TEXT_BYTES).len();
-        text.truncate(kept_len);
+        let truncated_len = truncate(&text, MAX_TEXT_BYTES).len();
+        text.truncate(truncated_len);
         Self::Text(text)
     }
 
@@ -351,15 +348,14 @@ pub struct Trace {
     pub started_at: SystemTime,
 }
 
-/// The `Recorder` kobako's frontends attach: it keeps the first events of a
-/// run up to its capacity and counts the rest, since a run's start explains
-/// what follows. Each entry it keeps holds room for its exit, so every span
-/// it kept closes.
+/// The `Recorder` kobako's frontends attach: it keeps the first events of
+/// each span name up to its capacity and counts the rest, since a run's start
+/// explains what follows. Each entry it keeps holds room for its exit, so
+/// every span it kept closes.
 pub struct TraceBuffer {
     origin: Instant,
     started_at: SystemTime,
     capacity: usize,
-    guest_capacity: usize,
     instant_capacity: usize,
     content: bool,
     state: Mutex<State>,
@@ -375,35 +371,32 @@ struct State {
     detached_spans: Vec<(SpanId, &'static str, Option<SpanId>)>,
     /// What each open span recorded for its exit.
     recorded_payloads: HashMap<SpanId, Vec<(Key, Value)>>,
-    /// The entries kept of kobako's spans and of the guest's, each with
-    /// room for its exit.
-    kept_entries: usize,
-    kept_guest_entries: usize,
-    kept_instants: usize,
+    /// How many entries of each span name `events` holds, each with room for
+    /// its exit.
+    entry_counts: HashMap<&'static str, usize>,
+    instant_count: usize,
     next_id: u32,
     dropped_events: usize,
     finished: bool,
 }
 
 impl TraceBuffer {
-    /// A buffer keeping `MAX_EVENTS` of kobako's spans, `MAX_GUEST_EVENTS` of
-    /// the guest's, and `MAX_INSTANTS`, its times counting from now.
+    /// A buffer keeping `MAX_EVENTS` of each span name and `MAX_INSTANTS`, its
+    /// times counting from now.
     pub fn new() -> Self {
         Self {
-            guest_capacity: MAX_GUEST_EVENTS,
             instant_capacity: MAX_INSTANTS,
             ..Self::with_capacity(MAX_EVENTS)
         }
     }
 
-    /// A buffer keeping `capacity` events of kobako's spans, and as many of
-    /// the guest's and of instants.
+    /// A buffer keeping `capacity` events of each span name, and as many
+    /// instants.
     fn with_capacity(capacity: usize) -> Self {
         Self {
             origin: Instant::now(),
             started_at: SystemTime::now(),
             capacity,
-            guest_capacity: capacity,
             instant_capacity: capacity,
             content: false,
             state: Mutex::default(),
@@ -493,19 +486,15 @@ impl Recorder for TraceBuffer {
     ) -> Option<SpanId> {
         let time = self.origin.elapsed();
         let mut state = self.state();
-        // Each kept entry holds room for itself and its exit, so the entry
-        // fits while its room has two events left.
+        // Each recorded entry holds room for itself and its exit, so the
+        // entry fits while its name's room has two events left.
         let state = &mut *state;
-        let (kept_entries, capacity) = if name == INSTRUMENT_SPAN {
-            (&mut state.kept_guest_entries, self.guest_capacity)
-        } else {
-            (&mut state.kept_entries, self.capacity)
-        };
-        if state.finished || 2 * (*kept_entries + 1) > capacity {
+        let entry_count = state.entry_counts.entry(name).or_default();
+        if state.finished || 2 * (*entry_count + 1) > self.capacity {
             state.dropped_events += 1;
             return None;
         }
-        *kept_entries += 1;
+        *entry_count += 1;
         let id = SpanId(state.next_id);
         state.next_id += 1;
         let parent = parent.or_else(|| state.open_spans.last().map(|&(open, _)| open));
@@ -565,11 +554,11 @@ impl Recorder for TraceBuffer {
     fn write_instant(&self, name: &'static str, parent: Option<SpanId>, payload: &Payload) {
         let time = self.origin.elapsed();
         let mut state = self.state();
-        if state.finished || state.kept_instants == self.instant_capacity {
+        if state.finished || state.instant_count == self.instant_capacity {
             state.dropped_events += 1;
             return;
         }
-        state.kept_instants += 1;
+        state.instant_count += 1;
         let id = SpanId(state.next_id);
         state.next_id += 1;
         let parent = parent
@@ -640,8 +629,9 @@ mod tests {
     #[test]
     fn a_full_buffer_keeps_its_first_events_and_counts_the_rest() {
         let buffer = TraceBuffer::with_capacity(4);
+        let method = |name| [(Key::Borrowed("method"), Value::text(name))];
         for name in ["first", "second", "third"] {
-            if let Some(id) = buffer.enter(name, None, &[]) {
+            if let Some(id) = buffer.enter("service:call", None, &method(name)) {
                 buffer.exit(id, &[]);
             }
         }
@@ -651,9 +641,9 @@ mod tests {
                 .events
                 .iter()
                 .filter(|e| e.phase == Phase::Entry)
-                .map(|e| e.name)
+                .map(|e| e.payload.clone())
                 .collect::<Vec<_>>(),
-            ["first", "second"],
+            [method("first"), method("second")],
             "a trace buffer with room for four events must keep the first two spans written into it"
         );
         assert_eq!(
@@ -666,8 +656,8 @@ mod tests {
     #[test]
     fn an_entry_is_kept_only_with_room_for_its_exit() {
         let buffer = TraceBuffer::with_capacity(3);
-        let outer = buffer.enter("outer", None, &[]);
-        let inner = buffer.enter("inner", None, &[]);
+        let outer = buffer.enter("service:call", None, &[]);
+        let inner = buffer.enter("service:call", None, &[]);
         assert!(
             outer.is_some(),
             "the first entry fits with its exit in room for three events"
@@ -701,6 +691,50 @@ mod tests {
         );
     }
 
+    // @behavior OB-158
+    #[test]
+    fn a_full_room_of_one_span_name_leaves_the_others_free() {
+        let buffer = TraceBuffer::with_capacity(2);
+        for _ in 0..2 {
+            if let Some(id) = buffer.enter("net:connect", None, &[]) {
+                buffer.exit(id, &[]);
+            }
+        }
+        let call = buffer.enter("service:call", None, &[]);
+        assert!(
+            call.is_some(),
+            "a service:call entry written after net:connect filled its room must still be kept"
+        );
+        let trace = buffer.finish();
+        let connects = trace
+            .events
+            .iter()
+            .filter(|e| (e.name, e.phase) == ("net:connect", Phase::Entry));
+        assert_eq!(
+            (connects.count(), trace.dropped_events),
+            (1, 1),
+            "a trace buffer with room for two events of a name must keep its first span and count the second as dropped"
+        );
+    }
+
+    // @behavior OB-159
+    #[test]
+    fn a_span_inside_a_dropped_one_stands_under_the_span_around_it() {
+        let buffer = TraceBuffer::with_capacity(2);
+        let guest = buffer.enter(GUEST_SPAN, None, &[]);
+        let first_call = buffer.enter("service:call", None, &[]).expect("room");
+        buffer.exit(first_call, &[]);
+        let dropped = buffer.enter("service:call", None, &[]);
+        buffer.enter("service:yield", None, &[]);
+        let trace = buffer.finish();
+        let yielded = trace.events.iter().find(|e| e.name == "service:yield");
+        assert_eq!(
+            (dropped, yielded.map(|e| e.parent)),
+            (None, Some(guest)),
+            "a service:yield inside a service:call the trace dropped must name the sandbox:guest around it as its parent"
+        );
+    }
+
     // @behavior OB-145
     #[test]
     fn a_full_room_of_instants_leaves_the_spans_room_free() {
@@ -714,9 +748,9 @@ mod tests {
             "an entry written after the instants' room filled must still be kept"
         );
         let trace = buffer.finish();
-        let kept = trace.events.iter().filter(|e| e.phase == Phase::Instant);
+        let instants = trace.events.iter().filter(|e| e.phase == Phase::Instant);
         assert_eq!(
-            (kept.count(), trace.dropped_events),
+            (instants.count(), trace.dropped_events),
             (2, 1),
             "a trace buffer with room for two instants must keep the first two and count the third as dropped"
         );
