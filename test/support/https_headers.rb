@@ -19,13 +19,13 @@ module HttpsHeaders
   # The code and the headers the peer read from the script's HTTPS request of
   # +path+ with +headers+, through the Sandbox the block builds on a Mock.
   def sent_through(path, headers)
-    seen = nil
+    requests = nil
     script = format(REQUEST, name: SERVER_NAME, path:, headers:)
-    code = with_tls_peer do |_, peer_saw, mock|
-      seen = peer_saw
+    code = with_tls_peer do |_, queue, mock|
+      requests = queue
       yield(mock).eval(script).value
     end
-    [code, header_values(seen.pop(timeout: 0) || [])]
+    [code, header_values(requests.pop(timeout: 0) || [])]
   end
 
   # Each header line of +head+ by its lowercase name.

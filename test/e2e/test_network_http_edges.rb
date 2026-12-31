@@ -13,12 +13,12 @@ class TestE2ENetworkHttpEdges < Minitest::Test
   # +count+ peers each answering one request with +response+, handing back
   # the request line and headers each one carried.
   def with_repeating_peers(response, count)
-    seen = Queue.new
+    requests = Queue.new
     with_peers(lambda { |peer|
-      seen << read_head(peer)
+      requests << read_head(peer)
       peer.write(response)
       peer.close
-    }, count:) { |port, mock| yield port, seen, mock }
+    }, count:) { |port, mock| yield port, requests, mock }
   end
 
   CUT_BODY = <<~RUBY
@@ -65,10 +65,10 @@ class TestE2ENetworkHttpEdges < Minitest::Test
   # @behavior NW-120
   def test_net_http_request_methods_and_setters_answer_as_crubys
     head = "HTTP/1.1 200 OK\r\ncontent-length: 5, 5\r\ncontent-type: text / html\r\n\r\nhello"
-    with_repeating_peers(head, 4) do |port, seen, mock|
+    with_repeating_peers(head, 4) do |port, requests, mock|
       value = http_sandbox(port, network: mock).eval(format(METHODS, port:)).value
 
-      depth = seen.pop.find { |line| line.downcase.start_with?("depth:") }&.split(": ", 2)&.last
+      depth = requests.pop.find { |line| line.downcase.start_with?("depth:") }&.split(": ", 2)&.last
 
       assert_equal [METHODS_IN_CRUBY, "Infinity"], [value, depth],
                    "Net::HTTP#delete, #options, and #put must read their bodies whole, delete send Depth: Infinity, " \

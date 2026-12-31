@@ -71,7 +71,7 @@ class TestE2EDescriptorsLetGo < Minitest::Test
 
   # @behavior S-340
   def test_an_http_request_lands_past_files_let_go
-    with_http_peer do |port, _seen, mock|
+    with_http_peer do |port, _requests, mock|
       get = "#{FILL}Net::HTTP.get('127.0.0.1', '/', #{port})"
 
       assert_equal "ok", with_files(http_sandbox(port, network: mock)).eval(get).value,

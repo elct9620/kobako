@@ -136,12 +136,12 @@ module PolicyAsCode
   class Api
     ADDRESS = "93.184.216.34"
 
-    attr_reader :network, :received
+    attr_reader :network, :requests
 
     def initialize
       @network = Kobako::Network::Mock.new
       @network.resolve("api.example.com", to: ADDRESS)
-      @received = Queue.new
+      @requests = Queue.new
       @served = []
       spare
     end
@@ -159,7 +159,7 @@ module PolicyAsCode
     def answer(peer)
       head = +""
       head << peer.readpartial(4096) until head.include?("\r\n\r\n")
-      @received << head.lines.first.strip
+      @requests << head.lines.first.strip
       peer.write("HTTP/1.1 201 Created\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
     rescue IOError
       nil
@@ -238,7 +238,7 @@ gate.audit.each do |delegation, action, resource, allowed, ids|
 end
 puts
 puts "requests the API received:"
-puts "  #{api.received.pop}" until api.received.empty?
+puts "  #{api.requests.pop}" until api.requests.empty?
 puts
 summary = File.join(__dir__, "workspace/alice/summary.md")
 puts "summary.md on the host: #{File.exist?(summary) ? "written" : "never written"}"

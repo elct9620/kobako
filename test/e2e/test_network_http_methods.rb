@@ -83,19 +83,19 @@ class TestE2ENetworkHttpMethods < Minitest::Test
 
   # The request line, body, and the headers a WebDAV method names, of the next
   # +count+ requests.
-  def webdav_sent(seen, count)
+  def webdav_sent(requests, count)
     Array.new(count) do
-      line, body, headers = seen.pop
+      line, body, headers = requests.pop
       [line, body, headers.map(&:downcase).grep(/\A(depth|content-type|destination):/)]
     end
   end
 
   # @behavior NW-264
   def test_trace_and_the_webdav_methods_send_as_crubys
-    with_recording_peers(10) do |port, seen, mock|
+    with_recording_peers(10) do |port, requests, mock|
       value = http_sandbox(port, network: mock).eval(format(WEBDAV, port:)).value
 
-      assert_equal [WEBDAV_ANSWERS, WEBDAV_SENT], [value, webdav_sent(seen, 10)],
+      assert_equal [WEBDAV_ANSWERS, WEBDAV_SENT], [value, webdav_sent(requests, 10)],
                    "Net::HTTP#trace and the WebDAV methods must send their name, body, and default Depth, and " \
                    "take the arguments CRuby's do"
     end
@@ -103,12 +103,12 @@ class TestE2ENetworkHttpMethods < Minitest::Test
 
   # @behavior NW-262
   def test_a_generic_request_names_its_own_method
-    with_recording_peers(3) do |port, seen, mock|
+    with_recording_peers(3) do |port, requests, mock|
       value = http_sandbox(port, network: mock).eval(format(GENERIC, port:)).value
 
       assert_equal [GENERIC_ANSWERS,
                     [["PURGE /x HTTP/1.1", nil], ["HEAD /hd HTTP/1.1", nil], ["POST /pb HTTP/1.1", "zz"]]],
-                   [value, recorded(seen, 3)],
+                   [value, recorded(requests, 3)],
                    "Net::HTTPGenericRequest.new(method, reqbody, resbody, path) must send its own method, " \
                    "permitting a request and a response body as it was told, as CRuby's does"
     end

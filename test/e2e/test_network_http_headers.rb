@@ -17,9 +17,9 @@ class TestE2ENetworkHttpHeaders < Minitest::Test
 
   # @behavior NW-102
   def test_a_request_carries_crubys_default_headers
-    with_serving_peers(2) do |port, seen, mock|
+    with_serving_peers(2) do |port, requests, mock|
       http_sandbox(port, network: mock).eval(format(DEFAULTS, port:))
-      get, post = [seen.pop, seen.pop].map { |head| fields_of(head) }
+      get, post = [requests.pop, requests.pop].map { |head| fields_of(head) }
 
       assert_equal [["*/*", "ruby", nil], ["*/*", "ruby", "application/x-www-form-urlencoded"], [nil, nil]],
                    [get.values_at("accept", "user-agent", "content-type"),
@@ -106,7 +106,7 @@ class TestE2ENetworkHttpHeaders < Minitest::Test
 
   # @behavior NW-105
   def test_a_header_the_host_writes_or_wasi_refuses_raises_argument_error
-    with_serving_peers(3) do |port, _seen, mock|
+    with_serving_peers(3) do |port, _requests, mock|
       value = http_sandbox(port, network: mock).eval(format(REFUSED_HEADERS, port:)).value
 
       assert_equal [["header host cannot be set, as the host writes it",

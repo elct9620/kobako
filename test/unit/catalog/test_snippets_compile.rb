@@ -29,10 +29,10 @@ module Kobako
     # #release, as an engine a host app brings may take as long as it likes.
     class HoldsCompile
       def initialize(table)
-        began = Thread::Queue.new
+        started = Thread::Queue.new
         @release = Thread::Queue.new
-        @thread = Thread.new { table.compile { |_| hold(began) } }
-        return if began.pop(timeout: Handshake::MAX_WAIT)
+        @thread = Thread.new { table.compile { |_| hold(started) } }
+        return if started.pop(timeout: Handshake::MAX_WAIT)
 
         raise "the compile never reached the compiler within #{Handshake::MAX_WAIT} s; " \
               "look at what Catalog::Snippets#compile did before calling it"
@@ -50,8 +50,8 @@ module Kobako
 
       private
 
-      def hold(began)
-        began << true
+      def hold(started)
+        started << true
         @release.pop
         ["RITE\x00alpha".b, "RITE\x00beta".b]
       end

@@ -58,10 +58,10 @@ class TestE2EGvlMemoryNeighbors < Minitest::Test
   # cache plays no part.
   def eval_beside_flood(mode)
     neighbour = Kobako::Sandbox.new(wasm_path: REAL_WASM, gvl: mode)
-    begun = Thread::Queue.new
-    flooder = flooding_sandbox(mode, begun)
+    started = Thread::Queue.new
+    flooder = flooding_sandbox(mode, started)
     flooding = Thread.new { flood(flooder) }
-    wait_until("the flood never opened /data, so its run failed first") { !begun.empty? || !flooding.alive? }
+    wait_until("the flood never opened /data, so its run failed first") { !started.empty? || !flooding.alive? }
     answer = neighbour.eval("1").value
     still = flooding.alive?
     flooding.raise(Stop)
@@ -69,12 +69,12 @@ class TestE2EGvlMemoryNeighbors < Minitest::Test
     [answer, still]
   end
 
-  # A sandbox whose run floods entropy under +mode+, filling +begun+ once
+  # A sandbox whose run floods entropy under +mode+, filling +started+ once
   # its guest opened /data on the way to the flood.
-  def flooding_sandbox(mode, begun)
+  def flooding_sandbox(mode, started)
     Kobako::Sandbox.new(wasm_path: TestPaths.fixture("minimal_random_flood.wat"),
                         profile: :permissive, gvl: mode, timeout: MAX_RUN_TIME, memory_limit: nil)
-                   .mount("/data", Kobako::Filesystem::Tmpfs.new, access: :read) { begun << true }
+                   .mount("/data", Kobako::Filesystem::Tmpfs.new, access: :read) { started << true }
   end
 
   def eval_beside_greedy(mode)

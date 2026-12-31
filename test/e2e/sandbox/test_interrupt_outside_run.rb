@@ -18,20 +18,20 @@ class TestE2EInterruptOutsideRun < Minitest::Test
   CHILD = <<~RUBY
     require "kobako"
     class Stop < Exception; end
-    asking = Queue.new
+    entered = Queue.new
     done = Queue.new
     tmpfs = Kobako::Filesystem::Tmpfs.new
     lower = Kobako::Filesystem::Tmpfs.new
     holder = Kobako::Sandbox.new(wasm_path: ENV.fetch("KOBAKO_WASM"), gvl: :release)
     holder.mount("/data", tmpfs, access: :read_write) do |_path, access|
       if access == :read_write
-        asking << true
+        entered << true
         done.pop(timeout: 5)
       end
       true
     end
     first = Thread.new { holder.eval('File.write("/data/a", "1"); true').value }
-    asking.pop
+    entered.pop
     built = begin
       Thread.handle_interrupt(Stop => :never) do
         Thread.current.raise(Stop)

@@ -55,11 +55,11 @@ class TestE2EForkWaitHostIo < Minitest::Test
   # frees it, so the script sets how many there are.
   FOR_ITS_GUEST = (LEFT_WAITING + <<~RUBY).freeze
     Kobako.max_guest_threads = ROUNDS
-    computes = Queue.new
-    waiting.bind("Host::Computes", -> { computes << 1 })
+    started = Queue.new
+    waiting.bind("Host::Computes", -> { started << 1 })
     ROUNDS.times do
       Thread.new do
-        computes.pop
+        started.pop
         ChildHandshake.wait_until("the run never waited for its guest") { Thread.main.stop? }
         Process.kill("USR1", Process.pid)
       end

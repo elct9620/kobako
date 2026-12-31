@@ -222,6 +222,7 @@ A participle says what state a thing is in, whether it ends in `-ed` or `-ing` o
 | Where | As in |
 |---|---|
 | An attribute or variable recording a state | `stdout_truncated?`, `spent` |
+| A queue that only signals an event | `started`, `entered` |
 | An enum variant naming a state | a variant such as `Sealed` |
 | After a verb | `add_hashed` |
 | A dictionary noun, in that sense | `nesting` |
@@ -229,6 +230,8 @@ A participle says what state a thing is in, whether it ends in `-ed` or `-ing` o
 | A name another side fixes | `method_missing`, `respond_to_missing?` |
 
 A Rust attribute recording a state keeps the same name as its Ruby peer without the `?`, so `Execution::stdout_truncated` mirrors `Execution#stdout_truncated?`.
+
+A queue whose values are read is named for what it carries, as `requests` is.
 
 ## Questions
 

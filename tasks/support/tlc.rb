@@ -37,20 +37,20 @@ module KobakoTlc
   def outcomes(jar, specs, library: nil)
     Dir.mktmpdir do |built|
       classpath = [build_launcher(built), jar].join(File::PATH_SEPARATOR)
-      left = Queue.new
-      specs.each { |pair| left << pair }
-      left.close
-      answers = workers(left) { |config, spec| outcome(classpath, config, spec, library) }
+      jobs = Queue.new
+      specs.each { |pair| jobs << pair }
+      jobs.close
+      answers = workers(jobs) { |config, spec| outcome(classpath, config, spec, library) }
       specs.keys.to_h { |config| [config, answers.fetch(config)] }
     end
   end
 
-  # What the block answers for each pair +left+ hands out, by its key.
-  def workers(left)
+  # What the block answers for each pair +jobs+ hands out, by its key.
+  def workers(jobs)
     Array.new([Etc.nprocessors, JOBS].min) do
       Thread.new do
         answered = []
-        while (key, value = left.pop)
+        while (key, value = jobs.pop)
           answered << [key, yield(key, value)]
         end
         answered

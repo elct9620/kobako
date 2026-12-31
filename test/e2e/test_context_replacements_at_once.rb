@@ -19,9 +19,9 @@ class TestE2EContextReplacementsAtOnce < Minitest::Test
 
   # An egress entry that refuses every lookup, recording which tenant's
   # entry judged which name.
-  RecordsJudgments = Struct.new(:tenant, :judged) do
+  RecordsJudgments = Struct.new(:tenant, :judgments) do
     def resolve?(name)
-      judged << [tenant, name]
+      judgments << [tenant, name]
       false
     end
   end
@@ -40,15 +40,15 @@ class TestE2EContextReplacementsAtOnce < Minitest::Test
 
   # @behavior NW-234
   def test_invocations_at_once_each_reach_only_the_entry_their_own_context_gave
-    judged = Queue.new
-    sandbox = releasing_sandbox.egress(:api, RecordsJudgments.new(:shared, judged))
-    at_once { |tenant, round| look_up_through_own_entry(sandbox, tenant, round, judged) }
+    judgments = Queue.new
+    sandbox = releasing_sandbox.egress(:api, RecordsJudgments.new(:shared, judgments))
+    at_once { |tenant, round| look_up_through_own_entry(sandbox, tenant, round, judgments) }
 
-    assert_equal expected_lookups, drain(judged),
+    assert_equal expected_lookups, drain(judgments),
                  "lookups at once on one shared Sandbox, each with its own ctx.egress, must each be judged by " \
                  "their own invocation's entry alone"
     sandbox.eval(format(LOOKUP_SCRIPT, tenant: 0))
-    assert_equal [[:shared, "t0.example"]], drain(judged),
+    assert_equal [[:shared, "t0.example"]], drain(judgments),
                  "ctx.egress replacements at once must leave the Sandbox's own entry judging the next lookup"
   end
 
@@ -73,8 +73,8 @@ class TestE2EContextReplacementsAtOnce < Minitest::Test
     sandbox.eval(MOUNT_SCRIPT) { |ctx| ctx.mount("/data", own, access: :read_write) && round.meet }.value
   end
 
-  def look_up_through_own_entry(sandbox, tenant, round, judged)
-    own = RecordsJudgments.new(tenant, judged)
+  def look_up_through_own_entry(sandbox, tenant, round, judgments)
+    own = RecordsJudgments.new(tenant, judgments)
     sandbox.eval(format(LOOKUP_SCRIPT, tenant:)) { |ctx| ctx.egress(:api, own) && round.meet }
   end
 

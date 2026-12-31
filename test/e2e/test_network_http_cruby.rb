@@ -25,7 +25,7 @@ class TestE2ENetworkHttpCruby < Minitest::Test
 
   # @behavior NW-061
   def test_read_body_streams_the_body_within_a_requests_block
-    with_http_peer do |port, _seen, mock|
+    with_http_peer do |port, _requests, mock|
       value = http_sandbox(port, network: mock).eval(format(STREAMED_BODY, port:)).value
 
       assert_equal ["ok", "Net::HTTPCreated#read_body called twice", "201", nil], value,
@@ -72,7 +72,7 @@ class TestE2ENetworkHttpCruby < Minitest::Test
 
   # @behavior NW-208
   def test_a_session_reads_its_port_inspect_and_body_as_crubys
-    with_http_peer do |port, _seen, mock|
+    with_http_peer do |port, _requests, mock|
       assert_equal ["#<Session 127.0.0.1:#{port} open=false>", "201", "ok", nil, nil],
                    http_sandbox(port, network: mock).eval(format(SESSION_SHAPE, port:)).value,
                    "Net::HTTP given its port as a String must reach the server, inspect must name the subclass " \
@@ -83,9 +83,9 @@ class TestE2ENetworkHttpCruby < Minitest::Test
 
   # @behavior NW-062
   def test_request_and_response_helpers_answer_as_cruby
-    with_http_peer do |port, seen, mock|
+    with_http_peer do |port, requests, mock|
       value = http_sandbox(port, network: mock).eval(format(HELPERS, port:)).value
-      head, body = seen.pop
+      head, body = requests.pop
 
       assert_equal ["application/x-www-form-urlencoded", "Basic dTpw", "a=1+2&b=%26", true, nil,
                     nil, nil, 13, true, true, "1.1", "Net::HTTPCreated", "a=1+2&b=%26",

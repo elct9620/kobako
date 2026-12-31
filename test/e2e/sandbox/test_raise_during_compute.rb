@@ -61,8 +61,8 @@ class TestE2ERaiseDuringCompute < Minitest::Test
   # it, +:deadline+ if only its deadline ended it, and the message the
   # yielding Service's yield raised.
   def raise_into_yielded_block(gvl)
-    at_yield = Thread::Queue.new
-    runner = start_computing(gvl, "Host::Each.call { #{COMPUTE} }", reraising_each(at_yield)) do |run|
+    messages = Thread::Queue.new
+    runner = start_computing(gvl, "Host::Each.call { #{COMPUTE} }", reraising_each(messages)) do |run|
       run.call
     rescue Kobako::TimeoutError
       :deadline
@@ -70,16 +70,16 @@ class TestE2ERaiseDuringCompute < Minitest::Test
       e.class
     end
     runner.raise(RuntimeError, "stop")
-    [runner.value, at_yield.empty? ? nil : at_yield.pop]
+    [runner.value, messages.empty? ? nil : messages.pop]
   end
 
   # A Service that yields to its block and raises again what its yield raised,
-  # its message first put on +at_yield+.
-  def reraising_each(at_yield)
+  # its message first put on +messages+.
+  def reraising_each(messages)
     lambda do |&block|
       block.call
     rescue RuntimeError => e
-      at_yield << e.message
+      messages << e.message
       raise
     end
   end

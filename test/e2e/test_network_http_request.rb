@@ -40,7 +40,7 @@ class TestE2ENetworkHttpRequest < Minitest::Test
 
   # @behavior NW-261
   def test_a_scripts_own_request_sees_every_request
-    with_recording_peers(10) do |port, _seen, mock|
+    with_recording_peers(10) do |port, _requests, mock|
       value = http_sandbox(port, network: mock).eval(format(FUNNEL, port:)).value
       outside = %w[GET GET HEAD POST PUT PATCH DELETE OPTIONS].flat_map { |name| [[name, false], :start, [name, true]] }
 
@@ -65,12 +65,12 @@ class TestE2ENetworkHttpRequest < Minitest::Test
 
   # @behavior NW-263
   def test_send_request_sends_the_method_it_names
-    with_recording_peers(3) do |port, seen, mock|
+    with_recording_peers(3) do |port, requests, mock|
       value = http_sandbox(port, network: mock).eval(format(SEND_REQUEST, port:)).value
 
       assert_equal [[["Net::HTTPOK", "ok"], nil, "ok"],
                     [["PATCH /s HTTP/1.1", "ss"], ["HEAD /sh HTTP/1.1", nil], ["PURGE /q HTTP/1.1", nil]]],
-                   [value, recorded(seen, 3)],
+                   [value, recorded(requests, 3)],
                    "Net::HTTP#send_request must send the method it names with its data, reading no body for a " \
                    "HEAD, as CRuby's does"
     end
@@ -78,13 +78,13 @@ class TestE2ENetworkHttpRequest < Minitest::Test
 
   # @behavior NW-260
   def test_the_request_helpers_send_through_request
-    with_recording_peers(4) do |port, seen, mock|
+    with_recording_peers(4) do |port, requests, mock|
       value = http_sandbox(port, network: mock).eval(format(HELPERS, port:)).value
 
       assert_equal [[["Net::HTTPOK", "ok"], nil, "ok", "ok"],
                     [["GET /g HTTP/1.1", nil], ["HEAD /h HTTP/1.1", nil], ["POST /p HTTP/1.1", "pp"],
                      ["PUT /u HTTP/1.1", "uu"]]],
-                   [value, recorded(seen, 4)],
+                   [value, recorded(requests, 4)],
                    "Net::HTTP#request_get, #request_head, #request_post, and #request_put must send their method, " \
                    "path, and data and answer the response, as CRuby's do"
     end

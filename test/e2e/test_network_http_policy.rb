@@ -65,9 +65,9 @@ class TestE2ENetworkHttpPolicy < Minitest::Test
   # @behavior NW-052
   def test_a_credential_is_never_set_on_a_request_in_clear
     asked = 0
-    with_http_peer do |port, seen, mock|
+    with_http_peer do |port, requests, mock|
       bearer_sandbox(port, mock) { (asked += 1) && "s3cret" }.eval(format(BEARER, port:))
-      sent = seen.pop.first.grep(/\Aauthorization:/i).first&.split(": ", 2)&.last
+      sent = requests.pop.first.grep(/\Aauthorization:/i).first&.split(": ", 2)&.last
 
       assert_equal ["Bearer kobako-token", 0], [sent, asked],
                    "a credential must never be set on a request over http, nor asked for its value"

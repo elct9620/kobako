@@ -49,20 +49,20 @@ class TestE2ENetworkHttpUri < Minitest::Test
 
   # Each request's line and body, and whether get carried the headers it was
   # given and post_form the URI's user as basic authentication.
-  def sent_with_authorization(seen)
-    requests = Array.new(SENT.size) { seen.pop }
+  def sent_with_authorization(requests)
+    sent = Array.new(SENT.size) { requests.pop }
     carried = [[1, "x-a: 1"], [5, "authorization: Basic dTpwdw=="]].all? do |at, field|
-      requests[at][2].any? { |header| header.casecmp?(field) }
+      sent[at][2].any? { |header| header.casecmp?(field) }
     end
-    [requests.map { |request| request.first(2) }, carried]
+    [sent.map { |request| request.first(2) }, carried]
   end
 
   # @behavior NW-265
   def test_net_http_takes_a_uri_as_crubys
-    with_recording_peers(9) do |port, seen, mock|
+    with_recording_peers(9) do |port, requests, mock|
       value = http_sandbox(port, network: mock).eval(format(URI_FORMS, port:)).value
 
-      assert_equal [answers(port), SENT, true], [value, *sent_with_authorization(seen)],
+      assert_equal [answers(port), SENT, true], [value, *sent_with_authorization(requests)],
                    "Net::HTTP.get, get_response, post, put, post_form, a request built from a URI, and a " \
                    "response's uri must send and answer what CRuby's net/http does, post_form authenticating " \
                    "as the URI's user"

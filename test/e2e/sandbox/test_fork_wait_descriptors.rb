@@ -35,8 +35,8 @@ class TestE2EForkWaitDescriptors < Minitest::Test
     end
 
     waiting = Kobako::Sandbox.new(wasm_path: WASM, gvl: :release)
-    computes = Queue.new
-    waiting.bind("Host::Computes", -> { computes << 1 })
+    started = Queue.new
+    waiting.bind("Host::Computes", -> { started << 1 })
     waiting.eval("1")
     left = false
     trap("USR1") { left = true; Fiber.yield }
@@ -51,7 +51,7 @@ class TestE2EForkWaitDescriptors < Minitest::Test
       # The Service answers without a stop, so the caller stops only as it
       # waits for its guest again.
       Thread.new do
-        computes.pop
+        started.pop
         ChildHandshake.wait_until("the run never waited for its guest") { Thread.main.stop? }
         Process.kill("USR1", Process.pid)
       end

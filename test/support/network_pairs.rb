@@ -29,22 +29,22 @@ module NetworkPairs
   # +count+ peers answering each request with the status its path names,
   # handing back each request line and headers they saw.
   def with_serving_peers(count, &block)
-    seen = Queue.new
-    with_peers(->(peer) { serve_status(peer, seen) }, count:) { |port, mock| yield port, seen, mock }
+    requests = Queue.new
+    with_peers(->(peer) { serve_status(peer, requests) }, count:) { |port, mock| yield port, requests, mock }
   end
 
   # A peer answering one request with `created` and the body it read,
   # handing back the request line and headers it saw.
   def with_http_peer
-    seen = Queue.new
-    with_peers(->(peer) { serve_http_once(peer, seen) }) { |port, mock| yield port, seen, mock }
+    requests = Queue.new
+    with_peers(->(peer) { serve_http_once(peer, requests) }) { |port, mock| yield port, requests, mock }
   end
 
   # +count+ peers each answering one request with 200 and "ok", or no body
   # to a HEAD, handing back each request's line, body, and headers.
   def with_recording_peers(count)
-    seen = Queue.new
-    with_peers(->(peer) { record_request(peer, seen) }, count:) { |port, mock| yield port, seen, mock }
+    requests = Queue.new
+    with_peers(->(peer) { record_request(peer, requests) }, count:) { |port, mock| yield port, requests, mock }
   end
 
   # +count+ peers each answering one request with +response+, written whole.
@@ -53,8 +53,8 @@ module NetworkPairs
   end
 
   # The request line and body of each of the next +count+ requests.
-  def recorded(seen, count)
-    Array.new(count) { seen.pop.first(2) }
+  def recorded(requests, count)
+    Array.new(count) { requests.pop.first(2) }
   end
 
   # A peer that takes the connect and never reads nor answers.
@@ -78,9 +78,9 @@ module NetworkPairs
     ca, cert, key = issued_by_a_ca
     mock = Kobako::Network::Mock.new(trusted_ca: ca.to_pem)
     mock.resolve(SERVER_NAME, to: TLS_ADDRESS)
-    seen = Queue.new
-    serve = ->(peer) { serve_tls(peer, tls_context(cert, key), seen) }
-    with_peers(serve, at: [TLS_ADDRESS, 443], mock:) { |port, _| yield port, seen, mock }
+    requests = Queue.new
+    serve = ->(peer) { serve_tls(peer, tls_context(cert, key), requests) }
+    with_peers(serve, at: [TLS_ADDRESS, 443], mock:) { |port, _| yield port, requests, mock }
   end
 
   # A Mock pairing +count+ dials to the address and port +at+ names, ADDRESS
@@ -97,11 +97,11 @@ module NetworkPairs
 
   private
 
-  def record_request(peer, seen)
+  def record_request(peer, requests)
     line, *headers = read_head(peer)
     return peer.close unless line
 
-    seen << [line, read_content(peer, headers), headers]
+    requests << [line, read_content(peer, headers), headers]
     body = line.start_with?("HEAD") ? "" : "ok"
     peer.write("HTTP/1.1 200 OK\r\ncontent-length: #{body.bytesize}\r\n\r\n#{body}")
     peer.close
@@ -134,10 +134,10 @@ module NetworkPairs
     threads.each(&:join)
   end
 
-  def serve_tls(peer, context, seen)
+  def serve_tls(peer, context, requests)
     tls = OpenSSL::SSL::SSLSocket.new(peer, context)
     tls.accept
-    seen << read_head(tls)
+    requests << read_head(tls)
     tls.write("HTTP/1.1 200 OK\r\ncontent-length: 0\r\nconnection: close\r\n\r\n")
     tls.close
   rescue OpenSSL::SSL::SSLError
