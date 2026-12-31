@@ -2041,19 +2041,18 @@ mod tests {
     // @behavior NW-085
     #[test]
     fn a_released_requests_lookup_is_cancelled_and_uncharged_at_once() {
-        let (started, resolving) = std::sync::mpsc::channel();
+        let (tx, rx) = std::sync::mpsc::channel();
         let mut entry = Builder::default();
         entry.endpoint(Endpoint::new("api.example.com", 80).unwrap());
         let egress = Egress::new("web", Arc::new(entry)).unwrap();
-        let stack = Arc::new(StallsLookups::new(started));
+        let stack = Arc::new(StallsLookups::new(tx));
         let net = Invocation::new(&[&egress], stack.clone(), stack.clone(), Some(1), None)
             .expect("the endpoints compile");
         let cred = prepare_creds(&[], None);
         let first = net
             .send(&cred, greeting_request("api.example.com"))
             .expect("the count has room for the first request");
-        resolving
-            .recv_timeout(Duration::from_secs(5))
+        rx.recv_timeout(Duration::from_secs(5))
             .expect("the request's lookup starts");
         first.release();
         let next = net.send(&cred, greeting_request("api.example.com"));
@@ -2069,7 +2068,7 @@ mod tests {
     // @behavior NW-022
     #[test]
     fn a_lookup_or_a_request_charged_up_to_the_limit_makes_a_connect_answer_eagain() {
-        let (started, resolving) = std::sync::mpsc::channel();
+        let (tx, rx) = std::sync::mpsc::channel();
         let mut entry = Builder::default();
         entry.endpoint(Endpoint::new("api.example.com", 80).unwrap());
         entry.endpoint(
@@ -2078,7 +2077,7 @@ mod tests {
                 .with_protocol(Protocol::Tcp),
         );
         let egress = Egress::new("web", Arc::new(entry)).unwrap();
-        let stack = Arc::new(StallsLookups::new(started));
+        let stack = Arc::new(StallsLookups::new(tx));
         let net = Invocation::new(&[&egress], stack.clone(), stack, Some(1), None)
             .expect("the endpoints compile");
         let cred = prepare_creds(&[], None);
@@ -2088,8 +2087,7 @@ mod tests {
             net.connect(&cred, sock.as_ref(), addr)
         };
         let lookup = net.resolve("api.example.com").expect("a lookup starts");
-        resolving
-            .recv_timeout(Duration::from_secs(5))
+        rx.recv_timeout(Duration::from_secs(5))
             .expect("the guest's lookup reaches the resolver");
         let past_lookup = connect().err();
         drop(lookup);
@@ -2098,8 +2096,7 @@ mod tests {
             request = net.send(&cred, greeting_request("api.example.com")).ok();
             request.is_some()
         });
-        resolving
-            .recv_timeout(Duration::from_secs(5))
+        rx.recv_timeout(Duration::from_secs(5))
             .expect("the request's lookup reaches the resolver");
         let past_request = connect().err();
         drop(request);
@@ -4169,16 +4166,16 @@ mod tests {
         const SENT: usize = 16 * 1024;
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
-        let (go, gone) = std::sync::mpsc::channel::<()>();
-        let (done, finished) = std::sync::mpsc::channel::<()>();
+        let (start_tx, start_rx) = std::sync::mpsc::channel::<()>();
+        let (done_tx, done_rx) = std::sync::mpsc::channel::<()>();
         let peer = thread::spawn(move || {
             let (mut stream, _) = listener.accept().unwrap();
             let informational = b"HTTP/1.1 102 Processing\r\n\r\n".repeat(SENT);
             // Sent once the request connected, so no look before the
             // measured ones reads it.
-            let _ = gone.recv_timeout(Duration::from_secs(10));
+            let _ = start_rx.recv_timeout(Duration::from_secs(10));
             stream.write_all(&informational[..SENT]).unwrap();
-            let _ = finished.recv_timeout(Duration::from_secs(10));
+            let _ = done_rx.recv_timeout(Duration::from_secs(10));
         });
         let mut entry = Builder::default();
         entry.endpoint(
@@ -4201,7 +4198,7 @@ mod tests {
             let _ = exchange.response();
             exchange.connected_at.get().is_some()
         });
-        let _ = go.send(());
+        let _ = start_tx.send(());
         // Once the reactor queued every byte the peer sent, the connection
         // stays readable for each look that follows.
         let upstreams = net.tcp_sockets().to_vec();
@@ -4221,7 +4218,7 @@ mod tests {
                 (now >= SENT).then_some(())
             },
         );
-        let _ = done.send(());
+        let _ = done_tx.send(());
         peer.join().unwrap();
         assert_eq!(
             (answer, most),
@@ -4266,14 +4263,14 @@ mod tests {
         const SENT: usize = 1024;
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
-        let (go, gone) = std::sync::mpsc::channel::<()>();
-        let (done, finished) = std::sync::mpsc::channel::<()>();
+        let (start_tx, start_rx) = std::sync::mpsc::channel::<()>();
+        let (done_tx, done_rx) = std::sync::mpsc::channel::<()>();
         let peer = thread::spawn(move || {
             let (mut stream, _) = listener.accept().unwrap();
             // Sent once the body is full, so no look before the wait reads it.
-            let _ = gone.recv_timeout(Duration::from_secs(10));
+            let _ = start_rx.recv_timeout(Duration::from_secs(10));
             stream.write_all(&[b'x'; SENT]).unwrap();
-            let _ = finished.recv_timeout(Duration::from_secs(10));
+            let _ = done_rx.recv_timeout(Duration::from_secs(10));
         });
         let mut entry = Builder::default();
         entry.endpoint(
@@ -4300,7 +4297,7 @@ mod tests {
             Ok(MAX_SOCKET_BUFFER),
             "a request body the seam has not touched must take one whole socket buffer"
         );
-        let _ = go.send(());
+        let _ = start_tx.send(());
         let upstreams = net.tcp_sockets().to_vec();
         crate::sched::testing::wait_until("the reactor queueing every byte the peer sent", || {
             upstreams.iter().any(|upstream| upstream.unread() == SENT)
@@ -4311,7 +4308,7 @@ mod tests {
             || Some(give_up),
             |table| file.poll(table).is_ready_for(PollMask::OUT).then_some(()),
         );
-        let _ = done.send(());
+        let _ = done_tx.send(());
         peer.join().unwrap();
         assert_eq!(
             room,

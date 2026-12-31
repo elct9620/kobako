@@ -31,11 +31,11 @@ const MAX_WAIT: Duration = Duration::from_secs(10);
 /// What `talk` answers on a thread of its own; past `MAX_WAIT` the test
 /// fails naming what never happened.
 fn within<T: Send + 'static>(never: &str, talk: impl FnOnce() -> T + Send + 'static) -> T {
-    let (done, answer) = mpsc::channel();
+    let (tx, rx) = mpsc::channel();
     thread::spawn(move || {
-        let _ = done.send(talk());
+        let _ = tx.send(talk());
     });
-    match answer.recv_timeout(MAX_WAIT) {
+    match rx.recv_timeout(MAX_WAIT) {
         Ok(answer) => answer,
         Err(RecvTimeoutError::Timeout) => panic!("{never} within {MAX_WAIT:?}"),
         Err(RecvTimeoutError::Disconnected) => panic!("{never}: the waiting thread panicked"),

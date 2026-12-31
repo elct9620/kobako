@@ -356,7 +356,7 @@ mod tests {
     /// the answer, until `mover_waits` counts a wait or `moved` is set.
     #[derive(Default)]
     struct PausesRevalidate {
-        reached: std::sync::Mutex<Option<std::sync::mpsc::Sender<()>>>,
+        tx: std::sync::Mutex<Option<std::sync::mpsc::Sender<()>>>,
         mover_waits: std::sync::OnceLock<Arc<std::sync::atomic::AtomicUsize>>,
         moved: std::sync::atomic::AtomicBool,
     }
@@ -369,13 +369,13 @@ mod tests {
             dentry: &Dentry,
         ) -> Result<bool, Errno> {
             use std::sync::atomic::Ordering;
-            let reached = if dentry.name() == "d" {
-                self.reached.lock().expect("the sender").take()
+            let tx = if dentry.name() == "d" {
+                self.tx.lock().expect("the sender").take()
             } else {
                 None
             };
-            if let Some(reached) = reached {
-                reached.send(()).expect("the test waits for the ask");
+            if let Some(tx) = tx {
+                tx.send(()).expect("the test waits for the ask");
                 crate::sched::testing::wait_until(
                     "the move waiting for the call, or landing",
                     || {
@@ -420,17 +420,16 @@ mod tests {
     #[test]
     fn a_directory_moved_while_a_call_starts_from_it_stays_reachable_beneath_a_policy() {
         let tmpfs: Tmpfs = [("p/d/f", "x"), ("q/keep", "x")].into_iter().collect();
-        let (reached, asked) = std::sync::mpsc::channel();
+        let (tx, rx) = std::sync::mpsc::channel();
         let hook = Arc::new(PausesRevalidate::default());
         let filesystem = Filesystem::new(Wrap::new(Arc::new(tmpfs), hook.clone()))
             .expect("the instance must stand");
         let (cred, dir, plain, guard) = held_beneath_a_policy(filesystem);
-        *hook.reached.lock().expect("the sender") = Some(reached);
+        *hook.tx.lock().expect("the sender") = Some(tx);
         let start = dir.path().clone();
         let first = std::thread::scope(|scope| {
             let first = scope.spawn(|| guard.check(&start));
-            asked
-                .recv_timeout(crate::sched::testing::MAX_WAIT)
+            rx.recv_timeout(crate::sched::testing::MAX_WAIT)
                 .expect("the call must ask revalidate");
             let root = Path::root(plain.mnt());
             let mover = restrict_self(&prepare_creds(&[], None), []).expect("every Mount stands");

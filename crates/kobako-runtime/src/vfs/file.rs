@@ -872,11 +872,13 @@ mod tests {
         let mut file = open_one(|| Box::new(ListsNothing));
         let dentry = file.path.dentry().clone();
         let (lock_tx, lock_rx) = mpsc::channel();
-        let (release, releasing) = mpsc::channel::<()>();
+        let (release_tx, release_rx) = mpsc::channel::<()>();
         let owner = std::thread::spawn(move || {
             let _guard = dentry.inode_lock().expect("the lock is free");
             lock_tx.send(()).ok();
-            releasing.recv_timeout(crate::sched::testing::MAX_WAIT).ok();
+            release_rx
+                .recv_timeout(crate::sched::testing::MAX_WAIT)
+                .ok();
         });
         lock_rx
             .recv_timeout(crate::sched::testing::MAX_WAIT)
@@ -885,7 +887,7 @@ mod tests {
         let listed = crate::sched::testing::within_max_wait(|| {
             file.iterate_dir(&mut DirContext::new(0, &mut |_| true))
         });
-        release.send(()).ok();
+        release_tx.send(()).ok();
         crate::sched::testing::join("the owner", owner);
         assert_eq!(
             (listed, waits.load(Ordering::SeqCst)),

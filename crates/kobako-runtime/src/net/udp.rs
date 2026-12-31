@@ -756,8 +756,8 @@ mod tests {
     /// address.
     fn stop_reactor_for(sock: &UdpSock) -> SocketAddr {
         let round = Arc::new(TellsOnEvent::default());
-        let (tell, told) = std::sync::mpsc::channel();
-        *round.0.lock().unwrap() = Some(tell);
+        let (tx, rx) = std::sync::mpsc::channel();
+        *round.0.lock().unwrap() = Some(tx);
         let round: Arc<dyn Ready> = round;
         let local = {
             let mut state = sock.state();
@@ -768,7 +768,7 @@ mod tests {
             registration.repoll(Arc::downgrade(&round));
             socket.local_addr().unwrap()
         };
-        told.recv_timeout(crate::sched::testing::MAX_WAIT)
+        rx.recv_timeout(crate::sched::testing::MAX_WAIT)
             .expect("the reactor never ran a round past the deregister");
         local
     }
@@ -779,8 +779,8 @@ mod tests {
 
     impl Ready for TellsOnEvent {
         fn on_event(&self, _events: PollMask) {
-            if let Some(tell) = self.0.lock().unwrap().take() {
-                let _ = tell.send(());
+            if let Some(tx) = self.0.lock().unwrap().take() {
+                let _ = tx.send(());
             }
         }
 

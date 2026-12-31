@@ -38,8 +38,8 @@ struct AnswersCompiles {
 /// A compile that says it began, then waits for its release, as an engine
 /// a host app brings may take as long as it likes.
 struct WaitsForRelease {
-    began: mpsc::Sender<()>,
-    release: Mutex<mpsc::Receiver<()>>,
+    started_tx: mpsc::Sender<()>,
+    release_rx: Mutex<mpsc::Receiver<()>>,
 }
 
 /// The snippet table each invocation was handed, in invocation order.
@@ -74,8 +74,8 @@ impl Runtime for AnswersCompiles {
     fn compile(&self, _preamble: &Preamble) -> Option<Vec<Vec<u8>>> {
         *self.compiles.lock().unwrap() += 1;
         if let Some(gate) = &self.gate {
-            gate.began.send(()).unwrap();
-            gate.release.lock().unwrap().recv().unwrap();
+            gate.started_tx.send(()).unwrap();
+            gate.release_rx.lock().unwrap().recv().unwrap();
         }
         assert!(!self.panics, "the engine fails this compile outright");
         self.answer.clone()
@@ -177,13 +177,13 @@ const MAX_WAIT: Duration = Duration::from_secs(10);
 // @behavior S-261
 #[test]
 fn a_compile_holds_up_no_other_invocation_of_its_sandbox() {
-    let (began, compiling) = mpsc::channel();
-    let (release, released) = mpsc::channel();
+    let (started_tx, started_rx) = mpsc::channel();
+    let (release_tx, release_rx) = mpsc::channel();
     let (sandbox, compiles, replayed) = preload_snippet(AnswersCompiles {
         answer: Some(vec![b"RITE\x00alpha".to_vec()]),
         gate: Some(WaitsForRelease {
-            began,
-            release: Mutex::new(released),
+            started_tx,
+            release_rx: Mutex::new(release_rx),
         }),
         ..AnswersCompiles::default()
     });
@@ -193,14 +193,14 @@ fn a_compile_holds_up_no_other_invocation_of_its_sandbox() {
         let sandbox = sandbox.clone();
         move || sandbox.eval("A").is_ok()
     });
-    compiling.recv_timeout(MAX_WAIT).expect(
+    started_rx.recv_timeout(MAX_WAIT).expect(
         "the first Sandbox::eval must reach the engine's compile, or nothing is held; \
          look at what it returned before the compile",
     );
-    let (done, finished) = mpsc::channel();
-    let second = thread::spawn(move || done.send(sandbox.eval("A").is_ok()).unwrap());
-    let second_ok = finished.recv_timeout(MAX_WAIT).ok();
-    release.send(()).unwrap();
+    let (done_tx, done_rx) = mpsc::channel();
+    let second = thread::spawn(move || done_tx.send(sandbox.eval("A").is_ok()).unwrap());
+    let second_ok = done_rx.recv_timeout(MAX_WAIT).ok();
+    release_tx.send(()).unwrap();
     let first_ok = first.join().unwrap();
     second.join().unwrap();
 

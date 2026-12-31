@@ -121,14 +121,14 @@ pub(crate) mod testing {
     /// A host refusing every dial, whose resolver says each query started,
     /// then never answers, counting the queries dropped.
     pub(crate) struct StallsLookups {
-        starts: Mutex<mpsc::Sender<()>>,
+        tx: Mutex<mpsc::Sender<()>>,
         cancelled: Arc<AtomicUsize>,
     }
 
     impl StallsLookups {
-        pub(crate) fn new(starts: mpsc::Sender<()>) -> Self {
+        pub(crate) fn new(tx: mpsc::Sender<()>) -> Self {
             Self {
-                starts: Mutex::new(starts),
+                tx: Mutex::new(tx),
                 cancelled: Arc::default(),
             }
         }
@@ -147,7 +147,7 @@ pub(crate) mod testing {
 
     impl Resolver for StallsLookups {
         fn resolve(&self, _name: &str) -> crate::net::Resolving {
-            let _ = self.starts.lock().unwrap().send(());
+            let _ = self.tx.lock().unwrap().send(());
             Box::pin(NeverAnswers(self.cancelled.clone()))
         }
     }

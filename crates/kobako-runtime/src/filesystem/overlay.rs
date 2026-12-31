@@ -1784,10 +1784,9 @@ mod tests {
             };
             let finished = Arc::new(AtomicUsize::new(0));
             let marker = finished.clone();
-            let (counted, counts) = std::sync::mpsc::channel();
+            let (tx, rx) = std::sync::mpsc::channel();
             let handle = thread::spawn(move || {
-                counted
-                    .send(crate::sched::testing::count_waits())
+                tx.send(crate::sched::testing::count_waits())
                     .expect("the call starting it takes the count");
                 let how = crate::vfs::OpenHow {
                     write: true,
@@ -1798,7 +1797,7 @@ mod tests {
                     crate::vfs::kern_path::filp_open(&Arc::default(), &overlay, "dir/new", &how);
                 marker.store(1, Ordering::SeqCst);
             });
-            let waits = counts.recv().expect("the other call counts its waits");
+            let waits = rx.recv().expect("the other call counts its waits");
             crate::sched::testing::wait_until("the other call waiting or finishing", || {
                 waits.load(Ordering::SeqCst) > 0 || finished.load(Ordering::SeqCst) == 1
             });
@@ -2205,7 +2204,7 @@ mod tests {
                 }
             })
         };
-        let (done, finished) = std::sync::mpsc::channel();
+        let (tx, rx) = std::sync::mpsc::channel();
         thread::spawn(move || {
             for _ in 0..500 {
                 crate::vfs::filename_renameat2(&Arc::default(), &overlay, "a/b/c", &overlay, "a/c")
@@ -2213,11 +2212,9 @@ mod tests {
                 crate::vfs::filename_renameat2(&Arc::default(), &overlay, "a/c", &overlay, "a/b/c")
                     .expect("the file must move back");
             }
-            let _ = done.send(());
+            let _ = tx.send(());
         });
-        let returned = finished
-            .recv_timeout(crate::sched::testing::MAX_WAIT)
-            .is_ok();
+        let returned = rx.recv_timeout(crate::sched::testing::MAX_WAIT).is_ok();
         moved.store(true, Ordering::SeqCst);
         if returned {
             crate::sched::testing::join("the removal", removing);
@@ -3069,15 +3066,13 @@ mod tests {
             write: true,
             ..OpenHow::default()
         };
-        let (counted, counts) = std::sync::mpsc::channel();
+        let (tx, rx) = std::sync::mpsc::channel();
         let (opened, removed) = thread::scope(|scope| {
             let removing = scope.spawn(|| {
-                counted
-                    .send(count_waits())
-                    .expect("the test takes the count");
+                tx.send(count_waits()).expect("the test takes the count");
                 within_max_wait(|| vfs::filename_unlinkat(&cred, &root, "d/f"))
             });
-            let waits = counts.recv().expect("the removal counts its waits");
+            let waits = rx.recv().expect("the removal counts its waits");
             wait_until("the removal waiting for the workdir, or ending", || {
                 waits.load(Ordering::SeqCst) > 0 || removing.is_finished()
             });

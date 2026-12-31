@@ -1831,10 +1831,10 @@ mod tests {
     fn a_request_body_holds_one_socket_buffer_until_the_server_takes_it() {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
-        let (start_reading, reading) = std::sync::mpsc::channel::<()>();
+        let (tx, rx) = std::sync::mpsc::channel::<()>();
         let server = std::thread::spawn(move || {
             let (stream, _) = listener.accept().unwrap();
-            reading.recv().unwrap();
+            rx.recv().unwrap();
             let mut reader = BufReader::new(stream.try_clone().unwrap());
             let mut line = String::new();
             while line != "\r\n" {
@@ -1887,7 +1887,7 @@ mod tests {
                         if !unready {
                             continue;
                         }
-                        start_reading.send(()).unwrap();
+                        tx.send(()).unwrap();
                     }
                     guest.block(again(&writable))?;
                     continue;
@@ -1903,7 +1903,7 @@ mod tests {
                 written += take;
             }
             if !unready {
-                start_reading.send(()).unwrap();
+                tx.send(()).unwrap();
             }
             HostPollable::drop(&mut guest, writable)?;
             HostOutputStream::drop(&mut guest, own(&output))?;
