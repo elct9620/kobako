@@ -26,12 +26,12 @@ class TestObservabilityTraceCapacity < Minitest::Test
 
   # @behavior OB-158
   def test_refused_connects_never_crowd_out_a_later_service_call
-    kept, dropped = spans_after('1030.times { TCPSocket.new("203.0.113.9", 5432) rescue nil }')
+    span_counts, dropped_events = spans_after('1030.times { TCPSocket.new("203.0.113.9", 5432) rescue nil }')
 
-    assert_equal [1024, 1], kept.values_at("net:connect", "service:call"),
+    assert_equal [1024, 1], span_counts.values_at("net:connect", "service:call"),
                  "a guest refused 1,030 TCPSocket.new must leave 1,024 net:connect spans, and the service:call it " \
                  "makes afterwards must still be recorded"
-    assert_operator dropped, :>=, 6,
+    assert_operator dropped_events, :>=, 6,
                     "Execution#dropped_events must count the net:connect spans past the first 1,024"
   end
 

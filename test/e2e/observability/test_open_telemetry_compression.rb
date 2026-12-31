@@ -47,7 +47,7 @@ class TestObservabilityOpenTelemetryCompression < Minitest::Test
 
   def setup
     @subscriber = Kobako::OpenTelemetry::Subscriber.new(tracer_provider: exporting_provider)
-    @kept = KeepsExecution.new
+    @run_subscriber = KeepsExecution.new
   end
 
   def exported(execution)
@@ -100,21 +100,21 @@ class TestObservabilityOpenTelemetryCompression < Minitest::Test
   end
 
   def yielding(script)
-    Kobako::Sandbox.new(wasm_path: REAL_WASM, sample_rate: 1.0, subscribers: [@kept])
+    Kobako::Sandbox.new(wasm_path: REAL_WASM, sample_rate: 1.0, subscribers: [@run_subscriber])
                    .bind("Host::Once", ->(&block) { block.call }).eval(script)
-    @kept.execution
+    @run_subscriber.execution
   end
 
   def asking_mount(&block)
-    sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM, sample_rate: 1.0, subscribers: [@kept])
+    sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM, sample_rate: 1.0, subscribers: [@run_subscriber])
                              .mount("/m", Kobako::Filesystem::Tmpfs.new, access: :read_write, &block)
     catch(:out) { sandbox.eval(format(RESCUING_SCRIPT, script: 'File.write("/m/a.txt", "x")')) }
-    @kept.execution
+    @run_subscriber.execution
   end
 
-  # How many +name+ callbacks +execution+ recorded and how many of them are
-  # spans once exported, and what the spans count of them.
-  def kept(name, execution)
+  # Whether +execution+ recorded a +name+ callback, whether each is a span
+  # once exported, and what the spans count of them.
+  def exports_of(name, execution)
     exporter.reset
     recorded = execution.events.count { |event| event.phase == :entry && event.name == name }
     spans = exported(execution)
@@ -123,10 +123,10 @@ class TestObservabilityOpenTelemetryCompression < Minitest::Test
 
   # @behavior OB-156
   def test_a_callback_that_failed_or_was_slow_stays_a_span
-    seen = { raised: kept("service:yield", yielding('begin; Host::Once.call { raise "x" }; rescue; end')),
-             refused: kept("mount:policy", asking_mount { false }),
-             forced: kept("mount:policy", asking_mount { throw :out }),
-             slow: kept("mount:policy", Retimed.new(asking_mount { true }, 0.051)) }
+    seen = { raised: exports_of("service:yield", yielding('begin; Host::Once.call { raise "x" }; rescue; end')),
+             refused: exports_of("mount:policy", asking_mount { false }),
+             forced: exports_of("mount:policy", asking_mount { throw :out }),
+             slow: exports_of("mount:policy", Retimed.new(asking_mount { true }, 0.051)) }
 
     assert_equal seen.transform_values { [true, true, 0] }, seen,
                  "a callback that raised, refused, was left by a throw, or took 51 ms must each stay a span of " \

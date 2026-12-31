@@ -93,8 +93,8 @@ impl Value {
     /// `text` as a value, cut to `MAX_TEXT_BYTES` bytes on a character boundary.
     pub fn text(text: impl Into<String>) -> Self {
         let mut text = text.into();
-        let kept_len = truncate(&text, MAX_TEXT_BYTES).len();
-        text.truncate(kept_len);
+        let truncated_len = truncate(&text, MAX_TEXT_BYTES).len();
+        text.truncate(truncated_len);
         Self::Text(text)
     }
 
@@ -371,9 +371,10 @@ struct State {
     detached_spans: Vec<(SpanId, &'static str, Option<SpanId>)>,
     /// What each open span recorded for its exit.
     recorded_payloads: HashMap<SpanId, Vec<(Key, Value)>>,
-    /// The entries kept of each span name, each with room for its exit.
-    kept_entries: HashMap<&'static str, usize>,
-    kept_instants: usize,
+    /// How many entries of each span name `events` holds, each with room for
+    /// its exit.
+    entry_counts: HashMap<&'static str, usize>,
+    instant_count: usize,
     next_id: u32,
     dropped_events: usize,
     finished: bool,
@@ -485,15 +486,15 @@ impl Recorder for TraceBuffer {
     ) -> Option<SpanId> {
         let time = self.origin.elapsed();
         let mut state = self.state();
-        // Each kept entry holds room for itself and its exit, so the entry
-        // fits while its name's room has two events left.
+        // Each recorded entry holds room for itself and its exit, so the
+        // entry fits while its name's room has two events left.
         let state = &mut *state;
-        let kept_entries = state.kept_entries.entry(name).or_default();
-        if state.finished || 2 * (*kept_entries + 1) > self.capacity {
+        let entry_count = state.entry_counts.entry(name).or_default();
+        if state.finished || 2 * (*entry_count + 1) > self.capacity {
             state.dropped_events += 1;
             return None;
         }
-        *kept_entries += 1;
+        *entry_count += 1;
         let id = SpanId(state.next_id);
         state.next_id += 1;
         let parent = parent.or_else(|| state.open_spans.last().map(|&(open, _)| open));
@@ -553,11 +554,11 @@ impl Recorder for TraceBuffer {
     fn write_instant(&self, name: &'static str, parent: Option<SpanId>, payload: &Payload) {
         let time = self.origin.elapsed();
         let mut state = self.state();
-        if state.finished || state.kept_instants == self.instant_capacity {
+        if state.finished || state.instant_count == self.instant_capacity {
             state.dropped_events += 1;
             return;
         }
-        state.kept_instants += 1;
+        state.instant_count += 1;
         let id = SpanId(state.next_id);
         state.next_id += 1;
         let parent = parent
@@ -747,9 +748,9 @@ mod tests {
             "an entry written after the instants' room filled must still be kept"
         );
         let trace = buffer.finish();
-        let kept = trace.events.iter().filter(|e| e.phase == Phase::Instant);
+        let instants = trace.events.iter().filter(|e| e.phase == Phase::Instant);
         assert_eq!(
-            (kept.count(), trace.dropped_events),
+            (instants.count(), trace.dropped_events),
             (2, 1),
             "a trace buffer with room for two instants must keep the first two and count the third as dropped"
         );

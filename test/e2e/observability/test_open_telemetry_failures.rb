@@ -80,9 +80,9 @@ class TestObservabilityOpenTelemetryFailures < Minitest::Test
         http_sandbox(port, timeout: 0.2, network: mock).eval(format(GET, port:, path: "/"))
       end
       span = export_span(error.execution, "GET")
-      kept = span&.attributes.to_h.values_at("http.response.status_code", "kobako.forced", "error.type")
+      attributes = span&.attributes.to_h.values_at("http.response.status_code", "kobako.forced", "error.type")
 
-      assert_equal [200, true, nil, OpenTelemetry::Trace::Status::UNSET], [*kept, span&.status&.code],
+      assert_equal [200, true, nil, OpenTelemetry::Trace::Status::UNSET], [*attributes, span&.status&.code],
                    "a guest's Net::HTTP#get answered 200 whose body the run's timeout cut off must become a span " \
                    "carrying the status and kobako.forced, with no error.type and its status unset"
     end
