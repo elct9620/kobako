@@ -37,7 +37,7 @@ mod glob;
 #[beni::wrap(class = "Dir", name = "Kobako::Dir")]
 struct Listing {
     path: String,
-    opened: RefCell<Option<OpenEntries>>,
+    open_entries: RefCell<Option<OpenEntries>>,
 }
 
 struct OpenEntries {
@@ -173,7 +173,7 @@ fn open_listing(mrb: &Mrb, class: RClass, call: &str, value: Value) -> Result<Va
     let absolute = std::path::absolute(&path).map_err(|err| errno::from_io(mrb, &err, &path))?;
     let listing = Listing {
         path,
-        opened: RefCell::new(Some(OpenEntries {
+        open_entries: RefCell::new(Some(OpenEntries {
             absolute,
             entries,
             next: 0,
@@ -417,28 +417,28 @@ fn dir_s_rmdir(mrb: &Mrb, _self: Value, path: Value) -> Result<Value, Error> {
 }
 
 /// What `body` makes of the open listing, or `IOError` once it is closed.
-fn with_opened<R>(
+fn with_open_entries<R>(
     mrb: &Mrb,
     self_: Value,
     body: impl FnOnce(&mut OpenEntries) -> R,
 ) -> Result<R, Error> {
     let listing = Listing::of(mrb, self_)?;
-    let mut slot = listing.opened.borrow_mut();
-    let opened = slot
+    let mut slot = listing.open_entries.borrow_mut();
+    let open_entries = slot
         .as_mut()
         .ok_or_else(|| errno::io_error(mrb, "closed directory"))?;
-    Ok(body(opened))
+    Ok(body(open_entries))
 }
 
 /// Lists the open directory again from its start, as CRuby rewinds before
 /// each walk, and leaves it at the end.
 fn relist(mrb: &Mrb, self_: Value) -> Result<Vec<Vec<u8>>, Error> {
     let name = &Listing::of(mrb, self_)?.path;
-    let path = with_opened(mrb, self_, |opened| opened.absolute.clone())?;
+    let path = with_open_entries(mrb, self_, |open_entries| open_entries.absolute.clone())?;
     let names = list_dir(mrb, name, &path, entries)?;
-    with_opened(mrb, self_, |opened| {
-        opened.entries = names.clone();
-        opened.next = names.len();
+    with_open_entries(mrb, self_, |open_entries| {
+        open_entries.entries = names.clone();
+        open_entries.next = names.len();
     })?;
     Ok(names)
 }
@@ -454,9 +454,9 @@ fn dir_inspect(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
 }
 
 fn dir_read(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
-    let name = with_opened(mrb, self_, |opened| {
-        let name = opened.entries.get(opened.next).cloned();
-        opened.next += usize::from(name.is_some());
+    let name = with_open_entries(mrb, self_, |open_entries| {
+        let name = open_entries.entries.get(open_entries.next).cloned();
+        open_entries.next += usize::from(name.is_some());
         name
     })?;
     Ok(match name {
@@ -492,11 +492,11 @@ fn dir_each_child(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
 /// `rewinddir(3)` lets a read see what changed since.
 fn dir_rewind(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
     relist(mrb, self_)?;
-    with_opened(mrb, self_, |opened| opened.next = 0)?;
+    with_open_entries(mrb, self_, |open_entries| open_entries.next = 0)?;
     Ok(self_)
 }
 
 fn dir_close(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
-    Listing::of(mrb, self_)?.opened.borrow_mut().take();
+    Listing::of(mrb, self_)?.open_entries.borrow_mut().take();
     Ok(qnil().as_value())
 }

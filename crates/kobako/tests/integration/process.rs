@@ -595,24 +595,23 @@ fn an_execution_names_the_verb_that_ran_it() {
         .stderr(Stdio::Capture)
         .spawn()
         .expect("the process starts");
-    let opened = within("the process's end", move || {
+    let status = within("the process's end", move || {
         child.wait().expect("the run started")
     });
-    let evaluated = sandbox.eval("1").expect("the invocation runs");
-    let ran = sandbox
-        .run(
-            "Worker",
-            RunPayload::from_bytes(host_schema::arguments(&[])),
-        )
-        .expect("the invocation runs");
-    let failed = sandbox.eval("raise 'x'").expect("the invocation runs");
+    let payload = RunPayload::from_bytes(host_schema::arguments(&[]));
 
     assert_eq!(
         [
-            evaluated.verb(),
-            ran.verb(),
-            opened.execution().verb(),
-            failed.verb()
+            sandbox.eval("1").expect("the invocation runs").verb(),
+            sandbox
+                .run("Worker", payload)
+                .expect("the invocation runs")
+                .verb(),
+            status.execution().verb(),
+            sandbox
+                .eval("raise 'x'")
+                .expect("the invocation runs")
+                .verb()
         ],
         [Verb::Eval, Verb::Run, Verb::Open, Verb::Eval],
         "Sandbox::eval, run, and open must each leave an Execution naming its verb, \

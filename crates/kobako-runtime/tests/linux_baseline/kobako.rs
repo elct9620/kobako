@@ -172,9 +172,9 @@ impl Kobako {
                 how.directory = open.directory;
                 how.follow = !open.nofollow;
                 let start = start!(open.base);
-                let opened = vfs::build_open_flags(&how)
+                let result = vfs::build_open_flags(&how)
                     .and_then(|op| vfs::do_file_open(&self.cred, start, &open.path, &op));
-                answer(opened, |file| {
+                answer(result, |file| {
                     self.slots[open.slot] = Some(file);
                     "ok".to_string()
                 })
@@ -257,10 +257,10 @@ impl Kobako {
 
     /// Visit every entry beneath the root, directories before what they hold.
     fn walk(&self, dir: &vfs::Path, prefix: &str, visit: &mut dyn FnMut(&vfs::Path, &str, &str)) {
-        let Ok(mut opened) = vfs::do_file_open(&self.cred, dir, ".", &directory_flags()) else {
+        let Ok(mut file) = vfs::do_file_open(&self.cred, dir, ".", &directory_flags()) else {
             return;
         };
-        for (name, kind) in entries(&mut opened).unwrap_or_default() {
+        for (name, kind) in entries(&mut file).unwrap_or_default() {
             if name == "." || name == ".." {
                 continue;
             }

@@ -581,8 +581,11 @@ fn find_open_file(dentry: &Dentry) -> Option<Arc<PinnedValue>> {
     let files = open_files(dentry)?;
     let files = files.0.lock().unwrap_or_else(PoisonError::into_inner);
     let task = Task::current().id();
-    let mut opened = files.iter().rev().filter(|(opener, _)| *opener == task);
-    opened.find_map(|(_, file)| file.upgrade())
+    files
+        .iter()
+        .rev()
+        .filter(|(opener, _)| *opener == task)
+        .find_map(|(_, file)| file.upgrade())
 }
 
 /// Whether any run has a file open on `dentry`.

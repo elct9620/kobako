@@ -232,9 +232,9 @@ mod tests {
             .bytes(b"kv")?
             .list(&[&b"a"[..], &b"bc"[..]])?;
         w.remainder(b"tail");
-        let encoded = w.into_bytes();
+        let bytes = w.into_bytes();
 
-        let mut r = Reader::new(&encoded);
+        let mut r = Reader::new(&bytes);
         assert_eq!(
             r.read_u8(),
             Ok(7),
@@ -309,8 +309,8 @@ mod tests {
     fn non_utf8_in_a_text_field_is_refused() -> Result<(), EncodeError> {
         let mut w = Writer::new();
         w.bytes(&[0xff, 0xfe])?;
-        let encoded = w.into_bytes();
-        let mut r = Reader::new(&encoded);
+        let bytes = w.into_bytes();
+        let mut r = Reader::new(&bytes);
         assert!(
             r.read_text().is_err(),
             "a text field carrying non-UTF-8 bytes must be rejected at decode"
@@ -323,8 +323,8 @@ mod tests {
     fn trailing_bytes_after_a_self_delimiting_field_are_refused() -> Result<(), EncodeError> {
         let mut w = Writer::new();
         w.bytes(b"ok")?.remainder(b"!");
-        let encoded = w.into_bytes();
-        let mut r = Reader::new(&encoded);
+        let bytes = w.into_bytes();
+        let mut r = Reader::new(&bytes);
         r.read_bytes().unwrap();
         assert!(
             r.finish().is_err(),

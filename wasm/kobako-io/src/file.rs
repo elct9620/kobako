@@ -229,15 +229,15 @@ fn file_s_truncate(mrb: &Mrb, _self: Value, path: Value, length: i64) -> Result<
 /// `rb_io_s_read` ensures.
 fn file_s_read(mrb: &Mrb, file: Value, path: Value) -> Result<Value, Error> {
     require_mount(mrb, "File.read")?;
-    with_opened(mrb, file, path, |opened| opened.funcall(mrb, c"read", ()))
+    with_open_file(mrb, file, path, |io| io.funcall(mrb, c"read", ()))
 }
 
 /// `readlines(name, sep = $/, limit = nil, chomp: false)`: every line of the
 /// file `name` opens for reading, as CRuby's `IO.readlines`.
 fn file_s_readlines(mrb: &Mrb, file: Value, args: &[Value]) -> Result<Value, Error> {
     let (path, rest) = path_and_line_args(mrb, "File.readlines", args)?;
-    with_opened(mrb, file, path, |opened| {
-        lines::readlines(mrb, rest, || FileLines::new(mrb, opened))
+    with_open_file(mrb, file, path, |io| {
+        lines::readlines(mrb, rest, || FileLines::new(mrb, io))
     })
 }
 
@@ -247,8 +247,8 @@ fn file_s_readlines(mrb: &Mrb, file: Value, args: &[Value]) -> Result<Value, Err
 fn file_s_foreach(mrb: &Mrb, file: Value, args: &[Value]) -> Result<Value, Error> {
     required_block(mrb, "File.foreach")?;
     let (path, rest) = path_and_line_args(mrb, "File.foreach", args)?;
-    with_opened(mrb, file, path, |opened| {
-        lines::each_line(mrb, opened, rest, || FileLines::new(mrb, opened))
+    with_open_file(mrb, file, path, |io| {
+        lines::each_line(mrb, io, rest, || FileLines::new(mrb, io))
     })?;
     Ok(qnil().as_value())
 }
@@ -266,7 +266,7 @@ fn path_and_line_args<'a>(
 
 /// `read` over the file `path` opens for reading, closed again however `read`
 /// ends, as CRuby's `rb_io_s_readlines` ensures.
-fn with_opened(
+fn with_open_file(
     mrb: &Mrb,
     file: Value,
     path: Value,
@@ -280,8 +280,8 @@ fn with_opened(
 fn file_s_write(mrb: &Mrb, file: Value, path: Value, data: Value) -> Result<Value, Error> {
     require_mount(mrb, "File.write")?;
     let mode = mrb.str_new_static(b"w").as_value();
-    close_after(mrb, file.funcall(mrb, c"new", [path, mode])?, |opened| {
-        opened.funcall(mrb, c"write", [data])
+    close_after(mrb, file.funcall(mrb, c"new", [path, mode])?, |io| {
+        io.funcall(mrb, c"write", [data])
     })
 }
 

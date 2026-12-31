@@ -85,9 +85,9 @@ mod tests {
             vec![Value::Int(1), Value::Str("two".into())],
             vec![("force".into(), Value::Bool(true))],
         );
-        let encoded = to_vec(&arguments).unwrap();
+        let bytes = to_vec(&arguments).unwrap();
         assert_eq!(
-            from_slice::<Arguments>(&encoded),
+            from_slice::<Arguments>(&bytes),
             Ok(arguments),
             "an invocation payload must survive an encode and decode with both argument kinds"
         );
@@ -96,14 +96,14 @@ mod tests {
     // @behavior WP-002
     #[test]
     fn an_empty_payload_keeps_both_positions() {
-        let encoded = to_vec(&Arguments::default()).unwrap();
+        let bytes = to_vec(&Arguments::default()).unwrap();
         assert_eq!(
-            encoded,
+            bytes,
             vec![0x92, 0x90, 0x80],
             "a call with no arguments must still emit both the args array and the kwargs map"
         );
         assert_eq!(
-            from_slice::<Arguments>(&encoded),
+            from_slice::<Arguments>(&bytes),
             Ok(Arguments::default()),
             "an empty invocation payload must decode as empty rather than as a malformed frame"
         );
@@ -112,12 +112,12 @@ mod tests {
     // @behavior WP-094
     #[test]
     fn kwargs_keys_ride_as_symbols() {
-        let encoded = to_vec(&Arguments::new(
+        let bytes = to_vec(&Arguments::new(
             Vec::new(),
             vec![("name".into(), Value::Nil)],
         ))
         .unwrap();
-        let kwargs = match from_slice::<Value>(&encoded).unwrap() {
+        let kwargs = match from_slice::<Value>(&bytes).unwrap() {
             Value::Array(items) => items[1].clone(),
             other => panic!("expected a 2-element frame, got {other:?}"),
         };

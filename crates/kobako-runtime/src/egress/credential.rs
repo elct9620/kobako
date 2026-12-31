@@ -11,21 +11,21 @@ const BASIC: &[u8] = b"Basic ";
 const BASE64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
 fn encode_base64(bytes: &[u8]) -> Vec<u8> {
-    let mut encoded = Vec::with_capacity(bytes.len().div_ceil(3) * 4);
+    let mut output = Vec::with_capacity(bytes.len().div_ceil(3) * 4);
     for chunk in bytes.chunks(3) {
         let n = chunk
             .iter()
             .enumerate()
             .fold(0u32, |n, (i, byte)| n | u32::from(*byte) << (16 - 8 * i));
         for i in 0..4 {
-            encoded.push(if i <= chunk.len() {
+            output.push(if i <= chunk.len() {
                 BASE64[(n >> (18 - 6 * i) & 63) as usize]
             } else {
                 b'='
             });
         }
     }
-    encoded
+    output
 }
 
 /// The bytes `text` encodes, `None` for text that is no padded base64.

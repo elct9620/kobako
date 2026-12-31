@@ -210,13 +210,13 @@ mod tests {
         expected.extend_from_slice(&[0x3f, 0xf8, 0, 0, 0, 0, 0, 0]);
         expected.extend_from_slice(&[0, 0, 0, 1, b't', 4, 0, 0, 0, 1, b'x']);
         expected.extend_from_slice(&[0, 0, 0, 2]); // two fields left out
-        let encoded = Upcall::SpanExit(exit.clone()).encode()?;
+        let bytes = Upcall::SpanExit(exit.clone()).encode()?;
         assert_eq!(
-            encoded, expected,
+            bytes, expected,
             "a span exit must write each field as its key, its kind byte, then its value"
         );
         assert_eq!(
-            Upcall::decode(&encoded),
+            Upcall::decode(&bytes),
             Ok(Upcall::SpanExit(exit)),
             "a span exit must read back as the exit that was written"
         );

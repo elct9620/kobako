@@ -179,7 +179,7 @@ fn bind_new(args: &[Value]) -> Result<BindFs, MagnusError> {
             ruby.gc_start();
             Bind::new(&path)
         }
-        opened => opened,
+        result => result,
     }
     .map_err(|err| refusal(&ruby, &path, &err))?;
     Filesystem::new(directory.with_exclusive(exclusive.unwrap_or(false)))
