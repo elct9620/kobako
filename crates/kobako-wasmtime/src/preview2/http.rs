@@ -1495,8 +1495,8 @@ mod tests {
             set(&mut guest, again(&fields), "bad name"),
             set(&mut guest, again(&fields), "x-ok"),
         ];
-        let (mut held, response_headers) = guest_with_response_headers();
-        let immutable = set(&mut held, response_headers, "x-ok");
+        let (mut other_guest, response_headers) = guest_with_response_headers();
+        let immutable = set(&mut other_guest, response_headers, "x-ok");
         assert_same!(
             (answers, immutable),
             (

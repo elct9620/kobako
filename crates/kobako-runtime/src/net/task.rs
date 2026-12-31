@@ -181,10 +181,10 @@ mod tests {
             Arc::default(),
         );
         task.poll();
-        let held = timer_count_of(&reactor);
+        let timers = timer_count_of(&reactor);
         task.cancel();
         assert_eq!(
-            (held, timer_count_of(&reactor)),
+            (timers, timer_count_of(&reactor)),
             (1, 0),
             "a cancelled lookup's timer must leave the reactor with the lookup, not stay until due"
         );

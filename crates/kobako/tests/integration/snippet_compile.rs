@@ -24,13 +24,13 @@ use kobako_transport::envelope::{Outcome, Preamble, Snippet};
 use kobako::{Profile, Sandbox};
 
 /// Answers each compile with `answer`, or panics when `panics` is set, and
-/// records what every request and every invocation was handed. With `held`
+/// records what every request and every invocation was handed. With `gate`
 /// set, each compile waits until the test lets it go.
 #[derive(Default)]
 struct AnswersCompiles {
     answer: Option<Vec<Vec<u8>>>,
     panics: bool,
-    held: Option<WaitsForRelease>,
+    gate: Option<WaitsForRelease>,
     compiles: Arc<Mutex<usize>>,
     replayed: Replays,
 }
@@ -73,9 +73,9 @@ impl Runtime for AnswersCompiles {
 
     fn compile(&self, _preamble: &Preamble) -> Option<Vec<Vec<u8>>> {
         *self.compiles.lock().unwrap() += 1;
-        if let Some(held) = &self.held {
-            held.began.send(()).unwrap();
-            held.release.lock().unwrap().recv().unwrap();
+        if let Some(gate) = &self.gate {
+            gate.began.send(()).unwrap();
+            gate.release.lock().unwrap().recv().unwrap();
         }
         assert!(!self.panics, "the engine fails this compile outright");
         self.answer.clone()
@@ -181,7 +181,7 @@ fn a_compile_holds_up_no_other_invocation_of_its_sandbox() {
     let (release, released) = mpsc::channel();
     let (sandbox, compiles, replayed) = preload_snippet(AnswersCompiles {
         answer: Some(vec![b"RITE\x00alpha".to_vec()]),
-        held: Some(WaitsForRelease {
+        gate: Some(WaitsForRelease {
             began,
             release: Mutex::new(released),
         }),

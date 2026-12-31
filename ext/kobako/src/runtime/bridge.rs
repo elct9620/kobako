@@ -436,13 +436,13 @@ mod tests {
     fn an_interrupt_landing_as_a_yielded_block_answers_is_raised_at_the_yield() {
         let ruby = Ruby::get().unwrap();
         testing::kobako(&ruby);
-        let holding = testing::interrupted_at(&ruby, &AS_A_BLOCK_RUNS, |ruby| {
+        let hold = testing::interrupted_at(&ruby, &AS_A_BLOCK_RUNS, |ruby| {
             raised_at_a_yield(ruby, false)
         });
-        let releasing = testing::interrupted_at(&ruby, &AS_A_BLOCK_RUNS, |ruby| {
+        let release = testing::interrupted_at(&ruby, &AS_A_BLOCK_RUNS, |ruby| {
             raised_at_a_yield(ruby, true)
         });
-        for (gvl, raised) in [(":hold", holding), (":release", releasing)] {
+        for (gvl, raised) in [(":hold", hold), (":release", release)] {
             let raised = raised.and_then(Option::<String>::try_convert);
             assert_eq!(
                 raised.ok().flatten().as_deref(),

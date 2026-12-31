@@ -99,7 +99,7 @@ end
 memory = Kobako::Bench::Memory
 { "first-sandbox" => ["The first Sandbox in a process", -> { memory.first_sandbox }],
   "growth-10000" => ["10,000 more steps on one Sandbox", -> { memory.growth(10_000) }],
-  "holding-1mib" => ["A 1 MiB less 1 KiB result kept", -> { memory.holding((1024 * 1024) - 1024) }] }
+  "holding-1mib" => ["A 1 MiB less 1 KiB result kept", -> { memory.result((1024 * 1024) - 1024) }] }
   .each do |name, (title, read)|
   Kobako::Bench.row(
     id: "headline/h3-memory-#{name}", title:, unit: "memory added",

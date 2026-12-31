@@ -277,9 +277,9 @@ mod tests {
         let (work, _) = fs.tempname().expect("the workdir must name a change");
         work.do_mkdir("dir").expect("the directory must be made");
         let dir = work.open_dir("dir").expect("the directory must open");
-        let held = dir.dentry().inode_lock().expect("the lock must be taken");
+        let guard = dir.dentry().inode_lock().expect("the lock must be taken");
         let hidden = fs.cleanup_and_whiteout(&dir, "name");
-        drop(held);
+        drop(guard);
         let left = work.entries().expect("the workdir must list");
         let left: Vec<_> = left.into_iter().map(|entry| entry.name).collect();
         assert_eq!(

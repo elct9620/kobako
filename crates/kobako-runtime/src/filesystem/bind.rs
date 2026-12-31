@@ -1131,16 +1131,16 @@ mod tests {
                 read: true,
                 ..OpenHow::default()
             };
-            let held = filp_open(&Arc::default(), &root, "dir/file.txt", &how)
+            let file = filp_open(&Arc::default(), &root, "dir/file.txt", &how)
                 .unwrap_or_else(|_| panic!("the file must open"));
-            let file = host.0.join("dir/file.txt");
-            fs::remove_file(&file).expect("the host removes the file");
-            fs::write(&file, "y").expect("the host makes another");
-            let other_before = host_modified(&file);
-            let answer = do_utimes_fd(&Arc::default(), held.path(), &set_modified());
-            let held_time = held.getattr().ok().and_then(|stat| stat.mtime);
+            let path = host.0.join("dir/file.txt");
+            fs::remove_file(&path).expect("the host removes the file");
+            fs::write(&path, "y").expect("the host makes another");
+            let other_before = host_modified(&path);
+            let answer = do_utimes_fd(&Arc::default(), file.path(), &set_modified());
+            let mtime = file.getattr().ok().and_then(|stat| stat.mtime);
             assert_eq!(
-                (answer, held_time, host_modified(&file) == other_before),
+                (answer, mtime, host_modified(&path) == other_before),
                 (Ok(()), Some(moment()), true),
                 "a time set through a Bind's descriptor must reach the file it holds, and leave what \
              took its name"
@@ -1537,7 +1537,7 @@ mod tests {
             directory: true,
             ..OpenHow::default()
         };
-        let Ok(held) = vfs::kern_path::filp_open(&cred, &root, "held", &directory) else {
+        let Ok(dir) = vfs::kern_path::filp_open(&cred, &root, "held", &directory) else {
             panic!("the directory must open");
         };
         let read = OpenHow {
@@ -1550,7 +1550,7 @@ mod tests {
         );
         fs::rename(host.0.join("held"), host.0.join("moved")).expect("the host must move it");
         assert!(
-            vfs::vfs_fstatat(&cred, held.path(), "f", false).is_ok(),
+            vfs::vfs_fstatat(&cred, dir.path(), "f", false).is_ok(),
             "vfs::vfs_fstatat through a directory held open beneath a Bind, once a walk passed \
              the bound and the host moved it, must still reach the directory it opened"
         );
@@ -1582,13 +1582,13 @@ mod tests {
         let Ok(opened) = vfs::kern_path::filp_open(&Arc::default(), &root, "a", &how) else {
             panic!("the directory must open");
         };
-        let held = opened.path();
+        let path = opened.path();
         fs::rename(host.0.join("a"), host.0.join("moved")).expect("the host must move it");
         fs::create_dir(host.0.join("a")).expect("the host must remake it");
         vfs::filename_rmdir(&Arc::default(), &root, "a").expect("the new directory must go");
         assert_eq!(
             (
-                vfs::filename_mkdirat(&Arc::default(), held, "made"),
+                vfs::filename_mkdirat(&Arc::default(), path, "made"),
                 host.0.join("moved/made").is_dir()
             ),
             (Ok(()), true),
@@ -1676,7 +1676,7 @@ mod tests {
             directory: true,
             ..OpenHow::default()
         };
-        let Ok(_held) = vfs::kern_path::filp_open(&cred, &root, "a/d", &directory) else {
+        let Ok(_dir) = vfs::kern_path::filp_open(&cred, &root, "a/d", &directory) else {
             panic!("a/d must open");
         };
         fs::rename(host.0.join("a"), host.0.join("refused/a")).expect("the host must move a");
@@ -1841,7 +1841,7 @@ mod tests {
             directory: true,
             ..OpenHow::default()
         };
-        let Ok(_held) = vfs::kern_path::filp_open(&Arc::default(), &root, "a", &directory) else {
+        let Ok(_dir) = vfs::kern_path::filp_open(&Arc::default(), &root, "a", &directory) else {
             panic!("a must open");
         };
         fs::rename(host.0.join("a"), host.0.join("aside")).expect("the host must move a");
@@ -2336,9 +2336,9 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn a_directory_answers_a_host_file_held_without_sharing_as_permission_denied() {
-        let held = windows_sys::Win32::Foundation::ERROR_SHARING_VIOLATION.cast_signed();
+        let code = windows_sys::Win32::Foundation::ERROR_SHARING_VIOLATION.cast_signed();
         assert_eq!(
-            to_error(io::Error::from_raw_os_error(held)),
+            to_error(io::Error::from_raw_os_error(code)),
             Errno::PermissionDenied,
             "a Windows host file another process holds without sharing must fail through a \
              Bind as permission denied, as wasmtime-wasi answers it, not as an unnamed failure"

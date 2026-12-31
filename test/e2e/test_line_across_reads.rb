@@ -38,19 +38,19 @@ class TestE2ELineAcrossReads < Minitest::Test
   READ_SOCKET = <<~RUBY
     socket = TCPSocket.new("127.0.0.1", %<port>d)
     socket.write("\\r\\n")
-    socket.ungetbyte(%<held>p)
+    socket.ungetbyte(%<prefix>p)
     socket.readlines(%<separator>p)
   RUBY
 
   # @behavior FL-117
   def test_a_socket_line_ends_where_its_separator_does_across_reads
-    SOCKET_LINES.each do |separator, (held, sent)|
+    SOCKET_LINES.each do |separator, (prefix, sent)|
       value = with_answering_peers(sent) do |port, mock|
-        loopback_sandbox(port, network: mock).eval(format(READ_SOCKET, port:, held:, separator:)).value
+        loopback_sandbox(port, network: mock).eval(format(READ_SOCKET, port:, prefix:, separator:)).value
       end
 
-      assert_equal crubys_lines(held + sent, [separator]), value,
-                   "readlines(#{separator.inspect}) of a socket must answer CRuby's lines where #{held.inspect} " \
+      assert_equal crubys_lines(prefix + sent, [separator]), value,
+                   "readlines(#{separator.inspect}) of a socket must answer CRuby's lines where #{prefix.inspect} " \
                    "was put back before #{sent.inspect} came"
     end
   end

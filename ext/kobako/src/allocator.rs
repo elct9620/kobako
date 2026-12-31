@@ -95,9 +95,9 @@ mod tests {
         let _: bool = ruby.eval("GC.disable").unwrap();
         let before = bytes_ruby_counts(&ruby);
 
-        let (held, unreported) = std::thread::spawn(|| {
-            let held = black_box(Vec::<u8>::with_capacity(LARGE));
-            (held, UNREPORTED_BYTES.load(Ordering::Relaxed))
+        let (allocation, unreported) = std::thread::spawn(|| {
+            let allocation = black_box(Vec::<u8>::with_capacity(LARGE));
+            (allocation, UNREPORTED_BYTES.load(Ordering::Relaxed))
         })
         .join()
         .unwrap();
@@ -114,7 +114,7 @@ mod tests {
             "the next allocation on a Thread of Ruby's must report the {LARGE} bytes another \
              thread allocated; GC.stat(:malloc_increase_bytes) grew by {counted}"
         );
-        drop(held);
+        drop(allocation);
         let _: bool = ruby.eval("GC.enable").unwrap();
     }
 }

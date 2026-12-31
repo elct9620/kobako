@@ -29,12 +29,12 @@ class TestTransportDispatchHandles < Minitest::Test
   # must not ask what the answer holds about itself.
   # @behavior T-001
   def test_map_holding_a_basic_object_is_wrapped_as_handle
-    held = { bare: BasicObject.new }
-    @registry.bind("Factory::Bare", -> { held })
+    map = { bare: BasicObject.new }
+    @registry.bind("Factory::Bare", -> { map })
 
     answer = reify(dispatch(call_for("Factory::Bare", "call", [], {})))
 
-    assert_same held, @handles.fetch(answer.payload.id),
+    assert_same map, @handles.fetch(answer.payload.id),
                 "a Service answering a map holding a BasicObject through Dispatcher.dispatch must " \
                 "cross as a Handle to that map"
   end

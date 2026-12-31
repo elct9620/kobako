@@ -23,7 +23,7 @@ class TestE2ENarrowedReference < Minitest::Test
     sandbox.bind("Vault::Open", -> { sealed })
     sandbox.bind("Vault::Keep", ->(item) { received << item })
 
-    answer = sandbox.eval("held = Vault::Open.call; Vault::Keep.call(held); held").value
+    answer = sandbox.eval("vault = Vault::Open.call; Vault::Keep.call(vault); vault").value
 
     assert_equal [sealed, [sealed]], [answer, received],
                  "an object narrowed to nothing must still be held by the guest, arrive as itself " \

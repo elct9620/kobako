@@ -439,11 +439,11 @@ mod tests {
     /// Whether a run whose guest does nothing held something for its caller.
     fn held_by_an_empty_run(ruby: &Ruby) -> bool {
         let waiting_runs = Arc::default();
-        let (_, held, _) = run(ruby, true, &waiting_runs, || {
+        let (_, interrupt, _) = run(ruby, true, &waiting_runs, || {
             Ok(|| AS_THE_GUEST_ENDS.reach())
         })
         .expect("a run whose guest does nothing ends");
-        held.is_some()
+        interrupt.is_some()
     }
 
     // @behavior S-279
@@ -451,10 +451,10 @@ mod tests {
     fn an_interrupt_landing_as_a_run_ends_is_held_for_its_caller() {
         let ruby = Ruby::get().unwrap();
         testing::kobako(&ruby);
-        let held = testing::interrupted_at(&ruby, &AS_THE_GUEST_ENDS, held_by_an_empty_run)
+        let answer = testing::interrupted_at(&ruby, &AS_THE_GUEST_ENDS, held_by_an_empty_run)
             .and_then(bool::try_convert);
         assert_eq!(
-            held.ok(),
+            answer.ok(),
             Some(true),
             "a Thread#raise landing after a run's guest ended and before its caller takes the \
              GVL back must be held for the caller to raise, not raised while the run settles"

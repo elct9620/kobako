@@ -871,14 +871,14 @@ mod tests {
         use std::sync::mpsc;
         let mut file = open_one(|| Box::new(ListsNothing));
         let dentry = file.path.dentry().clone();
-        let (held, holding) = mpsc::channel();
+        let (lock_tx, lock_rx) = mpsc::channel();
         let (release, releasing) = mpsc::channel::<()>();
         let owner = std::thread::spawn(move || {
-            let _held = dentry.inode_lock().expect("the lock is free");
-            held.send(()).ok();
+            let _guard = dentry.inode_lock().expect("the lock is free");
+            lock_tx.send(()).ok();
             releasing.recv_timeout(crate::sched::testing::MAX_WAIT).ok();
         });
-        holding
+        lock_rx
             .recv_timeout(crate::sched::testing::MAX_WAIT)
             .expect("the other thread must hold the lock");
         let waits = crate::sched::testing::count_waits();

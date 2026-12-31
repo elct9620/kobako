@@ -331,10 +331,10 @@ mod tests {
         let sb = SuperBlock::new(Tmpfs::new()).expect("the instance must stand");
         let owner = FidOwner;
         let (cache, _dentry) = keep_one_directory(&owner, &sb);
-        let held_dentry = sb.dentries().alloc_pseudo();
-        let held = host_dir();
-        cache.put(&owner, &held_dentry, &held);
-        let _held = OpenDirFid::hold(&held_dentry, held);
+        let dentry = sb.dentries().alloc_pseudo();
+        let host_dir = host_dir();
+        cache.put(&owner, &dentry, &host_dir);
+        let _fid = OpenDirFid::hold(&dentry, host_dir);
         let mut refused = true;
         let answer = cache.open(|| {
             if std::mem::take(&mut refused) {
@@ -343,7 +343,7 @@ mod tests {
                 Ok(())
             }
         });
-        let listed = OpenDirFid::get(&held_dentry).map(|dir| dir.entries().is_ok());
+        let listed = OpenDirFid::get(&dentry).map(|dir| dir.entries().is_ok());
         assert_eq!(
             (answer, cache.len(), listed),
             (Ok(()), 0, Some(true)),

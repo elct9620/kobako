@@ -449,7 +449,7 @@ mod tests {
     ) -> impl FnOnce() -> Result<(), DownError> + Send + 'static {
         let (rwsem, order) = (rwsem.clone(), order.clone());
         move || {
-            let _held = if exclusive {
+            let _guard = if exclusive {
                 rwsem.down_write()?
             } else {
                 rwsem.down_read()?
@@ -472,13 +472,13 @@ mod tests {
     fn a_writer_goes_ahead_of_readers_arriving_after_it() {
         let rwsem: Arc<RwSemaphore> = Arc::default();
         let order = Order::default();
-        let held = rwsem.down_read().expect("the first reader holds it");
+        let guard = rwsem.down_read().expect("the first reader holds it");
         let writer = thread::spawn(bound_to_max_wait(note(&rwsem, true, &order, "writer")));
         wait_until_queued(&rwsem, 1);
         let reader = thread::spawn(bound_to_max_wait(note(&rwsem, false, &order, "reader")));
         wait_until_queued(&rwsem, 2);
         let again = rwsem.down_read().map(drop);
-        drop(held);
+        drop(guard);
         let answers = (join("the writer", writer), join("the reader", reader));
         assert_eq!(
             (
@@ -501,13 +501,13 @@ mod tests {
     #[test]
     fn a_reader_takes_a_free_directory_past_a_writer_waiting_for_it() {
         let rwsem: Arc<RwSemaphore> = Arc::default();
-        let held = rwsem.down_write().expect("the owner holds it");
+        let guard = rwsem.down_write().expect("the owner holds it");
         let writer = Asker::spawn(true, {
             let rwsem = rwsem.clone();
             move || rwsem.down_write().map(drop)
         });
         writer.wait_stopped("the writer stopping as a signal wakes it");
-        drop(held);
+        drop(guard);
         let reader = within_max_wait(|| rwsem.down_read().map(drop));
         writer.go_on();
         assert_eq!(
@@ -523,14 +523,14 @@ mod tests {
     fn a_release_with_a_reader_first_lets_every_waiting_reader_in() {
         let rwsem: Arc<RwSemaphore> = Arc::default();
         let order = Order::default();
-        let held = rwsem.down_write().expect("the owner holds it");
+        let guard = rwsem.down_write().expect("the owner holds it");
         let first = thread::spawn(bound_to_max_wait(note(&rwsem, false, &order, "reader")));
         wait_until_queued(&rwsem, 1);
         let writer = thread::spawn(bound_to_max_wait(note(&rwsem, true, &order, "writer")));
         wait_until_queued(&rwsem, 2);
         let last = thread::spawn(bound_to_max_wait(note(&rwsem, false, &order, "reader")));
         wait_until_queued(&rwsem, 3);
-        drop(held);
+        drop(guard);
         let answers = (
             join("the first reader", first),
             join("the writer", writer),
@@ -549,12 +549,12 @@ mod tests {
     fn a_waiter_past_its_time_is_handed_the_directory() {
         let rwsem: Arc<RwSemaphore> = Arc::default();
         let order = Order::default();
-        let held = rwsem.down_write().expect("the owner holds it");
+        let guard = rwsem.down_write().expect("the owner holds it");
         let first = Asker::spawn(false, note(&rwsem, true, &order, "first"));
         wait_until("the first waiter being handed it", || rwsem.handed_off());
         first.task.signal();
         first.wait_stopped("the first waiter stopping as a signal wakes it");
-        drop(held);
+        drop(guard);
         let tried = (
             rwsem.down_write_trylock().is_some(),
             rwsem.down_read_trylock().is_some(),
@@ -583,7 +583,7 @@ mod tests {
     fn a_waiter_leaving_with_the_handoff_passes_it_on() {
         let rwsem: Arc<RwSemaphore> = Arc::default();
         let order = Order::default();
-        let held = rwsem.down_write().expect("the owner holds it");
+        let guard = rwsem.down_write().expect("the owner holds it");
         let first = Asker::spawn(false, note(&rwsem, true, &order, "first"));
         wait_until("the first waiter being handed it", || rwsem.handed_off());
         let behind = Asker::spawn(true, note(&rwsem, true, &order, "behind"));
@@ -591,7 +591,7 @@ mod tests {
         first.task.interrupt();
         let left = first.join("the first waiter");
         wait_until_queued(&rwsem, 1);
-        drop(held);
+        drop(guard);
         let later = thread::spawn(bound_to_max_wait(note(&rwsem, true, &order, "later")));
         wait_until_queued(&rwsem, 2);
         behind.go_on();
@@ -616,12 +616,12 @@ mod tests {
     fn a_waiter_granted_as_it_is_interrupted_lets_the_directory_go() {
         let rwsem: Arc<RwSemaphore> = Arc::default();
         let order = Order::default();
-        let held = rwsem.down_write().expect("the owner holds it");
+        let guard = rwsem.down_write().expect("the owner holds it");
         let first = thread::spawn(bound_to_max_wait(note(&rwsem, false, &order, "first")));
         wait_until_queued(&rwsem, 1);
         let granted = Asker::spawn(true, note(&rwsem, false, &order, "granted"));
         granted.wait_stopped("the reader behind stopping as a signal wakes it");
-        drop(held);
+        drop(guard);
         let first = join("the first reader", first);
         granted.task.interrupt();
         granted.go_on();
@@ -670,12 +670,12 @@ mod tests {
     #[test]
     fn an_interruptible_wait_ends_for_a_signal_that_is_not_fatal() {
         let rwsem: Arc<RwSemaphore> = Arc::default();
-        let held = rwsem.down_write().expect("the owner holds it");
+        let guard = rwsem.down_write().expect("the owner holds it");
         let (task, answers, asker) = ask_twice_interruptible(&rwsem, false);
         wait_until_queued(&rwsem, 1);
         task.signal();
         let (first, again) = (next_answer(&answers), next_answer(&answers));
-        drop(held);
+        drop(guard);
         join("the asking thread", asker);
         assert_eq!(
             (first, again),
@@ -689,13 +689,13 @@ mod tests {
     #[test]
     fn a_wait_made_again_past_a_taken_signal_holds_the_directory() {
         let rwsem: Arc<RwSemaphore> = Arc::default();
-        let held = rwsem.down_write().expect("the owner holds it");
+        let guard = rwsem.down_write().expect("the owner holds it");
         let (task, answers, asker) = ask_twice_interruptible(&rwsem, true);
         wait_until_queued(&rwsem, 1);
         task.signal();
         let first = next_answer(&answers);
         wait_until_queued(&rwsem, 1);
-        drop(held);
+        drop(guard);
         let again = next_answer(&answers);
         join("the asking thread", asker);
         assert_eq!(

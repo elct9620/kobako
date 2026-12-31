@@ -22,9 +22,9 @@ class TestE2EInterruptedRun < Minitest::Test
     rescue Timeout::Error
       print "interrupted "
     end
-    held = Kobako::Sandbox.new(wasm_path: ENV.fetch("KOBAKO_WASM"))
-    held.bind("Host::Answer", -> { 41 })
-    print held.eval("Host::Answer.call + 1").value
+    sandbox = Kobako::Sandbox.new(wasm_path: ENV.fetch("KOBAKO_WASM"))
+    sandbox.bind("Host::Answer", -> { 41 })
+    print sandbox.eval("Host::Answer.call + 1").value
   RUBY
 
   # @behavior S-207

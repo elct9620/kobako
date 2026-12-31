@@ -21,15 +21,17 @@ class TestE2ENetworkSocketNonblock < Minitest::Test
     socket.write("\\r\\n")
     IO.select([socket])
     buffer = +"zz"
-    held = [socket.gets, outcome.call { socket.recv_nonblock(10) }, socket.read_nonblock(1, buffer), buffer,
-            outcome.call { IO.select([socket], nil, nil, -1) }]
+    rbuf_answers = [
+      socket.gets, outcome.call { socket.recv_nonblock(10) }, socket.read_nonblock(1, buffer), buffer,
+      outcome.call { IO.select([socket], nil, nil, -1) }
+    ]
     rest = socket.read_nonblock(10)
     IO.select([socket])
     ended = [
       outcome.call { socket.read_nonblock(10) }, socket.read_nonblock(10, exception: false),
       socket.recv_nonblock(10)
     ]
-    [before, held, rest, ended]
+    [before, rbuf_answers, rest, ended]
   RUBY
 
   READ_ANSWERS = [

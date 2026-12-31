@@ -633,10 +633,10 @@ mod tests {
         let armed: Vec<Timer> = (0..3)
             .map(|_| reactor.wake_at(later, waker.clone()))
             .collect();
-        let held = timers_of(&reactor, &waker);
+        let timers = timers_of(&reactor, &waker);
         drop(armed);
         assert_eq!(
-            (held, timers_of(&reactor, &waker)),
+            (timers, timers_of(&reactor, &waker)),
             (1, 0),
             "a waker asked to be woken three times must hold one timer, the newest, and none \
              once its timers drop"

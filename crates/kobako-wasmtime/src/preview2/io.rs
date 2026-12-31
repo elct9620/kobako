@@ -1167,13 +1167,13 @@ mod tests {
         let first = call::<(i64,), (i32,)>(&mut store, &instance, "subscribe", (0,));
         let guest = store.data_mut();
         let capacity = wasmtime::component::ResourceTable::new().max_capacity();
-        let held = (1..capacity)
+        let count = (1..capacity)
             .map(|_| guest.subscribe_duration(0))
             .take_while(Result::is_ok)
             .count();
         let past = guest.subscribe_duration(0);
         assert_eq!(
-            (first.is_ok(), held, past.is_err()),
+            (first.is_ok(), count, past.is_err()),
             (true, capacity - 4, true),
             "subscribe-duration with no memory limit and the open file limit filled by the \
              standard streams must hand out pollables until the table, the three streams \

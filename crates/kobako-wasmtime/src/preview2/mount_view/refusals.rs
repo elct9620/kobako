@@ -248,14 +248,14 @@ fn open_flagged(path: &str, open_flags: OpenFlags) -> (Result<(), ErrorCode>, Ve
     let answer = Guest::new(&[mounted(tmpfs.clone(), Access::ReadWrite)])
         .open(path, open_flags, DescriptorFlags::READ)
         .map(drop);
-    let held = host_entries(&tmpfs).expect("the root must list");
-    (answer, held)
+    let names = host_entries(&tmpfs).expect("the root must list");
+    (answer, names)
 }
 
 // @behavior RT-092
 #[test]
 fn an_open_of_a_directory_answers_its_other_flags_as_linux_does() {
-    let held = vec!["file.txt".to_string()];
+    let names = vec!["file.txt".to_string()];
     assert_eq!(
         (
             open_flagged("new.txt/", OpenFlags::DIRECTORY | OpenFlags::CREATE),
@@ -263,9 +263,9 @@ fn an_open_of_a_directory_answers_its_other_flags_as_linux_does() {
             open_flagged("file.txt", OpenFlags::DIRECTORY),
         ),
         (
-            (Err(ErrorCode::Invalid), held.clone()),
-            (Err(ErrorCode::NotDirectory), held.clone()),
-            (Err(ErrorCode::NotDirectory), held)
+            (Err(ErrorCode::Invalid), names.clone()),
+            (Err(ErrorCode::NotDirectory), names.clone()),
+            (Err(ErrorCode::NotDirectory), names)
         ),
         "open-at with the directory open-flag beneath a Mount through wasi:filesystem must \
          answer invalid with create and not-directory for a file, and make nothing, as Linux does"

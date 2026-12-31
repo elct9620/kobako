@@ -2784,13 +2784,13 @@ mod tests {
                 ..OpenHow::default()
             },
         );
-        let held = vfs::kern_path::filp_open(&cred, &root, "file", &read)
+        let file = vfs::kern_path::filp_open(&cred, &root, "file", &read)
             .unwrap_or_else(|_| panic!("the file must open"));
         vfs::filename_unlinkat(&cred, &root, "file").expect("the file must be removed");
         drop(vfs::kern_path::filp_open(&cred, &root, "file", &create));
         let answer = vfs::do_utimes_fd(
             &cred,
-            held.path(),
+            file.path(),
             &Iattr::for_times(None, Some(crate::vfs::SetTime::Now)),
         );
         assert_eq!(
@@ -2826,14 +2826,14 @@ mod tests {
             read: true,
             ..OpenHow::default()
         };
-        let held = vfs::kern_path::filp_open(&cred, &root, "d/f", &read)
+        let file = vfs::kern_path::filp_open(&cred, &root, "d/f", &read)
             .unwrap_or_else(|_| panic!("the file must open"));
         vfs::filename_unlinkat(&cred, &root, "d/f").expect("the file must be removed");
         vfs::filename_rmdir(&cred, &root, "d").expect("the directory must be removed");
         vfs::filename_mkdirat(&cred, &root, "d").expect("the directory must be made again");
         let answer = vfs::do_utimes_fd(
             &cred,
-            held.path(),
+            file.path(),
             &Iattr::for_times(None, Some(crate::vfs::SetTime::Now)),
         );
         assert_eq!(
@@ -2912,10 +2912,10 @@ mod tests {
             directory: true,
             ..OpenHow::default()
         };
-        let Ok(held) = vfs::kern_path::filp_open(&cred, &root, "d/e", &read_dir) else {
+        let Ok(dir) = vfs::kern_path::filp_open(&cred, &root, "d/e", &read_dir) else {
             panic!("the directory must open");
         };
-        let inode = held
+        let inode = dir
             .path()
             .dentry()
             .inode()
@@ -3064,7 +3064,7 @@ mod tests {
         let work =
             vfs::lookup_one_unlocked(&cred, &upper, upper.root().expect(vfs::MADE_ROOT), "work")
                 .expect("the upper must hold the workdir");
-        let held = work.inode_lock().expect("the workdir's lock must be taken");
+        let guard = work.inode_lock().expect("the workdir's lock must be taken");
         let write = OpenHow {
             write: true,
             ..OpenHow::default()
@@ -3082,7 +3082,7 @@ mod tests {
                 waits.load(Ordering::SeqCst) > 0 || removing.is_finished()
             });
             let opened = vfs::kern_path::filp_open(&cred, &root, "d/f", &write).map(drop);
-            drop(held);
+            drop(guard);
             (opened, join_scoped("the removal", removing))
         });
         assert_eq!(
@@ -3143,12 +3143,12 @@ mod tests {
         let root = upper.root().expect(crate::vfs::MADE_ROOT);
         let dir = crate::vfs::lookup_one_unlocked(&Arc::default(), upper, root, "upper")
             .expect("the upper must hold its directory");
-        let held = Arc::new(Mutex::new(None));
+        let guard = Arc::new(Mutex::new(None));
         super::testing::on_landed({
-            let held = held.clone();
-            move || *held.lock().unwrap() = dir.inode_lock().ok()
+            let guard = guard.clone();
+            move || *guard.lock().unwrap() = dir.inode_lock().ok()
         });
-        held
+        guard
     }
 
     // @behavior FS-248
@@ -3156,9 +3156,9 @@ mod tests {
     fn a_directory_copied_up_as_its_run_stops_still_takes_changes() {
         let upper = Filesystem::new(Tmpfs::new()).expect("the instance must stand");
         let view = over_a_lower_dir(&upper);
-        let held = hold_the_upper_once_landed(&upper);
+        let guard = hold_the_upper_once_landed(&upper);
         let first = write(&view, "a/first", b"x");
-        held.lock().unwrap().take();
+        guard.lock().unwrap().take();
         assert_eq!(
             (first, write(&view, "a/next", b"x")),
             (Ok(()), Ok(())),
@@ -3175,9 +3175,9 @@ mod tests {
         view.vfs_unlink("a/f").expect("the file must be removed");
         view.vfs_rmdir("a").expect("the directory must be removed");
         view.vfs_mkdir("b").expect("the directory must be made");
-        let held = hold_the_upper_once_landed(&upper);
+        let guard = hold_the_upper_once_landed(&upper);
         let moved = view.rename("b", &view, "a");
-        held.lock().unwrap().take();
+        guard.lock().unwrap().take();
         assert_eq!(
             (moved, view.vfs_mkdir("b")),
             (Ok(()), Ok(())),
@@ -3372,13 +3372,13 @@ mod tests {
             directory: true,
             ..OpenHow::default()
         };
-        let Ok(held) = vfs::kern_path::filp_open(&cred, &root, "held", &directory) else {
+        let Ok(dir) = vfs::kern_path::filp_open(&cred, &root, "held", &directory) else {
             panic!("the directory must open");
         };
         vfs::vfs_fstatat(&cred, &root, &vec!["d"; 100].join("/"), false)
             .unwrap_or_else(|_| panic!("the deep directory must stand"));
         std::fs::rename(host.join("held"), host.join("moved")).expect("the host must move it");
-        let reached = vfs::vfs_fstatat(&cred, held.path(), "f", false);
+        let reached = vfs::vfs_fstatat(&cred, dir.path(), "f", false);
         assert!(
             reached.is_ok(),
             "vfs::vfs_fstatat through an Overlay directory held open over a Bind Layer, once a \

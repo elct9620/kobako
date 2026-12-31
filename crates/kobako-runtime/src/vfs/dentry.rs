@@ -1378,10 +1378,10 @@ mod tests {
         let dentry = negative(&dentries, &make_dir_root(&dentries), "gone");
         dentries.unhash(&dentry);
         dentries.retain(&dentry);
-        let held = Arc::downgrade(&dentry);
+        let weak = Arc::downgrade(&dentry);
         drop(dentry);
         assert!(
-            held.upgrade().is_none(),
+            weak.upgrade().is_none(),
             "Dentries::retain of a dentry Dentries::unhash let go of must not keep it, as \
              retain_dentry refuses an unhashed one"
         );
@@ -1435,11 +1435,11 @@ mod tests {
         let mid = negative(&dentries, &x, "mid");
         let b = negative(&dentries, &mid, "b");
         let leaf = negative(&dentries, &b, "leaf");
-        let held = Arc::strong_count(&mid);
+        let before = Arc::strong_count(&mid);
         let reading = mid.state();
         let asking = thread::spawn(move || leaf.path_raw());
         wait_until("the path's read reaching the directory above b", || {
-            Arc::strong_count(&mid) > held
+            Arc::strong_count(&mid) > before
         });
         dentries.move_dentry(&b, &target(&dentries, &y, "b"));
         dentries.move_dentry(&x, &target(&dentries, &root, "z"));
@@ -1465,14 +1465,14 @@ mod tests {
         let parent = negative(&dentries, &dir, "parent");
         let gate = negative(&dentries, &parent, "gate");
         dentries.retain(&negative(&dentries, &gate, "leaf"));
-        let held = Arc::strong_count(&gate);
+        let before = Arc::strong_count(&gate);
         let asking = gate.state();
         let shrinking = {
             let dentries = dentries.clone();
             thread::spawn(move || dentries.shrink_dcache_parent(&dir))
         };
         wait_until("the shrink asking what stands above the leaf", || {
-            Arc::strong_count(&gate) > held
+            Arc::strong_count(&gate) > before
         });
         let keeping = {
             let parent = parent.clone();

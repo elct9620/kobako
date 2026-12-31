@@ -234,7 +234,7 @@ mod tests {
             write: true,
             ..Default::default()
         };
-        let mut held =
+        let mut file =
             crate::vfs::kern_path::filp_open(&cred, &Path::root(guarded.mnt()), "p/f", &write)
                 .unwrap_or_else(|_| panic!("the file must open"));
         let root = Path::root(plain.mnt());
@@ -247,7 +247,7 @@ mod tests {
         )
         .expect("the move must land");
         assert_eq!(
-            held.truncate(0),
+            file.truncate(0),
             Ok(()),
             "File::truncate of a file opened to write beneath a Policy, moved since to where the \
              Policy refuses changes, must follow what the Policy allowed as it opened"
@@ -310,7 +310,7 @@ mod tests {
             directory: true,
             ..Default::default()
         };
-        let held = crate::vfs::kern_path::filp_open(&cred, &root, &format!("c0/{deep}"), &how)
+        let dir = crate::vfs::kern_path::filp_open(&cred, &root, &format!("c0/{deep}"), &how)
             .unwrap_or_else(|_| panic!("the directory must open"));
         crate::vfs::filename_renameat2(
             &Arc::default(),
@@ -320,7 +320,7 @@ mod tests {
             &format!("c1/{deep}/z"),
         )
         .expect("the move must land");
-        crate::vfs::filename_mkdirat(&cred, held.path(), "made")
+        crate::vfs::filename_mkdirat(&cred, dir.path(), "made")
     }
 
     // Linux's walk sets no limit on where a directory stands, so a walk
@@ -407,9 +407,9 @@ mod tests {
             directory: true,
             ..Default::default()
         };
-        let held = crate::vfs::kern_path::filp_open(&cred, &Path::root(guarded.mnt()), "p/d", &how)
+        let dir = crate::vfs::kern_path::filp_open(&cred, &Path::root(guarded.mnt()), "p/d", &how)
             .unwrap_or_else(|_| panic!("the directory must open"));
-        (cred, held, plain, WalkGuard::new([&guarded]))
+        (cred, dir, plain, WalkGuard::new([&guarded]))
     }
 
     // The ask of `revalidate` and a move through the other Mount meet only if
@@ -424,9 +424,9 @@ mod tests {
         let hook = Arc::new(PausesRevalidate::default());
         let filesystem = Filesystem::new(Wrap::new(Arc::new(tmpfs), hook.clone()))
             .expect("the instance must stand");
-        let (cred, held, plain, guard) = held_beneath_a_policy(filesystem);
+        let (cred, dir, plain, guard) = held_beneath_a_policy(filesystem);
         *hook.reached.lock().expect("the sender") = Some(reached);
-        let start = held.path().clone();
+        let start = dir.path().clone();
         let first = std::thread::scope(|scope| {
             let first = scope.spawn(|| guard.check(&start));
             asked
@@ -442,9 +442,9 @@ mod tests {
         });
         assert!(
             first.is_ok()
-                && guard.check(held.path()).is_ok()
-                && crate::vfs::vfs_fstatat(&cred, held.path(), "f", false).is_ok()
-                && held.path().dentry().path_raw() == "/q/d",
+                && guard.check(dir.path()).is_ok()
+                && crate::vfs::vfs_fstatat(&cred, dir.path(), "f", false).is_ok()
+                && dir.path().dentry().path_raw() == "/q/d",
             "WalkGuard::check of a directory moved by another Mount while revalidate is asked, \
              beneath a Policy, must let a call through both then and afterwards, at /q/d"
         );
@@ -513,11 +513,11 @@ mod tests {
         });
         let filesystem = Filesystem::new(Wrap::new(Arc::new(tmpfs), hook.clone()))
             .expect("the instance must stand");
-        let (_cred, held, plain, guard) = held_beneath_a_policy(filesystem);
+        let (_cred, dir, plain, guard) = held_beneath_a_policy(filesystem);
         hook.plain.set(Path::root(plain.mnt())).ok();
         hook.guarding.set(std::thread::current().id()).ok();
         assert_eq!(
-            (guard.check(held.path()), hook.moved.load(Ordering::SeqCst)),
+            (guard.check(dir.path()), hook.moved.load(Ordering::SeqCst)),
             (Err(Errno::WouldBlock), 1),
             "WalkGuard::check of a directory another Mount moves while it is asked, beneath a \
              Policy, must answer EAGAIN from the pass that met the move"

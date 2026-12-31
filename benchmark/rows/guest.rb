@@ -22,12 +22,12 @@ empty = { step: code_mode.call("nil") }
 # calls outweigh the spread of passing them all in.
 { 1_000 => 100, 10_000 => 20 }.each do |count, iterations|
   users = nil
-  held = -> { users ||= guest.users(count) }
+  handles = -> { users ||= guest.users(count) }
   Kobako::Bench.row(
     id: "micro/handle-call-held-#{count}-k#{count}", title: "A call on a Handle, #{count} Handles held",
     unit: "time per call", iterations:, sandbox: guest.method(:handle_sandbox),
-    step: ->(sandbox) { sandbox.run(:Call, count, *held.call) },
-    minus: { step: ->(sandbox) { sandbox.run(:Hold, *held.call) } }, per: count
+    step: ->(sandbox) { sandbox.run(:Call, count, *handles.call) },
+    minus: { step: ->(sandbox) { sandbox.run(:Hold, *handles.call) } }, per: count
   )
 end
 

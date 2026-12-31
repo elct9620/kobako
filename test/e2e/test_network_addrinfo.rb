@@ -20,8 +20,8 @@ class TestE2ENetworkAddrinfo < Minitest::Test
     tests = %i[ipv4_loopback? ipv4_private? ipv4_multicast? ipv6_loopback? ipv6_unspecified? ipv6_linklocal?
                ipv6_sitelocal? ipv6_unique_local? ipv6_multicast? ipv6_v4mapped? ipv6_v4compat? ipv6_mc_linklocal?
                ipv6_mc_global?]
-    held = %w[127.1.2.3 172.16.0.1 224.0.0.1 :: fe80::1 fec0::1 ff02::1 ::ffff:1.2.3.4 ::1.2.3.4 fc00::1 ff0e::1]
-    predicates = held.map { |host| tests.select { |test| Addrinfo.ip(host).public_send(test) } }
+    hosts = %w[127.1.2.3 172.16.0.1 224.0.0.1 :: fe80::1 fec0::1 ff02::1 ::ffff:1.2.3.4 ::1.2.3.4 fc00::1 ff0e::1]
+    predicates = hosts.map { |host| tests.select { |test| Addrinfo.ip(host).public_send(test) } }
     named = Addrinfo.tcp("localhost", 80)
     refused = begin
       Addrinfo.new("xx")

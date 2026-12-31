@@ -335,8 +335,8 @@ class TestE2ESandboxOpenStatus < Minitest::Test
 
   # @behavior PS-023
   def test_an_at_status_past_an_int_ends_with_its_low_byte
-    statuses = ["2**40", "2**33 + 5"].map do |held|
-      _, _, status = converse(["-e", "e = SystemExit.new; e.instance_variable_set(:@status, #{held}); raise e"])
+    statuses = ["2**40", "2**33 + 5"].map do |number|
+      _, _, status = converse(["-e", "e = SystemExit.new; e.instance_variable_set(:@status, #{number}); raise e"])
       status.exitstatus
     end
 

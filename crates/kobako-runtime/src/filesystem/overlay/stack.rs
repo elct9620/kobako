@@ -348,7 +348,7 @@ mod tests {
         let fs = OverlayFs::new(vec![lower], Some(upper)).expect("the Overlay must stack");
         let (work, temp) = fs.tempname().expect("the workdir must name a change");
         work.do_mkdir(&temp).expect("the change must be built");
-        let (held, taken) = std::sync::mpsc::channel();
+        let (lock_tx, lock_rx) = std::sync::mpsc::channel();
         let (release, released) = std::sync::mpsc::channel::<()>();
         std::thread::scope(|scope| {
             let owner = scope.spawn(move || {
@@ -356,10 +356,10 @@ mod tests {
                     .dentry()
                     .inode_lock()
                     .expect("the workdir lock must be taken");
-                held.send(()).expect("the test must wait for the lock");
+                lock_tx.send(()).expect("the test must wait for the lock");
                 released.recv().ok();
             });
-            taken.recv().expect("the owner must take the lock");
+            lock_rx.recv().expect("the owner must take the lock");
             crate::sched::testing::run_task(Some(Instant::now()), || fs.cleanup_temp(work, &temp));
             release
                 .send(())

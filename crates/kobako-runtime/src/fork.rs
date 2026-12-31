@@ -436,10 +436,10 @@ mod tests {
     #[test]
     fn a_value_made_in_another_process_is_not_handed_out() {
         let local = ProcessLocal::new();
-        local.with(|held| *held = Some(1));
+        local.with(|slot| *slot = Some(1));
         local.inherit();
         assert_eq!(
-            local.with(|held| *held),
+            local.with(|slot| *slot),
             None,
             "a ProcessLocal must hand a forked child none of what its parent made"
         );
@@ -448,9 +448,9 @@ mod tests {
     #[test]
     fn a_value_made_in_this_process_is_kept() {
         let local = ProcessLocal::new();
-        local.with(|held| *held = Some(1));
+        local.with(|slot| *slot = Some(1));
         assert_eq!(
-            local.with(|held| *held),
+            local.with(|slot| *slot),
             Some(1),
             "a ProcessLocal must keep what this process made"
         );
@@ -459,14 +459,14 @@ mod tests {
     #[test]
     fn a_value_an_ancestor_under_the_same_number_made_is_not_handed_out() {
         let local = ProcessLocal::new();
-        local.with(|held| *held = Some(1));
+        local.with(|slot| *slot = Some(1));
         let current = Pid::current();
         local.inherit_from(Pid {
             generation: current.generation.wrapping_sub(1),
             ..current
         });
         assert_eq!(
-            local.with(|held| *held),
+            local.with(|slot| *slot),
             None,
             "a ProcessLocal must hand none of what an ancestor made to a descendant that its \
              process number came round to"
@@ -477,9 +477,9 @@ mod tests {
     fn a_value_made_in_another_process_is_never_dropped() {
         let drops = Arc::new(AtomicUsize::new(0));
         let local = ProcessLocal::new();
-        local.with(|held| *held = Some(CountsDrops(drops.clone())));
+        local.with(|slot| *slot = Some(CountsDrops(drops.clone())));
         local.inherit();
-        local.with(|held| *held = Some(CountsDrops(Arc::new(AtomicUsize::new(0)))));
+        local.with(|slot| *slot = Some(CountsDrops(Arc::new(AtomicUsize::new(0)))));
         drop(local);
         assert_eq!(
             drops.load(Ordering::SeqCst),
@@ -493,7 +493,7 @@ mod tests {
     fn a_value_made_in_this_process_drops_with_it() {
         let drops = Arc::new(AtomicUsize::new(0));
         let local = ProcessLocal::new();
-        local.with(|held| *held = Some(CountsDrops(drops.clone())));
+        local.with(|slot| *slot = Some(CountsDrops(drops.clone())));
         drop(local);
         assert_eq!(
             drops.load(Ordering::SeqCst),
@@ -506,7 +506,7 @@ mod tests {
     fn threads_replacing_an_inherited_value_at_once_share_one() {
         const THREADS: usize = 8;
         let local = Arc::new(ProcessLocal::<usize>::new());
-        local.with(|held| *held = Some(100));
+        local.with(|slot| *slot = Some(100));
         local.inherit();
         let start = Arc::new(Barrier::new(THREADS));
         let threads: Vec<_> = (0..THREADS)
@@ -514,7 +514,7 @@ mod tests {
                 let (local, start) = (local.clone(), start.clone());
                 thread::spawn(move || {
                     start.wait();
-                    local.with(|held| *held.get_or_insert(0) += 1);
+                    local.with(|slot| *slot.get_or_insert(0) += 1);
                 })
             })
             .collect();
@@ -522,7 +522,7 @@ mod tests {
             thread.join().unwrap();
         }
         assert_eq!(
-            local.with(|held| *held),
+            local.with(|slot| *slot),
             Some(THREADS),
             "threads of a forked child replacing an inherited value at once must all count on \
              the one value this process puts in place"

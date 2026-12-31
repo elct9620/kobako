@@ -170,12 +170,12 @@ fn race<S: Side>(sides: Vec<S>, sequences: &[Vec<Call>]) -> (Vec<S>, Vec<Event>,
                 scope.spawn(move || {
                     start.wait();
                     let mut events = Vec::with_capacity(calls.len());
-                    let mut held = HeldKinds::default();
+                    let mut kinds = HeldKinds::default();
                     for call in calls {
                         let began = clock.fetch_add(1, Ordering::SeqCst);
                         let answer = side.run(call);
                         let ended = clock.fetch_add(1, Ordering::SeqCst);
-                        held.note(&mut side, call, &answer);
+                        kinds.note(&mut side, call, &answer);
                         events.push(Event {
                             call: call.clone(),
                             answer,
@@ -186,17 +186,17 @@ fn race<S: Side>(sides: Vec<S>, sequences: &[Vec<Call>]) -> (Vec<S>, Vec<Event>,
                     for slot in 0..SLOTS {
                         let call = Call::Fstat(slot);
                         let answer = side.run(&call);
-                        held.note(&mut side, &call, &answer);
+                        kinds.note(&mut side, &call, &answer);
                     }
-                    (side, events, held.changed)
+                    (side, events, kinds.changed)
                 })
             })
             .collect();
         for thread in threads {
-            let (side, done, held) = thread.join().expect("a racing thread must not panic");
+            let (side, done, changes) = thread.join().expect("a racing thread must not panic");
             left.push(side);
             events.extend(done);
-            changed.extend(held);
+            changed.extend(changes);
         }
     });
     (left, events, changed)

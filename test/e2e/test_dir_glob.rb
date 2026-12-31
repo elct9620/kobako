@@ -100,7 +100,7 @@ class TestE2EDirGlob < Minitest::Test
   # The three standard descriptors and the root preopen leave a cap of 6
   # room for the two files the script holds, and none for the listing.
   FILLS_THE_CAP = <<~RUBY
-    held = Array.new(2) { File.open("/t/a.rb") }
+    files = Array.new(2) { File.open("/t/a.rb") }
     attempt.call(-> { Dir.glob("/t/sub/*") })
   RUBY
 
