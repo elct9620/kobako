@@ -102,7 +102,7 @@ module Kobako
         when Array then value.map { |item| scrub(item) }
         when Hash
           pairs = {} # : Hash[untyped, untyped]
-          value.each_with_object(pairs.compare_by_identity) { |(key, item), kept| kept[scrub(key)] = scrub(item) }
+          value.each_with_object(pairs.compare_by_identity) { |(key, item), result| result[scrub(key)] = scrub(item) }
         else scalar_of(value)
         end
       end

@@ -11,8 +11,8 @@ class TestE2ERunAtExit < Minitest::Test
 
   # The Fiber stays reachable, so its run keeps a thread.
   NESTED_IN_A_FINALIZER = <<~RUBY
-    kept = Fiber.new { suspending.eval("Host::Suspend.call") }
-    kept.resume
+    fiber = Fiber.new { suspending.eval("Host::Suspend.call") }
+    fiber.resume
     outer = Kobako::Sandbox.new(wasm_path: WASM)
     outer.bind("Host::Nested", lambda do
       waiting.eval("1").value
@@ -51,8 +51,8 @@ class TestE2ERunAtExit < Minitest::Test
 
   # The guest thread another Thread's run holds comes free, so the run waits.
   BEHIND_ANOTHER_THREAD = <<~RUBY
-    kept = Fiber.new { suspending.eval("Host::Suspend.call") }
-    kept.resume
+    fiber = Fiber.new { suspending.eval("Host::Suspend.call") }
+    fiber.resume
     arrived = Queue.new
     waiting.bind("Host::Stand", lambda do
       arrived << 1

@@ -51,8 +51,8 @@ class TestObservabilityHeldEndings < Minitest::Test
   SCENARIOS = {
     # @behavior OB-019
     "an_exception_the_host_app_raises_in_a_run_reaches_the_subscribers" => [
-      "kept = KeepsRecords.new; rescued = stopped(kept); print kept.emits.size, kept.emits[0][1].equal?(rescued)",
-      "1true",
+      "rescued = stopped(subscriber = KeepsRecords.new); print subscriber.emits.map { |emit| emit[1].equal?(rescued) }",
+      "[true]",
       "a Service raising Interrupt must reach the subscriber with that Interrupt, the one the caller rescues"
     ],
     # @behavior OB-085

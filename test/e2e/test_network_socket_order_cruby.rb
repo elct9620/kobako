@@ -19,7 +19,7 @@ class TestE2ENetworkSocketOrderCruby < Minitest::Test
     socket = TCPSocket.new("127.0.0.1", %<port>d)
     socket.write("\\r\\n")
     socket.wait_readable
-    kept = [outcome.call { socket.recv(1, 0, 5) }, outcome.call { socket.read(1, 5) }, socket.recv(6)]
+    reads = [outcome.call { socket.recv(1, 0, 5) }, outcome.call { socket.read(1, 5) }, socket.recv(6)]
     udp = UDPSocket.new
     sides = [outcome.call { udp.close_read }, outcome.call { udp.close_write }, udp.closed?]
     lone = UDPSocket.new
@@ -30,7 +30,7 @@ class TestE2ENetworkSocketOrderCruby < Minitest::Test
       outcome.call { lone.read_nonblock(0) }, outcome.call { lone.sync }, outcome.call { lone.recv(-1) },
       outcome.call { lone.read(nil, 1) }
     ]
-    [kept, sides, empty, closed]
+    [reads, sides, empty, closed]
   RUBY
 
   # What CRuby 3.4.7 on Linux answers the same script.

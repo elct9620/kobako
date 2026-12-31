@@ -14,15 +14,15 @@ class TestE2EGvlMemoryNeighbors < Minitest::Test
   # Grows 3 MB of the default 4 MiB, raises and rescues, then grows 2 MB
   # more than the memory left holds.
   GREEDY = <<~GUEST
-    kept = []
-    3.times { kept << ("x" * 1_000_000) }
+    values = []
+    3.times { values << ("x" * 1_000_000) }
     begin; raise "any"; rescue StandardError; end
-    2.times { kept << ("x" * 1_000_000) }
-    kept.size
+    2.times { values << ("x" * 1_000_000) }
+    values.size
   GUEST
 
   # Grows 3 MB of the default 4 MiB and answers what it holds.
-  VICTIM = 'kept = []; 3.times { kept << ("x" * 1_000_000) }; kept.sum(&:bytesize)'
+  VICTIM = 'values = []; 3.times { values << ("x" * 1_000_000) }; values.sum(&:bytesize)'
 
   # Far past any slowdown, so a flood still running then means its neighbour
   # jammed; the flood ending first turns the test red.

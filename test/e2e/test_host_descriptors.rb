@@ -42,22 +42,22 @@ class TestE2EHostDescriptors < Minitest::Test
     sandboxed = sandbox(b0: make_tree("b0", count: 100))
     before = open_descriptors
     sandboxed.eval('100.times { |d| File.read("/b0/d" + d.to_s + "/note.txt") }')
-    kept = open_descriptors
+    after = open_descriptors
     reader, writer = IO.pipe
     pid = fork { reader.close; writer.print(open_descriptors); exit!(0) }
     writer.close
     child = reader.read.to_i
     Process.wait(pid)
-    print [before, kept, child].inspect
+    print [before, after, child].inspect
   RUBY
 
   # @behavior FS-231
   def test_a_forked_child_inherits_none_of_the_directories_binds_keep
     require_fork
-    before, kept, child = run_descriptor_child(DESCRIPTORS_ACROSS_A_FORK).scan(/\d+/).map(&:to_i)
-    assert_operator kept, :>, before + 32, "a Bind reading 100 directories must keep some of them open"
+    before, after, child = run_descriptor_child(DESCRIPTORS_ACROSS_A_FORK).scan(/\d+/).map(&:to_i)
+    assert_operator after, :>, before + 32, "a Bind reading 100 directories must keep some of them open"
     assert_operator child, :<=, before + 2,
-                    "a child forked after a Bind kept #{kept - before} directories must hold none of them, " \
+                    "a child forked after a Bind kept #{after - before} directories must hold none of them, " \
                     "holding #{child} descriptors against #{before} before"
   end
 

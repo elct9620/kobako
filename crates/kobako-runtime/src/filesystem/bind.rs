@@ -1189,11 +1189,11 @@ mod tests {
         // Another test may let every kept directory go, and a walk made again
         // finds the directory it recorded gone, so the move is made again
         // until none does.
-        let kept = (0..100)
+        let size = (0..100)
             .map(|attempt| size_after_a_move(&format!("exclusive-moved-{attempt}"), true))
             .find(|size| *size != Err(Errno::NotFound));
         assert_eq!(
-            (kept, size_after_a_move("plain-moved", false)),
+            (size, size_after_a_move("plain-moved", false)),
             (Some(Ok(1)), Ok(5)),
             "a walk through d/f after the host moved another d into place must reach the d it found \
              through an exclusive Bind, and the new d through one that is not"
@@ -1271,11 +1271,11 @@ mod tests {
         // again until some of its own stay.
         let kept = (0..1000).any(|_| {
             root.vfs_lstat(&file).expect("the file must stand");
-            FIDS.kept_by(owner) > 0
+            FIDS.count_of(owner) > 0
         });
         drop(root);
         assert_eq!(
-            (kept, FIDS.kept_by(owner)),
+            (kept, FIDS.count_of(owner)),
             (true, 0),
             "a Bind let go after a walk 8 directories deep must close every directory it kept"
         );
@@ -1294,11 +1294,11 @@ mod tests {
         fs::remove_file(host.0.join("d/f")).expect("the host file must go");
         let kept = (0..1000).any(|_| {
             root.vfs_lstat("d/f").expect_err("the file is gone");
-            FIDS.kept_by(owner) == 1
+            FIDS.count_of(owner) == 1
         });
         let removed = root.vfs_rmdir("d");
         assert_eq!(
-            (kept, removed, FIDS.kept_by(owner)),
+            (kept, removed, FIDS.count_of(owner)),
             (true, Ok(()), 0),
             "vfs_rmdir of a Bind's directory a walk kept open must remove it and keep it open \
              no longer"

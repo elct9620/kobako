@@ -1177,7 +1177,7 @@ mod tests {
             .delete(copy, "x-kind".to_string())
             .into_answer()
             .unwrap();
-        let kept = HostFields::get(&mut guest, headers, "x-kind".to_string()).unwrap();
+        let x_kind = HostFields::get(&mut guest, headers, "x-kind".to_string()).unwrap();
         assert!(
             matches!(
                 &parts,
@@ -1187,11 +1187,11 @@ mod tests {
                 changes,
                 [Err(HeaderError::Immutable), Err(HeaderError::InvalidSyntax)]
             ) && copied.is_ok()
-                && kept == [b"test".to_vec()],
+                && x_kind == [b"test".to_vec()],
             "outgoing-request must read back the method, scheme, authority, and path set on it, \
              and its headers must refuse a change as immutable once the name reads, while a \
              clone of them changes and leaves them be; got {parts:?}, {changes:?}, {copied:?}, \
-             {kept:?}"
+             {x_kind:?}"
         );
     }
 

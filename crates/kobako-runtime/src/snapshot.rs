@@ -334,7 +334,7 @@ mod tests {
 
     /// What a channel sized for `limit` keeps once `bytes` are written to
     /// it in one write, nothing written for none.
-    fn kept(bytes: &[u8], limit: Option<usize>) -> (Vec<u8>, bool) {
+    fn capture(bytes: &[u8], limit: Option<usize>) -> (Vec<u8>, bool) {
         let pipe = PipeInodeInfo::new(Capture::pipe_capacity_of(limit));
         let (_, mut writer) = create_pipe_files(&pipe, &Arc::default());
         if !bytes.is_empty() {
@@ -373,7 +373,7 @@ mod tests {
     #[test]
     fn a_capture_under_its_limit_stays_whole() {
         assert_eq!(
-            kept(b"abc", Some(5)),
+            capture(b"abc", Some(5)),
             (b"abc".to_vec(), false),
             "3 bytes written under a limit of 5, read through Capture::of, must stay whole and untruncated"
         );
@@ -383,7 +383,7 @@ mod tests {
     #[test]
     fn a_capture_at_its_limit_is_not_truncated() {
         assert_eq!(
-            kept(b"abcde", Some(5)),
+            capture(b"abcde", Some(5)),
             (b"abcde".to_vec(), false),
             "5 bytes written at a limit of 5, read through Capture::of, must stay whole and untruncated"
         );
@@ -393,7 +393,7 @@ mod tests {
     #[test]
     fn a_capture_past_its_limit_is_clipped_and_truncated() {
         assert_eq!(
-            kept(b"abcdef", Some(5)),
+            capture(b"abcdef", Some(5)),
             (b"abcde".to_vec(), true),
             "6 bytes written past a limit of 5, read through Capture::of, must clip to 5 and flag \
              truncation"
@@ -404,7 +404,7 @@ mod tests {
     #[test]
     fn a_capture_without_a_limit_stays_whole() {
         assert_eq!(
-            kept(b"abcdef", None),
+            capture(b"abcdef", None),
             (b"abcdef".to_vec(), false),
             "6 bytes written with no limit, read through Capture::of, must stay whole and untruncated"
         );
@@ -414,7 +414,7 @@ mod tests {
     #[test]
     fn an_empty_capture_stays_empty() {
         assert_eq!(
-            kept(b"", Some(5)),
+            capture(b"", Some(5)),
             (Vec::new(), false),
             "no bytes written under a limit of 5, read through Capture::of, must stay empty and \
              untruncated"

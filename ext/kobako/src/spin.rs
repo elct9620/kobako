@@ -214,8 +214,8 @@ mod tests {
             let mut cpus: libc::cpu_set_t = std::mem::zeroed();
             let cpu = usize::try_from(libc::sched_getcpu()).expect("the thread runs on some CPU");
             libc::CPU_SET(cpu, &mut cpus);
-            let kept = libc::sched_setaffinity(0, size_of::<libc::cpu_set_t>(), &cpus);
-            assert_eq!(kept, 0, "the test could not keep its thread to one CPU");
+            let status = libc::sched_setaffinity(0, size_of::<libc::cpu_set_t>(), &cpus);
+            assert_eq!(status, 0, "the test could not keep its thread to one CPU");
         }
     }
 

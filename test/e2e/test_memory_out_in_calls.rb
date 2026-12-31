@@ -9,17 +9,17 @@ class TestE2EMemoryOutInCalls < Minitest::Test
 
   # Holds +n+ small Arrays, then hands them to a block taking each as a
   # splat, which allocates one more at every step.
-  FILL = "Fill = ->(n) { kept = []; n.times { kept << [1, 2, 3, 4] }; kept.any? { |x| false } }"
+  FILL = "Fill = ->(n) { values = []; n.times { values << [1, 2, 3, 4] }; values.any? { |x| false } }"
 
   # Goes through the Arrays inside the block and lets go of them in the +rescue+, so
   # the script has room to go on.
   RESCUING = <<~GUEST
-    kept = []
-    Size.number.times { kept << [1, 2, 3, 4] }
+    values = []
+    Size.number.times { values << [1, 2, 3, 4] }
     begin
-      Size.once { kept.any? { |x| false } }
+      Size.once { values.any? { |x| false } }
     rescue NoMemoryError
-      kept = nil
+      values = nil
       "rescued"
     end
   GUEST

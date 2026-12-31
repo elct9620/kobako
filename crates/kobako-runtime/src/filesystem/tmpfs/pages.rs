@@ -129,8 +129,8 @@ impl Pages {
     /// Cut the file to `size`, letting go of what lay past it, so growing it again
     /// reads zeros there.
     pub(super) fn truncate(&mut self, size: u64) {
-        let kept = self.held_in(&(0..size)).end;
-        self.held.truncate(kept);
+        let page_count = self.held_in(&(0..size)).end;
+        self.held.truncate(page_count);
         self.held.shrink_to_fit();
         if let Some(last) = self.held.last_mut() {
             last.bytes.truncate(page_len(last.index, size));

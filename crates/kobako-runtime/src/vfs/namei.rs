@@ -4489,7 +4489,7 @@ mod tests {
             ..RunsHooks::default()
         };
         let path = root_of(Filesystem::new(hooked).expect("the instance must stand"));
-        let kept = dir_at(&path, "kept");
+        let dir = dir_at(&path, "kept");
         root.set(path.clone()).ok();
         assert_eq!(
             vfs::filename_mkdirat(&Arc::default(), &path, "made"),
@@ -4498,7 +4498,7 @@ mod tests {
              vfs::filename_mkdirat holds, must answer without waiting on it, as lookup_fast takes \
              the dcache's dentry"
         );
-        drop(kept);
+        drop(dir);
     }
 
     // The make starts from a descriptor already standing in `b`, so only the

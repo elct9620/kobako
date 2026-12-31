@@ -58,8 +58,8 @@ class TestE2EGuestThreads < Minitest::Test
   def test_a_process_keeps_a_guest_thread_for_each_cpu_and_never_fewer_than_two
     skip "only Linux lets a process keep to some of its CPUs with taskset" unless taskset?
 
-    { "0-2" => "[3, 3]", "0" => "[2, 2]" }.each do |cpus, kept|
-      assert_equal kept, run_guest_threads_child(CPUS_CHILD, cpus),
+    { "0-2" => "[3, 3]", "0" => "[2, 2]" }.each do |cpus, expected|
+      assert_equal expected, run_guest_threads_child(CPUS_CHILD, cpus),
                    "a process kept to CPUs #{cpus} must stand as many Sandbox#eval runs in a Service at once as " \
                    "it has CPUs, and never fewer than two, the next run waiting, on as many guest threads"
     end

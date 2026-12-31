@@ -1838,7 +1838,7 @@ mod tests {
             let empty = HostOutgoingDatagramStream::send(&mut guest, again(&outgoing), Vec::new())
                 .into_answer()?
                 .ok();
-            let kept = HostOutgoingDatagramStream::send(
+            let send_result = HostOutgoingDatagramStream::send(
                 &mut guest,
                 again(&outgoing),
                 vec![OutgoingDatagram {
@@ -1855,13 +1855,13 @@ mod tests {
                 bound,
                 permitted > 0,
                 empty,
-                kept,
+                send_result,
             ))
         })()
         .expect("the socket streams");
-        let (binding, ephemeral, bound, permitted, empty, kept) = answers;
+        let (binding, ephemeral, bound, permitted, empty, send_result) = answers;
         assert_eq!(
-            (binding, ephemeral > 0, bound, permitted, empty, kept),
+            (binding, ephemeral > 0, bound, permitted, empty, send_result),
             (
                 Some(socket_addr(ipv4((0, 0, 0, 0), ephemeral))),
                 true,

@@ -58,11 +58,11 @@ class TestE2ENetworkHttpSession < Minitest::Test
     http = Net::HTTP.new("127.0.0.1", %<port>d)
     inside = nil
     response = http.request(Net::HTTP::Get.new("/")) { |res| inside = res.inspect }
-    kept = Net::HTTP.new("127.0.0.1", %<port>d)
+    client = Net::HTTP.new("127.0.0.1", %<port>d)
     request = Net::HTTP::Get.new("/")
-    before = [kept, request].map(&:instance_variables)
-    kept.request(request) { |res| res.read_body("") }
-    unchanged = [kept, request].map(&:instance_variables) == before
+    before = [client, request].map(&:instance_variables)
+    client.request(request) { |res| res.read_body("") }
+    unchanged = [client, request].map(&:instance_variables) == before
     [plain.port, secure, http.inspect, Net::HTTP::Get.new("/").inspect, inside, response.inspect, unchanged]
   RUBY
 

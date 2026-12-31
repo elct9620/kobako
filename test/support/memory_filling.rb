@@ -6,14 +6,14 @@ module MemoryFilling
   # Raises for a value come short; what is let go of before the answer leaves
   # room to answer.
   KEEPING = <<~RUBY
-    kept = []
+    values = []
     begin
       loop do
-        kept << (%<expression>s)
-        raise "a value came short" if kept.last.size != %<size>d
+        values << (%<expression>s)
+        raise "a value came short" if values.last.size != %<size>d
       end
     rescue NoMemoryError
-      kept = nil
+      values = nil
       :full
     end
   RUBY

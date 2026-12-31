@@ -950,19 +950,19 @@ mod tests {
     // @behavior RT-438
     #[test]
     fn a_run_within_another_ends_the_signals_it_took_and_keeps_the_outer_ones() {
-        let (inner_after, inner_kept) = run_task(None, None, None, || {
+        let (inner_after, inner_signal) = run_task(None, None, None, || {
             run_task(None, None, None, || {
                 Task::current().interrupt();
                 Task::current().signal();
             });
             let inner_after = (fatal_signal(), signal_pending());
             Task::current().interrupt();
-            let inner_kept = run_task(None, None, None, fatal_signal).0;
-            (inner_after, inner_kept)
+            let inner_signal = run_task(None, None, None, fatal_signal).0;
+            (inner_after, inner_signal)
         })
         .0;
         assert_eq!(
-            (inner_after, inner_kept),
+            (inner_after, inner_signal),
             ((None, false), Some(FatalSignal::Interrupt)),
             "the signals a run within another takes must end with it, and the outer \
              run's interrupt must stop the run within it too"

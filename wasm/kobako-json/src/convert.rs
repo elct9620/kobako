@@ -196,11 +196,11 @@ fn encode_hash(mrb: &Mrb, hash: RHash, depth: usize) -> Result<JsonValue, Error>
     // A hook that removed one key and added another leaves the pair count
     // unchanged, so the addition shows only as more pairs than the snapshot
     // keys still present.
-    let mut kept = 0;
+    let mut key_count = 0;
     for key in keys.iter(mrb) {
-        kept += usize::from(holds(mrb, hash, key)?);
+        key_count += usize::from(holds(mrb, hash, key)?);
     }
-    if hash.len() > kept {
+    if hash.len() > key_count {
         return Err(key_added_error(mrb));
     }
     Ok(JsonValue::Object(map))
