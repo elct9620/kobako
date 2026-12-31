@@ -8,7 +8,9 @@ A run is recorded whole or not at all. So each sampling scenario reads one whole
 
 ### Events
 
-An event is one point: an entry or an exit. An entry and its exit share an id, and a subscriber pairs them into a span. Each run is the root of its own events, so a nested run starts a trace of its own. A span ends with the span around it, so one left open closes as forced.
+An event is one point: an entry, an exit, or an instant. An entry and its exit share an id, and a subscriber pairs them into a span. An instant has no length, so it stands under the span open around it.
+
+Each run is the root of its own events, so a nested run starts a trace of its own. A span ends with the span around it, so one left open closes as forced.
 
 ### Calls and requests
 
@@ -33,6 +35,8 @@ A `throw` carries no exception. So its trace says why the run ended, and the sub
 ### Capacity
 
 A trace has a fixed room, so a long run can fill it. A full trace keeps its first events, since the start of a run explains the rest. It still keeps room to close every span it kept.
+
+Instants fill a room of their own, so a guest refused over and over never crowds out the spans.
 
 ### OpenTelemetry
 
@@ -1734,3 +1738,28 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 | Given | a sandbox whose sample rate is one, and a Service raising an exception of a class no constant reaches |
 | When | the guest calls it |
 | Then | the `service:call` exit names the nearest class above it that has a name. The root's exit does too when the exception ends the run |
+
+## `OB-145` Instants fill a room apart from the spans'
+
+| Attribute | Value |
+| --- | --- |
+| refines | `OB-024` |
+| relates | `OB-052` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a trace buffer whose room for instants is full |
+| When | another instant is written, then an entry |
+| Then | the buffer counts the instant as dropped and keeps the entry |
+
+## `OB-146` An instant stands under the innermost open span
+
+| Attribute | Value |
+| --- | --- |
+| relates | `OB-008` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a trace buffer with a span open inside another |
+| When | an instant is written, the inner span closes, and a second instant is written |
+| Then | the first instant's parent is the inner span, and the second's the outer one |

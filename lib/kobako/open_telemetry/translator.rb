@@ -8,6 +8,7 @@ module Kobako
     #   an entry and its exit        a span, timed from the run's started_at
     #   an entry's payload           attributes the span starts with
     #   an exit's payload            attributes set as the span ends
+    #   an instant                   an event on the span it stands under
     #   exception: [class, message]  Status error, an "exception" event, and
     #                                the class as "error.type"
     #   the run's usage              "kobako.usage.<field>" on the root span
@@ -37,7 +38,11 @@ module Kobako
 
       def translate
         @events.each do |event|
-          event.phase == :entry ? start(event) : finish(event)
+          case event.phase
+          when :entry then start(event)
+          when :exit then finish(event)
+          when :instant then add_instant(event)
+          end
         end
       end
 
@@ -59,6 +64,11 @@ module Kobako
         span.add_attributes(exit_attributes_of(event))
         fail_with(span, event)
         span.finish(end_timestamp: time_of(event))
+      end
+
+      def add_instant(event)
+        @spans.fetch(event.parent_id).add_event(event.name, attributes: Conventions.prefix(event.payload),
+                                                            timestamp: time_of(event))
       end
 
       # What a span starts with: its entry in the conventions' words, and the

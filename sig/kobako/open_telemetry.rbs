@@ -125,6 +125,8 @@ module Kobako
 
       def finish: (Kobako::Event event) -> void
 
+      def add_instant: (Kobako::Event event) -> void
+
       def entry_attributes_of: (Kobako::Event event) -> Conventions::attributes
 
       def exit_attributes_of: (Kobako::Event event) -> Conventions::attributes

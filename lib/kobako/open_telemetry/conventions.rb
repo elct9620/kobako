@@ -14,8 +14,8 @@ module Kobako
     #   sandbox:invocation process.exit.code of a Sandbox#open, failing on
     #                      one other than 0, as a command's span does
     #
-    # Every other span keeps kobako's words under the "kobako." prefix, and a
-    # guest span keeps the guest's own.
+    # Every other span, and every instant, keeps kobako's words under the
+    # "kobako." prefix, and a guest span keeps the guest's own.
     module Conventions # :nodoc:
       INSTRUMENT_SPAN = "guest:instrument"
       SERVICE_CALL_SPAN = "service:call"

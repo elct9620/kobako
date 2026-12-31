@@ -1,9 +1,9 @@
 //! What one invocation records of itself, as Linux's tracepoints record
-//! through whatever probe is attached: each tracepoint writes an entry or an
-//! exit to a `Recorder`, and a frontend chooses the `Recorder` for each run it
-//! samples. `TraceBuffer` is the one every frontend of kobako attaches; it
-//! holds a fixed number of events, so a long run costs no more than a short
-//! one.
+//! through whatever probe is attached: each tracepoint writes an entry, an
+//! exit, or an instant to a `Recorder`, and a frontend chooses the `Recorder`
+//! for each run it samples. `TraceBuffer` is the one every frontend of kobako
+//! attaches; it holds a fixed number of events, so a long run costs no more
+//! than a short one.
 
 use std::borrow::Cow;
 use std::collections::HashMap;
@@ -21,6 +21,11 @@ pub(crate) const MAX_EVENTS: usize = 2048;
 /// The events one run keeps of the guest's own spans, in a room apart from
 /// kobako's, so a guest marking spans never crowds out kobako's.
 pub(crate) const MAX_GUEST_EVENTS: usize = 2048;
+
+/// The instants one run keeps, in a room apart from the spans', so a guest
+/// refused over and over never crowds them out. As many as OpenTelemetry's
+/// SDK keeps on one span, past which it drops the oldest.
+pub(crate) const MAX_INSTANTS: usize = 128;
 
 /// The name of every span a guest marks itself.
 pub(crate) const INSTRUMENT_SPAN: &str = "guest:instrument";
@@ -51,12 +56,25 @@ impl SpanId {
     }
 }
 
-/// Whether an event opens a span or closes one.
+/// Whether an event opens a span, closes one, or is an instant of its own, as
+/// Perfetto tells a slice's begin and end from an instant.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Phase {
     Entry,
     Exit,
+    Instant,
+}
+
+impl Phase {
+    /// The name a frontend shows for this phase.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Entry => "entry",
+            Self::Exit => "exit",
+            Self::Instant => "instant",
+        }
+    }
 }
 
 /// One value an event carries.
@@ -185,8 +203,9 @@ pub type Key = Cow<'static, str>;
 /// What an event carries, each value under its key.
 pub type Payload = [(Key, Value)];
 
-/// One point a run recorded: the entry or the exit of a span. An entry and
-/// its exit share `id`; only an entry names its `parent`. `time` counts from
+/// One point a run recorded: the entry or the exit of a span, or an instant.
+/// An entry and its exit share `id`, which an instant shares with nothing; an
+/// exit names no `parent`. `time` counts from
 /// the moment the run's trace began. An exit's `payload` carries
 /// `exception` for a failure, `forced` for a span closed before its call
 /// answered, `aborted` for a run a frontend left without an exception
@@ -236,6 +255,9 @@ pub trait Recorder: Send + Sync {
     /// closed. A key recorded again keeps its latest value, and a key the
     /// exit gives wins over one recorded.
     fn record(&self, id: SpanId, payload: &Payload);
+
+    /// Write the instant `name` under the innermost span still open.
+    fn write_instant(&self, name: &'static str, payload: &Payload);
 
     /// Count one event the run could not keep, though no entry was refused:
     /// a guest's exit the endpoint would not write.
@@ -324,6 +346,7 @@ pub struct TraceBuffer {
     started_at: SystemTime,
     capacity: usize,
     guest_capacity: usize,
+    instant_capacity: usize,
     content: bool,
     state: Mutex<State>,
 }
@@ -342,29 +365,32 @@ struct State {
     /// room for its exit.
     kept_entries: usize,
     kept_guest_entries: usize,
+    kept_instants: usize,
     next_id: u32,
     dropped_events: usize,
     finished: bool,
 }
 
 impl TraceBuffer {
-    /// A buffer keeping `MAX_EVENTS` of kobako's and `MAX_GUEST_EVENTS` of
-    /// the guest's, its times counting from now.
+    /// A buffer keeping `MAX_EVENTS` of kobako's spans, `MAX_GUEST_EVENTS` of
+    /// the guest's, and `MAX_INSTANTS`, its times counting from now.
     pub fn new() -> Self {
         Self {
             guest_capacity: MAX_GUEST_EVENTS,
+            instant_capacity: MAX_INSTANTS,
             ..Self::with_capacity(MAX_EVENTS)
         }
     }
 
-    /// A buffer keeping `capacity` events of kobako's, and as many of the
-    /// guest's.
+    /// A buffer keeping `capacity` events of kobako's spans, and as many of
+    /// the guest's and of instants.
     fn with_capacity(capacity: usize) -> Self {
         Self {
             origin: Instant::now(),
             started_at: SystemTime::now(),
             capacity,
             guest_capacity: capacity,
+            instant_capacity: capacity,
             content: false,
             state: Mutex::default(),
         }
@@ -519,6 +545,27 @@ impl Recorder for TraceBuffer {
         merge(state.recorded_payloads.entry(id).or_default(), payload);
     }
 
+    fn write_instant(&self, name: &'static str, payload: &Payload) {
+        let time = self.origin.elapsed();
+        let mut state = self.state();
+        if state.finished || state.kept_instants == self.instant_capacity {
+            state.dropped_events += 1;
+            return;
+        }
+        state.kept_instants += 1;
+        let id = SpanId(state.next_id);
+        state.next_id += 1;
+        let parent = state.open_spans.last().map(|&(open, _)| open);
+        state.events.push(Event {
+            name,
+            phase: Phase::Instant,
+            id,
+            parent,
+            time,
+            payload: payload.to_vec(),
+        });
+    }
+
     fn count_dropped(&self) {
         self.state().dropped_events += 1;
     }
@@ -632,6 +679,50 @@ mod tests {
         assert!(
             kobako.is_some(),
             "a kobako entry written after the guest's room filled must still be kept"
+        );
+    }
+
+    // @behavior OB-145
+    #[test]
+    fn a_full_room_of_instants_leaves_the_spans_room_free() {
+        let buffer = TraceBuffer::with_capacity(2);
+        for _ in 0..3 {
+            buffer.write_instant("net:deny_access", &[]);
+        }
+        let span = buffer.enter("service:call", None, &[]);
+        assert!(
+            span.is_some(),
+            "an entry written after the instants' room filled must still be kept"
+        );
+        let trace = buffer.finish();
+        let kept = trace.events.iter().filter(|e| e.phase == Phase::Instant);
+        assert_eq!(
+            (kept.count(), trace.dropped_events),
+            (2, 1),
+            "a trace buffer with room for two instants must keep the first two and count the third as dropped"
+        );
+    }
+
+    // @behavior OB-146
+    #[test]
+    fn an_instant_stands_under_the_innermost_open_span() {
+        let buffer = TraceBuffer::new();
+        let outer = buffer.enter("outer", None, &[]).expect("room");
+        let inner = buffer.enter("inner", None, &[]).expect("room");
+        buffer.write_instant("inside", &[]);
+        buffer.exit(inner, &[]);
+        buffer.write_instant("after", &[]);
+        let trace = buffer.finish();
+        let parents: Vec<_> = trace
+            .events
+            .iter()
+            .filter(|e| e.phase == Phase::Instant)
+            .map(|e| (e.name, e.parent))
+            .collect();
+        assert_eq!(
+            parents,
+            [("inside", Some(inner)), ("after", Some(outer))],
+            "an instant must name the innermost span open as it was written as its parent"
         );
     }
 

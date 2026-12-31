@@ -30,10 +30,9 @@ module Kobako
       # Each closed span by id, with its name, parent, and duration.
       def spans(events)
         events.each_with_object({}) do |event, spans|
-          if event.phase == :entry
-            spans[event.id] = { name: event.name, parent: event.parent_id, start: event.time }
-          else
-            spans[event.id][:duration] = event.time - spans[event.id][:start]
+          case event.phase
+          when :entry then spans[event.id] = { name: event.name, parent: event.parent_id, start: event.time }
+          when :exit then spans[event.id][:duration] = event.time - spans[event.id][:start]
           end
         end
       end

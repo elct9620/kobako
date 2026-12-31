@@ -665,7 +665,7 @@ end
 
 ## `Kobako::Event`
 
-One point a run recorded: the entry or the exit of a span.
+One point a run recorded: the entry or the exit of a span, or an instant.
 
 ```ruby
 module Kobako
