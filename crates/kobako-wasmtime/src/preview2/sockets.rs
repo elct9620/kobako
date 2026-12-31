@@ -4204,7 +4204,7 @@ mod tests {
 
     #[test]
     fn an_ipv6_socket_takes_only_an_address_that_embeds_no_ipv4_one() {
-        let taken = [
+        let answers = [
             ipv6((0, 0, 0, 0, 0, 0, 0, 1)),
             ipv6((0, 0, 0, 0, 0, 0, 0, 0)),
             ipv6((0x2001, 0xdb8, 0, 0, 0, 0, 0, 1)),
@@ -4217,7 +4217,7 @@ mod tests {
         ]
         .map(|addr| to_socket_addr(&addr, IpAddressFamily::Ipv6).is_some());
         assert_eq!(
-            taken,
+            answers,
             [true, true, true, false, false, false],
             "an IPv6 socket must take ::1, ::, and 2001:db8::1, and refuse ::ffff:127.0.0.1, \
              ::127.0.0.1, and an IPv4 address, as wasmtime-wasi's address family check does"

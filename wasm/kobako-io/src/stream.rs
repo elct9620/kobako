@@ -239,8 +239,8 @@ impl LineSource for FileLines {
                 None => return Ok(false),
             }
         }
-        let taken = take(&chunk);
-        give_back(mrb, fd, self.stream, chunk.split_off(taken))?;
+        let len = take(&chunk);
+        give_back(mrb, fd, self.stream, chunk.split_off(len))?;
         Ok(true)
     }
 }

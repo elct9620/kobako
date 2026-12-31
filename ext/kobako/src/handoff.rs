@@ -841,13 +841,13 @@ mod tests {
 
     #[ruby_test]
     fn a_guest_thread_no_run_started_on_is_there_for_the_next_run() {
-        let taken: Vec<GuestThread> = std::iter::from_fn(GuestThread::take).collect();
+        let threads: Vec<GuestThread> = std::iter::from_fn(GuestThread::take).collect();
         assert!(
             GuestThread::take().is_none(),
             "a run starting under another must find no guest thread once every one is taken"
         );
-        let thread_count = taken.len();
-        drop(taken);
+        let thread_count = threads.len();
+        drop(threads);
         let again: Vec<GuestThread> = std::iter::from_fn(GuestThread::take).collect();
         assert_eq!(
             again.len(),

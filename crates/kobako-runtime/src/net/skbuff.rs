@@ -147,8 +147,8 @@ mod tests {
                 if rest.is_empty() {
                     break;
                 }
-                let (taken, left) = rest.split_at(size.min(rest.len()));
-                push(&mut queue, taken);
+                let (chunk, left) = rest.split_at(size.min(rest.len()));
+                push(&mut queue, chunk);
                 rest = left;
             }
             let spent = queue

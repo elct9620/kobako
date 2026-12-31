@@ -125,9 +125,9 @@ mod tests {
         let mut guest = invocation(Profile::Permissive);
         // A byte of host entropy is zero one time in 256, so each source is
         // drawn until it answers non-zero; the constant stream never does.
-        let drawn = (0..64).fold([0u64; 6], |seen, _| {
+        let drawn = (0..64).fold([0u64; 6], |acc, _| {
             let next = every_entropy_source(&mut guest);
-            std::array::from_fn(|i| seen[i] | next[i])
+            std::array::from_fn(|i| acc[i] | next[i])
         });
         assert!(
             drawn.iter().all(|value| *value != 0),

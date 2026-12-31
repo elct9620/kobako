@@ -280,8 +280,8 @@ impl<'k> MrbVisitor<'k> {
     }
 
     /// What mruby made, or the decode stopped with what it raised kept.
-    fn made<T>(self, made: Result<T, beni::Error>) -> Result<T, Error> {
-        made.map_err(|error| {
+    fn made<T>(self, result: Result<T, beni::Error>) -> Result<T, Error> {
+        result.map_err(|error| {
             self.raised.0.set(Some(error));
             Error::PayloadTooLarge
         })

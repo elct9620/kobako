@@ -743,18 +743,18 @@ mod tests {
     // @behavior NW-322
     #[test]
     fn a_credential_no_request_could_carry_is_refused() {
-        let made = |placement, placeholder: &str| {
+        let is_valid = |placement, placeholder: &str| {
             replace(placement, placeholder, |_: &Request<'_>| Ok(None)).is_ok()
         };
         let header = |name: &str| Placement::Header(name.into());
         assert_eq!(
             [
-                made(Placement::Bearer, "token"),
-                made(header("X-Api-Key"), "token"),
-                made(Placement::Bearer, ""),
-                made(header("Host"), "token"),
-                made(header("x api key"), "token"),
-                made(header(""), "token"),
+                is_valid(Placement::Bearer, "token"),
+                is_valid(header("X-Api-Key"), "token"),
+                is_valid(Placement::Bearer, ""),
+                is_valid(header("Host"), "token"),
+                is_valid(header("x api key"), "token"),
+                is_valid(header(""), "token"),
             ],
             [true, true, false, false, false, false],
             "egress::replace must refuse an empty placeholder and a header the guest may not set, \

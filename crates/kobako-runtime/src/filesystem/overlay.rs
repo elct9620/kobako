@@ -671,9 +671,9 @@ mod tests {
         let names = Arc::new(Mutex::new(Vec::new()));
         let cred = crate::cred::Cred::new(vec![Arc::new(RecordsChanges(names.clone()))]);
         let root = crate::vfs::Path::root(mount.mnt());
-        let made = crate::vfs::filename_mkdirat(&cred, &root, "d");
+        let result = crate::vfs::filename_mkdirat(&cred, &root, "d");
         assert_eq!(
-            (made, names.lock().expect("never poisoned").clone()),
+            (result, names.lock().expect("never poisoned").clone()),
             (Ok(()), vec![String::new()]),
             "vfs::filename_mkdirat through an Overlay must ask a security module of the view's \
              directory alone, as overlayfs makes its Layers' calls with its creator_cred"
@@ -805,7 +805,7 @@ mod tests {
     fn an_overlay_removes_a_link_its_read_only_layer_holds_as_itself() {
         let host = LinkTree::new("unlink");
         let overlay = host.overlay();
-        let removed = (
+        let results = (
             overlay.vfs_rmdir("dirlink"),
             overlay.vfs_unlink("dirlink"),
             overlay.vfs_unlink("dangling"),
@@ -813,7 +813,7 @@ mod tests {
         let gone = |path| overlay.vfs_lstat(path).err();
         assert_eq!(
             (
-                removed,
+                results,
                 gone("dirlink"),
                 gone("dangling"),
                 host.0.join("dirlink").is_symlink()
@@ -838,11 +838,11 @@ mod tests {
     #[test]
     fn an_overlay_neither_copies_up_nor_moves_a_fifo_below_it() {
         let host = LinkTree::new("fifo");
-        let made = std::process::Command::new("mkfifo")
+        let status = std::process::Command::new("mkfifo")
             .arg(host.0.join("pipe"))
             .status()
             .expect("mkfifo must run");
-        assert!(made.success(), "the FIFO must be made");
+        assert!(status.success(), "the FIFO must be made");
         let overlay = host.overlay();
         assert_eq!(
             (
@@ -863,11 +863,11 @@ mod tests {
     #[test]
     fn an_overlay_replaces_neither_a_fifo_nor_a_directory_with_the_other() {
         let host = LinkTree::new("fifo-kinds");
-        let made = std::process::Command::new("mkfifo")
+        let status = std::process::Command::new("mkfifo")
             .arg(host.0.join("pipe"))
             .status()
             .expect("mkfifo must run");
-        assert!(made.success(), "the FIFO must be made");
+        assert!(status.success(), "the FIFO must be made");
         let overlay = host.overlay();
         overlay
             .vfs_mkdir("made")
@@ -991,7 +991,7 @@ mod tests {
             ),
         )
         .unwrap_or_else(|_| panic!("the Overlay must make"));
-        let made = std::thread::Builder::new()
+        let result = std::thread::Builder::new()
             .stack_size(256 * 1024)
             .spawn(move || {
                 let view = kern_path(Arc::new(overlay));
@@ -1003,7 +1003,7 @@ mod tests {
             .join()
             .expect("the thread must not panic");
         assert_eq!(
-            made,
+            result,
             Ok(FileType::Dir),
             "a directory made 1500 directories deep in a lower Layer, through an Overlay on a \
              256 KiB stack, must copy every directory above it up and stand"
@@ -1083,10 +1083,10 @@ mod tests {
     fn removing_a_file_over_a_lower_directory_leaves_it_hidden() {
         let lower = tmpfs_with("f/g", "lower");
         let overlay = at(over(lower.clone(), tmpfs_with("upper/f", "upper")));
-        let removed = overlay.vfs_unlink("f");
+        let result = overlay.vfs_unlink("f");
         assert_eq!(
             (
-                removed,
+                result,
                 overlay.vfs_lstat("f").err(),
                 on(&lower).vfs_lstat("f/g").is_ok()
             ),
@@ -2337,11 +2337,11 @@ mod tests {
     fn a_copy_up_of_ancestors_past_its_runs_deadline_answers_eintr() {
         let upper = Arc::new(Tmpfs::new());
         let overlay = at(over(tmpfs_with("a/b/f", "lower"), upper.clone()));
-        let made = crate::sched::testing::run_task(Some(Instant::now()), || {
+        let result = crate::sched::testing::run_task(Some(Instant::now()), || {
             write(&overlay, "a/b/new", b"x")
         });
         assert_eq!(
-            (made, on(&upper).vfs_lstat("upper/a").err()),
+            (result, on(&upper).vfs_lstat("upper/a").err()),
             (Err(Errno::Interrupted), Some(Errno::NotFound)),
             "a create through an Overlay whose run's deadline passed must answer EINTR before it \
              copies up the first ancestor, as ovl_copy_up_flags climbs them one at a time"
@@ -2976,21 +2976,22 @@ mod tests {
     struct MakesInside {
         /// The upper's Mount, and the view's `a/b`.
         armed: Mutex<Option<(crate::vfs::Path, Arc<Dentry>)>>,
-        made: Mutex<Option<Result<(), Errno>>>,
+        result: Mutex<Option<Result<(), Errno>>>,
     }
 
     impl Hook for MakesInside {
         fn lookup(&self, inner: &dyn InodeOperations, dentry: &Dentry) -> Result<Lookup, Errno> {
             let mut armed = self.armed.lock().unwrap();
             let removing = dentry.name() == "b"
-                && armed.as_ref().is_some_and(|(_, removed)| {
-                    removed.inode_lock().err() == Some(Errno::Deadlock)
-                });
+                && armed
+                    .as_ref()
+                    .is_some_and(|(_, dir)| dir.inode_lock().err() == Some(Errno::Deadlock));
             let upper = armed.take_if(|_| removing);
             drop(armed);
             if let Some((upper, _)) = upper {
-                let made = crate::vfs::filename_mkdirat(&Arc::default(), &upper, "upper/a/b/made");
-                *self.made.lock().unwrap() = Some(made);
+                let result =
+                    crate::vfs::filename_mkdirat(&Arc::default(), &upper, "upper/a/b/made");
+                *self.result.lock().unwrap() = Some(result);
             }
             inner.lookup(dentry)
         }
@@ -3029,16 +3030,16 @@ mod tests {
             directory: true,
             ..OpenHow::default()
         };
-        let Ok(removed) = vfs::kern_path::filp_open(&cred, &overlay, "a/b", &read_dir) else {
+        let Ok(file) = vfs::kern_path::filp_open(&cred, &overlay, "a/b", &read_dir) else {
             panic!("the directory must open");
         };
-        *hook.armed.lock().unwrap() = Some((upper.clone(), removed.path().dentry().clone()));
-        drop(removed);
+        *hook.armed.lock().unwrap() = Some((upper.clone(), file.path().dentry().clone()));
+        drop(file);
         let _ = vfs::filename_rmdir(&cred, &overlay, "a/b");
-        let made = hook.made.lock().unwrap().take();
+        let result = hook.result.lock().unwrap().take();
         assert_eq!(
             (
-                made,
+                result,
                 vfs::vfs_fstatat(&cred, &upper, "upper/a/b/made", false).map(|_| ())
             ),
             (Some(Ok(())), Ok(())),
@@ -3067,7 +3068,7 @@ mod tests {
             ..OpenHow::default()
         };
         let (tx, rx) = std::sync::mpsc::channel();
-        let (open_result, removed) = thread::scope(|scope| {
+        let (open_result, unlink_result) = thread::scope(|scope| {
             let removing = scope.spawn(|| {
                 tx.send(count_waits()).expect("the test takes the count");
                 within_max_wait(|| vfs::filename_unlinkat(&cred, &root, "d/f"))
@@ -3081,7 +3082,7 @@ mod tests {
             (open_result, join_scoped("the removal", removing))
         });
         assert_eq!(
-            (open_result.is_ok(), removed),
+            (open_result.is_ok(), unlink_result),
             (true, Ok(())),
             "vfs::filename_unlinkat of a file another Thread opens to write through an Overlay \
              must remove it"
@@ -3102,21 +3103,21 @@ mod tests {
             write: true,
             ..OpenHow::default()
         };
-        let removed = Arc::new(Mutex::new(None));
+        let unlink_result = Arc::new(Mutex::new(None));
         super::testing::on_landed({
-            let (root, removed) = (root.clone(), removed.clone());
+            let (root, unlink_result) = (root.clone(), unlink_result.clone());
             move || {
                 let removing = thread::spawn(move || {
                     within_max_wait(|| vfs::filename_unlinkat(&Arc::default(), &root, "d/f"))
                 });
-                *removed.lock().unwrap() = Some(join("the removal", removing));
+                *unlink_result.lock().unwrap() = Some(join("the removal", removing));
             }
         });
         let open_result = vfs::kern_path::filp_open(&cred, &root, "d/f", &write)
             .map(|file| file.getattr().map(|metadata| metadata.file_type));
-        let removed = removed.lock().unwrap().take();
+        let unlink_result = unlink_result.lock().unwrap().take();
         assert_eq!(
-            (removed, open_result.ok()),
+            (unlink_result, open_result.ok()),
             (Some(Ok(())), Some(Ok(FileType::RegFile))),
             "File::getattr of a file opened to write through an Overlay as it is removed must \
              report a file"

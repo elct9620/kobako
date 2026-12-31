@@ -326,15 +326,15 @@ mod tests {
             .expect("an inode number names an identity")
             .hash(&mut unkeyed);
         let permissive = Cred::default().with_profile(Profile::Permissive);
-        let seen = ino_of(&permissive, identity);
+        let ino = ino_of(&permissive, identity);
         assert_eq!(
-            seen,
+            ino,
             ino_of(&permissive, identity),
             "ino_of one identity must answer one number within a process"
         );
-        let seen = seen.expect("a permissive `Cred` hashes every identity");
+        let ino = ino.expect("a permissive `Cred` hashes every identity");
         assert_ne!(
-            seen,
+            ino,
             unkeyed.finish(),
             "ino_of on the permissive profile must not answer a hash anyone can compute from the \
              device and inode numbers"

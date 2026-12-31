@@ -230,8 +230,8 @@ impl LineSource for SocketLines {
             return Ok(false);
         }
         let mut rbuf = source.io().rbuf.borrow_mut();
-        let taken = take(rbuf.make_contiguous());
-        rbuf.drain(..taken);
+        let len = take(rbuf.make_contiguous());
+        rbuf.drain(..len);
         Ok(true)
     }
 }

@@ -1016,11 +1016,11 @@ mod tests {
     /// The dentry of `name` in `parent`, a lookup having answered that nothing
     /// stands there, so a walk finds it by its name.
     fn negative(dentries: &Dentries, parent: &Arc<Dentry>, name: &str) -> Arc<Dentry> {
-        let made = dentries
+        let dentry = dentries
             .alloc_parallel(parent, name)
             .expect("no other walk holds the name");
-        made.add(None);
-        made
+        dentry.add(None);
+        dentry
     }
 
     /// The dentry a rename onto `name` in `dir` replaces.
@@ -1558,19 +1558,19 @@ mod tests {
         let dentries = Dentries::new(None);
         let stat = Kstat::new(FileType::Dir, 0).with_identity(1, 2);
         let (tx, rx) = mpsc::channel();
-        let removed = dentries.hashtables.iget5_locked(Inode::new(
+        let old = dentries.hashtables.iget5_locked(Inode::new(
             &stat,
             Arc::new(TellsAsItGoes {
                 hashtables: dentries.hashtables.clone(),
                 tx,
             }),
         ));
-        removed.mark_dead();
-        super::testing::on_found(move || drop(removed));
-        let made = Inode::new(&stat, Arc::new(Tmpfs::new()));
-        let found = dentries.hashtables.iget5_locked(made.clone());
+        old.mark_dead();
+        super::testing::on_found(move || drop(old));
+        let inode = Inode::new(&stat, Arc::new(Tmpfs::new()));
+        let found = dentries.hashtables.iget5_locked(inode.clone());
         assert_eq!(
-            (Arc::ptr_eq(&found, &made), rx.try_recv()),
+            (Arc::ptr_eq(&found, &inode), rx.try_recv()),
             (true, Ok(true)),
             "a lookup reaching a directory made where one was removed must answer the new one, \
              and let go of the removed one only once other lookups may go on, as a Filesystem's \

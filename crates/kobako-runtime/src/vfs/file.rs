@@ -939,12 +939,12 @@ mod tests {
     // reports it made it.
     #[test]
     fn a_stream_keeps_what_its_open_made() {
-        let made = FMode::WRITE
+        let mode = FMode::WRITE
             .with(FMode::LSEEK)
             .with(FMode::PWRITE)
             .with(FMode::CREATED);
         assert_eq!(
-            made.stream_open(),
+            mode.stream_open(),
             FMode::WRITE.with(FMode::STREAM).with(FMode::CREATED),
             "FMode::stream_open on a file its open made must keep FMODE_CREATED, as stream_open \
              clears only FMODE_LSEEK, FMODE_PREAD, and FMODE_PWRITE"
@@ -1227,11 +1227,11 @@ mod tests {
     /// entries, as the name and the position of each, and where the directory
     /// stands once the actor refused the next.
     fn list(file: &mut File, pos: u64, room: usize) -> (Vec<(String, u64)>, u64) {
-        let mut seen = Vec::new();
+        let mut entries = Vec::new();
         let mut actor = |emit: &DirEmit<'_>| {
-            let took = seen.len() < room;
+            let took = entries.len() < room;
             if took {
-                seen.push((emit.name.to_string(), emit.offset));
+                entries.push((emit.name.to_string(), emit.offset));
             }
             took
         };
@@ -1239,7 +1239,7 @@ mod tests {
             .unwrap_or_else(|_| panic!("the directory must seek"));
         file.iterate_dir(&mut DirContext::new(0, &mut actor))
             .unwrap_or_else(|_| panic!("the directory must list"));
-        (seen, file.pos())
+        (entries, file.pos())
     }
 
     /// A directory reading its two entries at once, as a Bind does.
@@ -1427,13 +1427,13 @@ mod tests {
         let Ok(mut dir) = File::root(mount.mnt(), &Arc::default()) else {
             panic!("the root must open");
         };
-        let mut seen = 0;
+        let mut count = 0;
         let answer = dir.iterate_dir(&mut DirContext::new(0, &mut |_| {
-            seen += 1;
+            count += 1;
             true
         }));
         assert_eq!(
-            (answer, seen),
+            (answer, count),
             (Err(Errno::Other("no stat".into())), 0),
             "File::iterate_dir through Rdir of a directory its Filesystem cannot stat must answer \
              that failure and hand no entry, as ovl_cache_update fails the listing"
@@ -1618,18 +1618,18 @@ mod tests {
     /// A file taking whatever it is handed, recording how much and how it syncs.
     #[derive(Clone, Default)]
     struct RecordsCalls {
-        taken: Arc<AtomicUsize>,
+        len: Arc<AtomicUsize>,
         syncs: Arc<std::sync::Mutex<Vec<bool>>>,
     }
 
     impl FileOperations for RecordsCalls {
         fn read_iter(&mut self, _iocb: &mut Kiocb, buf: &mut [u8]) -> Result<usize, Errno> {
-            self.taken.store(buf.len(), Ordering::SeqCst);
+            self.len.store(buf.len(), Ordering::SeqCst);
             Ok(0)
         }
 
         fn write_iter(&mut self, iocb: &mut Kiocb, buf: &[u8]) -> Result<usize, Errno> {
-            self.taken.store(buf.len(), Ordering::SeqCst);
+            self.len.store(buf.len(), Ordering::SeqCst);
             generic_write_sync(self, iocb, buf.len())
         }
 
@@ -1724,16 +1724,16 @@ mod tests {
         );
         // The allocator hands zeroed pages it has not touched, so this holds little.
         let mut past = vec![0u8; MAX_RW_COUNT + 1];
-        let mut taken = |call: &mut dyn FnMut(&mut File, &mut [u8])| {
-            calls.taken.store(0, Ordering::SeqCst);
+        let mut len_of = |call: &mut dyn FnMut(&mut File, &mut [u8])| {
+            calls.len.store(0, Ordering::SeqCst);
             call(&mut file, &mut past);
-            calls.taken.load(Ordering::SeqCst)
+            calls.len.load(Ordering::SeqCst)
         };
         let answers = [
-            taken(&mut |file, buf| drop(file.read(buf))),
-            taken(&mut |file, buf| drop(file.pread(buf, 0))),
-            taken(&mut |file, buf| drop(file.write(buf))),
-            taken(&mut |file, buf| drop(file.pwrite(buf, 0))),
+            len_of(&mut |file, buf| drop(file.read(buf))),
+            len_of(&mut |file, buf| drop(file.pread(buf, 0))),
+            len_of(&mut |file, buf| drop(file.write(buf))),
+            len_of(&mut |file, buf| drop(file.pwrite(buf, 0))),
         ];
         assert_eq!(
             answers, [0x7fff_f000; 4],

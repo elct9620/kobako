@@ -45,9 +45,9 @@ impl Drop for HostDir {
 pub(crate) fn symlink(target: impl AsRef<Path>, at: impl AsRef<Path>) {
     let (target, at) = (target.as_ref(), at.as_ref());
     #[cfg(unix)]
-    let made = std::os::unix::fs::symlink(target, at);
+    let result = std::os::unix::fs::symlink(target, at);
     #[cfg(windows)]
-    let made = {
+    let result = {
         let target = std::path::PathBuf::from(target.to_string_lossy().replace('/', "\\"));
         let beside = at.parent().unwrap_or(Path::new(""));
         if beside.join(&target).is_dir() {
@@ -56,7 +56,7 @@ pub(crate) fn symlink(target: impl AsRef<Path>, at: impl AsRef<Path>) {
             std::os::windows::fs::symlink_file(&target, at)
         }
     };
-    made.unwrap_or_else(|err| {
+    result.unwrap_or_else(|err| {
         panic!(
             "the host must make a link at {} to {}: {err}; a Windows host makes one only \
              in Developer Mode or with the privilege to create symbolic links",

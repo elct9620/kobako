@@ -341,10 +341,10 @@ mod tests {
     fn a_path_a_policy_cannot_be_handed_is_too_long() {
         let policy = Arc::new(CountsAsks::default());
         let calls = policy.clone();
-        let made = made_past_the_limit(move |mount| mount.with_policy(policy));
+        let result = made_past_the_limit(move |mount| mount.with_policy(policy));
         let call_count = calls.0.load(std::sync::atomic::Ordering::SeqCst);
         assert_eq!(
-            (made, call_count),
+            (result, call_count),
             (Err(Errno::InvalidFilename), 1),
             "vfs::filename_mkdirat through a directory moved past PATH_MAX, beneath a Policy, \
              must answer ENAMETOOLONG, the Policy asked only of the open before the move"

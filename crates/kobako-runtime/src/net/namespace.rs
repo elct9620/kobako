@@ -199,7 +199,7 @@ mod tests {
     /// UDP, its connect policy recording what it saw and answering `allows`.
     struct RecordsConnects {
         allows: bool,
-        seen: AskedConnections,
+        connections: AskedConnections,
     }
 
     impl Entry for RecordsConnects {
@@ -215,9 +215,9 @@ mod tests {
         }
 
         fn policies(&self) -> Policies {
-            let (allows, seen) = (self.allows, self.seen.clone());
+            let (allows, connections) = (self.allows, self.connections.clone());
             Policies::default().with_connect_policy(Arc::new(move |connection: &Connection<'_>| {
-                seen.lock().unwrap().push((
+                connections.lock().unwrap().push((
                     connection.host.to_string(),
                     connection.port,
                     connection.protocol,
@@ -243,14 +243,14 @@ mod tests {
         total: Option<usize>,
         modules: &[Arc<dyn SecurityOperations>],
     ) -> (Invocation, Arc<Cred>, Arc<CountsDials>, AskedConnections) {
-        let seen = Arc::new(Mutex::new(Vec::new()));
+        let connections = Arc::new(Mutex::new(Vec::new()));
         let egresses = allows
             .iter()
             .enumerate()
             .map(|(index, allows)| {
                 let entry = RecordsConnects {
                     allows: *allows,
-                    seen: seen.clone(),
+                    connections: connections.clone(),
                 };
                 Egress::new(format!("entry{index}"), Arc::new(entry)).unwrap()
             })
@@ -267,7 +267,7 @@ mod tests {
         let grants = egresses.into_iter().map(Grant::Egress).collect::<Vec<_>>();
         let cred =
             restrict_self(&prepare_creds(modules, None), &grants).expect("every Mount stands");
-        (net, cred, stack, seen)
+        (net, cred, stack, connections)
     }
 
     // @behavior NW-022
@@ -295,8 +295,7 @@ mod tests {
         let net = host_network(&egress, Some(2));
         let cred = prepare_creds(&[], None);
         let addr = listener.local_addr().unwrap();
-        let made = [dial(&net, &cred, addr), dial(&net, &cred, addr)];
-        drop(made);
+        drop([dial(&net, &cred, addr), dial(&net, &cred, addr)]);
         let third = dial(&net, &cred, addr);
         assert!(
             matches!(third, Err(Errno::WouldBlock)),
@@ -446,7 +445,7 @@ mod tests {
     // @behavior NW-018
     #[test]
     fn a_connect_policy_refuses_what_the_endpoints_allow() {
-        let (net, cred, stack, seen) = network(&[true, false]);
+        let (net, cred, stack, connections) = network(&[true, false]);
         let answer = dial(&net, &cred, "127.0.0.1:4567".parse().unwrap());
         let datagram = dial_datagram(&net, &cred, Some("127.0.0.1:4568".parse().unwrap()));
         assert!(
@@ -456,9 +455,9 @@ mod tests {
             "a TCP or UDP socket's connect to an address an endpoint admits must refuse with \
              EACCES, dialing nothing, once any entry's connect policy refuses"
         );
-        let seen = seen.lock().unwrap();
+        let connections = connections.lock().unwrap();
         assert_eq!(
-            (seen[0].clone(), seen.last().cloned()),
+            (connections[0].clone(), connections.last().cloned()),
             (
                 ("127.0.0.1".to_string(), 4567, Protocol::Tcp),
                 Some(("127.0.0.1".to_string(), 4568, Protocol::Udp))
@@ -485,12 +484,12 @@ mod tests {
     // @behavior NW-151
     #[test]
     fn the_hooks_judge_what_the_guest_named_before_its_stack_and_translation() {
-        let (net, cred, stack, seen) = network(&[true]);
+        let (net, cred, stack, connections) = network(&[true]);
         let ipv6 = dial(&net, &cred, "[::1]:4567".parse().unwrap()).err();
         let unmapped = dial(&net, &cred, "198.18.5.5:4567".parse().unwrap()).err();
         let sock = UdpSock::new();
         let bound = sys_bind(&net, &cred, sock.as_ref(), "[::]:0".parse().unwrap()).err();
-        let judged = seen
+        let judged = connections
             .lock()
             .unwrap()
             .iter()
@@ -523,12 +522,12 @@ mod tests {
     // @behavior NW-019
     #[test]
     fn a_security_module_refuses_before_any_entry_policy() {
-        let (net, cred, stack, seen) =
+        let (net, cred, stack, connections) =
             limited_network(&[true], None, None, &[Arc::new(RefusesConnects)]);
         let answer = dial(&net, &cred, "127.0.0.1:4567".parse().unwrap());
         assert!(
             matches!(answer, Err(Errno::PermissionDenied))
-                && seen.lock().unwrap().is_empty()
+                && connections.lock().unwrap().is_empty()
                 && stack.dials() == 0,
             "a Wasm Driver's security module refusing socket_connect must refuse before any \
              entry's connect policy is asked, dialing nothing"

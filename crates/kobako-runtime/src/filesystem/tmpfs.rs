@@ -193,8 +193,8 @@ impl State {
     /// Take the entry `name` away, to stand elsewhere, a change to the
     /// directory's content.
     fn take(&mut self, name: &str) {
-        self.entries.remove(name).inspect(|taken| {
-            self.subdirectories -= u64::from(matches!(taken, Node::Directory(_)));
+        self.entries.remove(name).inspect(|node| {
+            self.subdirectories -= u64::from(matches!(node, Node::Directory(_)));
         });
         self.forget_offset(name);
         self.times.touch();
@@ -202,9 +202,9 @@ impl State {
 
     /// Take the entry `name` away for good, a change to the directory's content.
     fn remove(&mut self, name: &str) {
-        if let Some(removed) = self.entries.get(name).cloned() {
-            removed.drop_name();
-            removed.touch_changed();
+        if let Some(node) = self.entries.get(name).cloned() {
+            node.drop_name();
+            node.touch_changed();
         }
         self.take(name);
     }
@@ -752,8 +752,8 @@ impl InodeOperations for Tmpfs {
     fn rmdir(&self, dentry: &Dentry) -> Result<(), Errno> {
         let name = dentry.name();
         let mut state = self.dir.state();
-        if let Some(removed) = state.entries.get(&name) {
-            removed.ensure_empty()?;
+        if let Some(node) = state.entries.get(&name) {
+            node.ensure_empty()?;
         }
         state.remove(&name);
         Ok(())
@@ -1002,11 +1002,11 @@ mod tests {
         let cred = Arc::default();
         let mut dir = File::root(mount.mnt(), &cred).expect("the root opens");
         let list = |dir: &mut File, pos, room: usize| {
-            let mut seen = Vec::new();
+            let mut entries = Vec::new();
             let mut actor = |emit: &crate::vfs::DirEmit<'_>| {
-                let took = seen.len() < room;
+                let took = entries.len() < room;
                 if took {
-                    seen.push(emit.name.to_string());
+                    entries.push(emit.name.to_string());
                 }
                 took
             };
@@ -1018,7 +1018,7 @@ mod tests {
             .expect("the directory seeks");
             dir.iterate_dir(&mut DirContext::new(0, &mut actor))
                 .expect("the directory lists");
-            (seen, dir.pos())
+            (entries, dir.pos())
         };
         let first = list(&mut dir, 2, 1);
         let root = Path::root(mount.mnt());
@@ -2056,17 +2056,17 @@ mod tests {
         file.write_iter(&mut Kiocb::new(0), b"ab")
             .expect("the file must take a write");
         set_long_ago(&tmpfs, "file");
-        let made = tmpfs.vfs_lstat("file").expect("the file must report");
+        let before = tmpfs.vfs_lstat("file").expect("the file must report");
         file.read_iter(&mut Kiocb::new(0), &mut [0; 1])
             .expect("the file must read");
         file.write_iter(&mut Kiocb::new(0), b"c")
             .expect("the file must take a write within its length");
-        let written = tmpfs.vfs_lstat("file").expect("the file must stand");
+        let after = tmpfs.vfs_lstat("file").expect("the file must stand");
         assert_eq!(
             (
-                written.atime == made.atime,
-                written.mtime > made.mtime,
-                written.ctime == written.mtime,
+                after.atime == before.atime,
+                after.mtime > before.mtime,
+                after.ctime == after.mtime,
             ),
             (true, true, true),
             "vfs_lstat of a file read and then written must keep its access time from \

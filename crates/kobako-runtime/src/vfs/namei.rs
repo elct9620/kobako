@@ -2600,8 +2600,8 @@ mod tests {
         }
 
         fn create(&self, dentry: &Dentry) -> Result<(), Errno> {
-            let made = Kstat::new(FileType::RegFile, 0);
-            dentry.add(Some(Inode::new(&made, Arc::new(self.clone()))));
+            let stat = Kstat::new(FileType::RegFile, 0);
+            dentry.add(Some(Inode::new(&stat, Arc::new(self.clone()))));
             Ok(())
         }
 
@@ -2631,7 +2631,7 @@ mod tests {
                 .expect("a Filesystem with create makes the file");
         assert_eq!(
             (
-                file.getattr().map(|made| made.file_type),
+                file.getattr().map(|stat| stat.file_type),
                 filesystem.open_count.load(Ordering::SeqCst)
             ),
             (Ok(FileType::RegFile), 1),
@@ -2737,8 +2737,8 @@ mod tests {
         }
 
         fn create(&self, dentry: &Dentry) -> Result<(), Errno> {
-            let made = Kstat::new(FileType::RegFile, 0);
-            dentry.add(Some(Inode::new(&made, Arc::new(self.clone()))));
+            let stat = Kstat::new(FileType::RegFile, 0);
+            dentry.add(Some(Inode::new(&stat, Arc::new(self.clone()))));
             Ok(())
         }
 
@@ -3353,11 +3353,11 @@ mod tests {
         let root = permission_root(&hook);
         let cred = Arc::default();
         hook.refuse_writes.store(true, Ordering::SeqCst);
-        let made = vfs::filename_mkdirat(&cred, &root, "a/made");
-        let removed = vfs::filename_unlinkat(&cred, &root, "a/b/f");
+        let mkdir_result = vfs::filename_mkdirat(&cred, &root, "a/made");
+        let unlink_result = vfs::filename_unlinkat(&cred, &root, "a/b/f");
         hook.refuse_writes.store(false, Ordering::SeqCst);
         assert_eq!(
-            (made, removed),
+            (mkdir_result, unlink_result),
             (Err(Errno::PermissionDenied), Err(Errno::PermissionDenied)),
             "vfs::filename_mkdirat and filename_unlinkat on a directory whose permission \
              refuses a change must answer EACCES"
@@ -4531,12 +4531,12 @@ mod tests {
             thread::spawn(move || vfs::filename_renameat2(&Arc::default(), &root, "a", &root, "b"));
         rx.recv_timeout(crate::sched::testing::MAX_WAIT)
             .expect("the move must reach the Filesystem");
-        let made = crate::sched::testing::within_max_wait(|| {
+        let mkdir_result = crate::sched::testing::within_max_wait(|| {
             vfs::filename_mkdirat(&Arc::default(), &replaced, "made")
         });
         let rename_result = crate::sched::testing::join("the mover", mover);
         assert_eq!(
-            (made, rename_result),
+            (mkdir_result, rename_result),
             (Err(Errno::NotFound), Ok(())),
             "vfs::filename_mkdirat through a directory vfs::filename_renameat2 is replacing must \
              wait for the move, answer NotFound, and leave the move to succeed"
@@ -4572,12 +4572,12 @@ mod tests {
         };
         rx.recv_timeout(crate::sched::testing::MAX_WAIT)
             .expect("the removal must reach the Filesystem");
-        let made = crate::sched::testing::within_max_wait(|| {
+        let mkdir_result = crate::sched::testing::within_max_wait(|| {
             vfs::filename_mkdirat(&Arc::default(), &root, "e")
         });
         crate::sched::testing::join("the remover", remover).expect("the removal must succeed");
         assert_eq!(
-            (made, counts.load(Ordering::SeqCst)),
+            (mkdir_result, counts.load(Ordering::SeqCst)),
             (Ok(()), 1),
             "vfs::filename_mkdirat on a directory another thread's vfs::filename_rmdir holds must sleep \
              through the Parker given to sched::register_parker, then answer"
@@ -4616,12 +4616,16 @@ mod tests {
         // Bounded, so a move that never reaches the Filesystem fails the
         // assertion rather than hanging the test.
         rx.recv_timeout(crate::sched::testing::MAX_WAIT).ok();
-        let removed = crate::sched::testing::within_max_wait(|| {
+        let unlink_result = crate::sched::testing::within_max_wait(|| {
             vfs::filename_unlinkat(&Arc::default(), &root, "DIR/F")
         });
         let rename_result = crate::sched::testing::join("the mover", mover);
         assert_eq!(
-            (rename_result, removed, counts.load(Ordering::SeqCst) > 0),
+            (
+                rename_result,
+                unlink_result,
+                counts.load(Ordering::SeqCst) > 0
+            ),
             (Ok(()), Err(Errno::NotFound), true),
             "vfs::filename_unlinkat of `DIR/F` while vfs::filename_renameat2 moves `dir/f`, over a Filesystem \
              storing both as `DIR/F`, must wait for the move and then find nothing"
@@ -5589,7 +5593,7 @@ mod tests {
         let filesystem = Arc::new(RecordsAsker::default());
         let root = root_of(Filesystem::new(filesystem.clone()).expect("the instance must stand"));
         let dir = root.dentry().clone();
-        let made = root
+        let dentry = root
             .mnt()
             .sb()
             .dentries()
@@ -5597,10 +5601,10 @@ mod tests {
             .expect("no other walk holds the name");
         let (tx, rx) = mpsc::channel();
         let other = {
-            let (made, dir, mnt) = (made.clone(), dir.clone(), root.mnt().clone());
+            let (dentry, dir, mnt) = (dentry.clone(), dir.clone(), root.mnt().clone());
             thread::spawn(move || {
                 tx.send(count_waits()).ok();
-                made.lookup_inode(mnt.sb(), &dir).map(drop)
+                dentry.lookup_inode(mnt.sb(), &dir).map(drop)
             })
         };
         let waits = rx
@@ -5609,7 +5613,7 @@ mod tests {
         crate::sched::testing::wait_until("the other walk waiting", || {
             waits.load(Ordering::SeqCst) > 0
         });
-        let own = made.lookup_inode(root.mnt().sb(), &dir).map(drop);
+        let own = dentry.lookup_inode(root.mnt().sb(), &dir).map(drop);
         let others = crate::sched::testing::join("the other walk", other);
         assert_eq!(
             (

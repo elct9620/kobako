@@ -241,8 +241,8 @@ mod tests {
     /// The message of a Call to `method` on `target` carrying `payload`.
     fn message(target: Target<'_>, method: &str, payload: &[u8]) -> CallMessage {
         CallMessage::new(target, method)
-            .and_then(|made| {
-                made.write(|mut message| {
+            .and_then(|call| {
+                call.write(|mut message| {
                     message.extend_from_slice(payload);
                     Ok(message)
                 })

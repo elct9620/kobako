@@ -232,11 +232,11 @@ impl UdpSock {
         let host_peer = socket.peer_addr().ok();
         let peer = state.inet.peer;
         let mut datagram = vec![0; MAX_DATAGRAM];
-        let mut taken = 0;
-        while taken < MAX_PUMPED_DATAGRAMS {
+        let mut count = 0;
+        while count < MAX_PUMPED_DATAGRAMS {
             match socket.recv_from(&mut datagram) {
                 Ok((n, from)) => {
-                    taken += 1;
+                    count += 1;
                     let Some(peer) = peer.filter(|_| host_peer == Some(from)) else {
                         continue;
                     };
@@ -254,12 +254,12 @@ impl UdpSock {
                 Err(err) if err.kind() == io::ErrorKind::Interrupted => {}
                 Err(err) if err.kind() == io::ErrorKind::WouldBlock => break,
                 Err(err) => {
-                    taken += 1;
+                    count += 1;
                     state.inet.err = Some(to_udp_error(&err));
                 }
             }
         }
-        if taken == MAX_PUMPED_DATAGRAMS {
+        if count == MAX_PUMPED_DATAGRAMS {
             let ready: Weak<dyn Ready> = self.this.clone();
             registration.repoll(ready);
         }

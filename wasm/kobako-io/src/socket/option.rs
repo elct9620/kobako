@@ -237,10 +237,10 @@ fn data_of(mrb: &Mrb, value: Value) -> Result<Vec<u8>, Error> {
 /// `do_ip_setsockopt` takes an `unsigned char`; any other short value raises
 /// `EINVAL`.
 fn int_of(mrb: &Mrb, (level, protocol): (i32, i32), bytes: &[u8]) -> Result<i32, Error> {
-    let taken = [SOL_SOCKET, IPPROTO_IP, protocol].contains(&level);
+    let is_supported = [SOL_SOCKET, IPPROTO_IP, protocol].contains(&level);
     match (bytes.get(..4), bytes.first()) {
         (Some(first), _) => Ok(i32::from_le_bytes(first.try_into().expect("four bytes"))),
-        _ if !taken => Err(errno::error_by_name(mrb, c"ENOPROTOOPT", "setsockopt(2)")),
+        _ if !is_supported => Err(errno::error_by_name(mrb, c"ENOPROTOOPT", "setsockopt(2)")),
         (None, Some(byte)) if level == IPPROTO_IP => Ok(i32::from(*byte)),
         _ => Err(errno::error_by_name(mrb, c"EINVAL", "setsockopt(2)")),
     }
