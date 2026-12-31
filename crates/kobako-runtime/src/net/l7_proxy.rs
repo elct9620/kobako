@@ -20,8 +20,8 @@ use super::trace::trace_deny_access;
 use super::transport::Connector;
 use crate::cred::Cred;
 use crate::egress::{
-    Connection, Credential, Endpoint, EntryError, HeaderEdit, HeaderRewrite, Host, Protocol,
-    Request, Ruleset, Scheme, Secret,
+    Connection, Credential, DenyReason, Endpoint, EntryError, HeaderEdit, HeaderRewrite, Host,
+    Protocol, Request, Ruleset, Scheme, Secret,
 };
 use crate::header::{FieldError, is_token, to_field_name, to_field_value};
 use crate::policy::Policy;
@@ -206,23 +206,24 @@ impl L7Proxy {
             split_authority(&request.authority, request.scheme).ok_or(HttpError::Denied)?;
         let destination = Host::parse(&host).ok_or(HttpError::Denied)?;
         let host = destination.to_string();
-        let connection = Connection::new(&host, port, Protocol::Http);
-        if cred.security_socket_connect(&connection).is_err() {
-            return Err(HttpError::Denied);
-        }
         let deny = |reason| {
             trace_deny_access(reason, &host, Some((port, Protocol::Http)));
             HttpError::Denied
         };
+        let connection = Connection::new(&host, port, Protocol::Http);
+        cred.security_socket_connect(&connection)
+            .map_err(|_| deny(DenyReason::Policy))?;
         // A literal the socket hooks passed meets the ruleset as itself where
         // the request does, below; one of a family no socket has reaches
         // nothing, as a socket's `connect4` answers it.
-        let reachable = match destination {
-            Host::Address(ip) => check_family(AddressFamily::of(ip)).is_ok(),
-            Host::Name(ref name) => resolve_allows(&self.resolve, name),
-        };
-        if !reachable {
-            return Err(HttpError::Denied);
+        match destination {
+            Host::Address(ip) => {
+                check_family(AddressFamily::of(ip)).map_err(|_| HttpError::Denied)?;
+            }
+            Host::Name(ref name) if !resolve_allows(&self.resolve, name) => {
+                return Err(deny(DenyReason::Policy));
+            }
+            Host::Name(_) => {}
         }
         let (path, query) = match request.path_with_query.split_once('?') {
             Some((path, query)) => (path.to_string(), Some(query.to_string())),
@@ -244,7 +245,7 @@ impl L7Proxy {
             headers: &sent,
             ..base
         }) {
-            return Err(HttpError::Denied);
+            return Err(deny(DenyReason::Policy));
         }
         // Each must lead to the address dialed: the endpoints allowing the
         // request, and those binding each credential it carries.

@@ -7,24 +7,13 @@ require "opentelemetry/sdk"
 # Binary, recorded as one net:deny_access instant saying why, while the guest
 # reads the error it always read.
 class TestObservabilityDeniedAccess < Minitest::Test
+  include DeniedAccess
   include E2eGuestHelper
   include ExportedSpans
   include NetworkSandboxes
 
-  PRIVATE = "10.0.0.7"
-  OTHER_PRIVATE = "10.0.0.8"
-  PUBLIC = "93.184.216.34"
   # TEST-NET-3, an address no endpoint of these tests holds.
   LITERAL = "203.0.113.9"
-
-  RESCUING = <<~RUBY
-    begin
-      %s
-      :reached
-    rescue StandardError => e
-      e.class.to_s
-    end
-  RUBY
 
   # A sampled Sandbox reaching only db.test at 5432 over TCP, a name that
   # resolves to a private address its endpoint does not lead to.
@@ -32,14 +21,6 @@ class TestObservabilityDeniedAccess < Minitest::Test
     mock_sandbox(mock_resolving({ "db.test" => PRIVATE }), sample_rate: 1.0) do |net|
       net.endpoint "db.test", port: 5432, protocol: :tcp
     end
-  end
-
-  # What the guest read as it ran +script+ in +sandbox+, and the payload of
-  # each refusal the run recorded.
-  def denials(sandbox, script)
-    execution = sandbox.eval(format(RESCUING, script))
-    instants = execution.events.select { |event| event.phase == :instant }
-    [execution.value, instants.map { |event| [event.name, event.payload] }]
   end
 
   # The attributes of each refusal exported on +span+, and whether it stands
@@ -85,48 +66,32 @@ class TestObservabilityDeniedAccess < Minitest::Test
                  "must read Errno::EACCES and record one net:deny_access with reason address"
   end
 
-  # A sampled Sandbox whose api.test, resolving to +addresses+, allows a GET
-  # beneath /v1 but for the one path it denies.
-  def http_ruled_sandbox(*addresses, mock: mock_resolving({ "api.test" => addresses }))
-    mock_sandbox(mock, sample_rate: 1.0) do |net|
-      net.endpoint("api.test", port: 80) do |rules|
-        rules.allow "GET", "/v1/**"
-        rules.deny "GET", "/v1/secret"
-      end
+  # The payload of the one refusal the run recorded as +script+ reached for
+  # api.test, which an endpoint allows over HTTP and TCP and the +hook+ policy
+  # refuses.
+  def policy_denial(hook, script)
+    guarded = mock_sandbox(mock_resolving({ "api.test" => PUBLIC }), sample_rate: 1.0) do |net|
+      net.endpoint "api.test", port: 80
+      net.endpoint "api.test", port: 5432, protocol: :tcp
+      net.policy(hook) { false }
     end
+    _, instants = denials(guarded, script)
+    instants.map(&:last)
   end
 
-  # What the guest read of a GET of +url+ in +sandbox+, and what each refusal
-  # says was refused and why.
-  def http_denials(sandbox, url)
-    value, instants = denials(sandbox, "Net::HTTP.get(URI(#{url.dump}))")
-    [value, instants.map { |_, payload| payload.values_at(:host, :port, :protocol, :reason) }]
-  end
+  # @behavior OB-153
+  def test_an_access_each_policy_refuses_is_recorded_once
+    tcp = 'TCPSocket.new("api.test", 5432)'
+    http = 'Net::HTTP.get(URI("http://api.test/"))'
+    seen = [[:resolve, tcp], [:connect, tcp], [:resolve, http], [:connect, http], [:request, http]]
+           .map { |hook, script| policy_denial(hook, script) }
 
-  # @behavior OB-151
-  def test_a_refused_http_request_is_recorded_with_what_refused_it
-    seen = %w[http://other.test/v1/a http://api.test/v2/a http://api.test/v1/secret].map do |url|
-      http_denials(http_ruled_sandbox(PUBLIC), url)
-    end
-
-    assert_equal [["Errno::EACCES", [["other.test", 80, "http", "endpoint"]]],
-                  ["Errno::EACCES", [["api.test", 80, "http", "rule"]]],
-                  ["Errno::EACCES", [["api.test", 80, "http", "denied"]]]], seen,
-                 "a guest's Net::HTTP.get must read Errno::EACCES and record one net:deny_access, its reason " \
-                 "endpoint for a host no endpoint names, rule for a path none allows, and denied for one denied"
-  end
-
-  # @behavior OB-152
-  def test_an_http_request_is_refused_for_its_address_only_once_none_is_left
-    mock = mock_resolving({ "api.test" => [PRIVATE, PUBLIC] })
-    mock.refuse(PUBLIC, 80, Errno::ECONNREFUSED)
-    url = "http://api.test/v1/a"
-
-    assert_equal [["Errno::EACCES", [["api.test", 80, "http", "address"]]], ["Errno::ECONNREFUSED", []]],
-                 [http_denials(http_ruled_sandbox(PRIVATE, OTHER_PRIVATE), url),
-                  http_denials(http_ruled_sandbox(mock:), url)],
-                 "a guest's Net::HTTP.get to a name with two private addresses its endpoint does not lead to must " \
-                 "record one net:deny_access with reason address, and none once a public one was dialed"
+    over_http = [{ host: "api.test", port: 80, protocol: "http", reason: "policy" }]
+    assert_equal [[{ host: "api.test", reason: "policy" }],
+                  [{ host: "api.test", port: 5432, protocol: "tcp", reason: "policy" }],
+                  over_http, over_http, over_http], seen,
+                 "an access an endpoint allows and a net.policy(:resolve), (:connect), or (:request) block refuses " \
+                 "must record one net:deny_access with reason policy, by TCPSocket.new and by Net::HTTP.get alike"
   end
 
   # @behavior OB-150

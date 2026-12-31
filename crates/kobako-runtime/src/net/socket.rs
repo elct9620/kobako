@@ -754,6 +754,10 @@ fn security_socket_connect(
         _ => addr.ip().to_string(),
     };
     cred.security_socket_connect(&Connection::new(&host, addr.port(), protocol))
+        .inspect_err(|_| {
+            let service = Some((addr.port(), protocol));
+            trace_deny_access(DenyReason::Policy, &host, service);
+        })
 }
 
 /// Where a socket's connect leads once cgroup `connect4` ran: the literal

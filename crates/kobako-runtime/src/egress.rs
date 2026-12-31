@@ -655,6 +655,8 @@ pub(crate) enum DenyReason {
     Denied,
     /// An endpoint names the host, whose address none lets it lead to.
     Address,
+    /// A policy refuses what the rules may allow.
+    Policy,
 }
 
 impl DenyReason {
@@ -665,6 +667,7 @@ impl DenyReason {
             Self::Rule => "rule",
             Self::Denied => "denied",
             Self::Address => "address",
+            Self::Policy => "policy",
         }
     }
 }

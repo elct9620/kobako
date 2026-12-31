@@ -1841,3 +1841,16 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 | Given | a sandbox whose sample rate is one, and an `http` endpoint whose name resolves to several addresses |
 | When | the guest sends a request there |
 | Then | one `net:deny_access` instant holds `address` as its `reason` when no address is allowed. None is recorded while one is |
+
+## `OB-153` An access a policy refuses records one refusal
+
+| Attribute | Value |
+| --- | --- |
+| refines | `OB-147` |
+| relates | `OB-148`, `OB-151` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a sandbox whose sample rate is one, and an entry whose `resolve`, `connect`, or `request` policy refuses |
+| When | the guest asks for an access an endpoint allows, and rescues the failure |
+| Then | the trace carries one `net:deny_access` instant with `policy` as its `reason`. A run on the Rust SDK records the same instant |
