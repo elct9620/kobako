@@ -50,7 +50,7 @@ Breaking one of these makes two traces of one script read differently, or makes 
 1. A span is written where its work happens. That is `kobako-runtime` for all beneath the guest, so each frontend gets those spans without writing them.
 2. Every Wasm Driver writes `sandbox:instantiate` and `sandbox:guest`. A tree that changed with the engine could not be compared.
 3. A run is recorded whole or not at all, decided as it starts. Half a trace would read as a run that did less.
-4. A trace has a fixed room and keeps its first events, since a run's start explains the rest. An entry is kept only with room for its exit, so every span closes.
+4. Each span name has a fixed room, which keeps its first events, since a run's start explains the rest. An entry is kept only with room for its exit.
 5. An access the egress rules or a policy refuse is one `net:deny_access` instant, with its reason. The script reads the same error for every reason, so it learns nothing of the rules.
 
 ## Guest Rules
@@ -58,7 +58,7 @@ Breaking one of these makes two traces of one script read differently, or makes 
 The script marks spans of its own with `Kobako.instrument`. Breaking one of these lets it deceive whoever reads the trace.
 
 1. A script never learns whether its run is recorded. Every span it opens gets an id, recorded or not. Otherwise it could behave only while watched.
-2. Its spans fill a room of their own, and so do instants. In a shared one, a flood of either would push out kobako's spans.
+2. Repeating one act fills only that name's room, and instants have their own. In a shared one, a flood of refused connects would hide a later service call. A script never chooses a span's name, so it cannot add rooms.
 3. It cannot write a key kobako writes, or close a span it did not open. Its spans also take a tracer name of their own.
 
 ## Privacy Rules
