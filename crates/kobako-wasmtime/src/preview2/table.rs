@@ -114,7 +114,7 @@ impl Table {
     pub(crate) fn has_child<T: Any, P: 'static>(&self, parent: &Resource<P>) -> bool {
         self.resources
             .iter_children(parent)
-            .is_ok_and(|mut children| children.any(|child| child.is::<T>()))
+            .is_ok_and(|mut children| children.any(|child| child.entry().is::<T>()))
     }
 
     /// The resource `handle` stands for. A handle of another kind traps, as
