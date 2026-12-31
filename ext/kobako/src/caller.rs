@@ -134,7 +134,7 @@ fn take_guest_thread(
         parker = run_parker(ruby, true)?;
     }
     let queued_run = match handoff::GuestThread::take_or_queue(parker) {
-        Ok(taken) => return Ok(taken),
+        Ok(guest_thread) => return Ok(guest_thread),
         Err(queued_run) => queued_run,
     };
     let waiter = ruby.obj_wrap(RunWaiter {

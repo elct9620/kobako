@@ -1006,9 +1006,9 @@ mod tests {
     fn a_fiber_made_where_a_collected_one_stood_takes_a_number_of_its_own() {
         let ruby = Ruby::get().unwrap();
         let mut numbers = HashMap::new();
-        let reused = (0..FIBERS).find_map(|made| {
+        let reused = (0..FIBERS).find_map(|index| {
             let fiber: Fiber = ruby.eval("Fiber.new {}").unwrap();
-            if made % 1000 == 999 {
+            if index % 1000 == 999 {
                 ruby.gc_start();
             }
             let given = assign_number(fiber).unwrap();

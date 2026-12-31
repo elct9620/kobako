@@ -652,7 +652,7 @@ where
     /// Opens what it made, as a Filesystem ending in `finish_open` does, so the
     /// new file is wrapped too; what it only looked up is handed back wrapped.
     fn atomic_open(&self, dentry: &Dentry, how: &OpenHow) -> Result<Finish, Errno> {
-        let (made, created) = match self.inner.atomic_open(dentry, how)? {
+        let (file, created) = match self.inner.atomic_open(dentry, how)? {
             Finish::Open { file, created } => (file, created),
             Finish::NoOpen { created } => (self.inner.open(dentry, how)?, created),
             Finish::Lookup(found) => return Ok(Finish::Lookup(self.wrap_found(found))),
@@ -666,7 +666,7 @@ where
             _ => unreachable!("Finish has no other end"),
         };
         Ok(Finish::Open {
-            file: Box::new((self.wrap)(made)),
+            file: Box::new((self.wrap)(file)),
             created,
         })
     }

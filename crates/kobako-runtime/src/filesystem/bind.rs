@@ -750,11 +750,14 @@ impl InodeOperations for Bind {
     /// What this made is recorded on `dentry`, as 9p's `v9fs_vfs_mkdir_dotl`
     /// calls `d_instantiate`, so the next walk takes it without looking it up.
     fn mkdir(&self, dentry: &Dentry) -> Result<(), Errno> {
-        let made = self.at(dentry, |dir, name| {
+        let metadata = self.at(dentry, |dir, name| {
             dir.create_dir(name).map_err(to_error)?;
             dir.symlink_metadata(name).map_err(to_error)
         })?;
-        dentry.add(Some(Inode::new(&to_kstat(&made), Arc::new(self.clone()))));
+        dentry.add(Some(Inode::new(
+            &to_kstat(&metadata),
+            Arc::new(self.clone()),
+        )));
         Ok(())
     }
 
@@ -1089,9 +1092,9 @@ mod tests {
         fn a_directory_time_set_through_an_overlay_leaves_its_lower_layer() {
             let host = host_with_a_file("overlay-dir-time");
             let before = host_modified(&host.0.join("dir"));
-            let seen = set_and_read_modified(&root_of(overlay_of(bind_of(&host))), "dir");
+            let mtime = set_and_read_modified(&root_of(overlay_of(bind_of(&host))), "dir");
             assert_eq!(
-                (seen, host_modified(&host.0.join("dir")) == before),
+                (mtime, host_modified(&host.0.join("dir")) == before),
                 (Some(moment()), true),
                 "a modified time set on a directory through an Overlay must read back from a stat and \
              leave the lower Layer's directory as it was"
@@ -1296,9 +1299,9 @@ mod tests {
             root.vfs_lstat("d/f").expect_err("the file is gone");
             FIDS.count_of(owner) == 1
         });
-        let removed = root.vfs_rmdir("d");
+        let result = root.vfs_rmdir("d");
         assert_eq!(
-            (kept, removed, FIDS.count_of(owner)),
+            (kept, result, FIDS.count_of(owner)),
             (true, Ok(()), 0),
             "vfs_rmdir of a Bind's directory a walk kept open must remove it and keep it open \
              no longer"
@@ -1394,7 +1397,7 @@ mod tests {
         let cred = Arc::default();
         let before = vfs::vfs_fstatat(&cred, &root, "made", false).err();
         vfs::filename_mkdirat(&cred, &root, "made").expect("the directory must be made");
-        let after = vfs::vfs_fstatat(&cred, &root, "made", false).map(|made| made.file_type);
+        let after = vfs::vfs_fstatat(&cred, &root, "made", false).map(|stat| stat.file_type);
         assert_eq!(
             (before, after),
             (Some(Errno::NotFound), Ok(FileType::Dir)),
@@ -1993,11 +1996,11 @@ mod tests {
     #[cfg(unix)]
     fn make_fifo_host(name: &str) -> HostDir {
         let host = HostDir::new(&format!("directory-{name}"));
-        let made = std::process::Command::new("mkfifo")
+        let status = std::process::Command::new("mkfifo")
             .arg(host.0.join("pipe"))
             .status()
             .expect("mkfifo must run");
-        assert!(made.success(), "the FIFO must be made");
+        assert!(status.success(), "the FIFO must be made");
         host
     }
 
@@ -2989,13 +2992,13 @@ mod tests {
         let directory = bind_host(&host.0);
         let dir = directory.open_dir("dir").expect("the directory must open");
         fs::remove_dir(host.0.join("dir")).expect("the host directory must go");
-        let removed = format!("{} (deleted)", host.0.join("dir").display());
+        let path = format!("{} (deleted)", host.0.join("dir").display());
         let held_open = fs::read_dir("/proc/self/fd")
             .expect("the process's descriptors must list")
             .filter_map(|entry| fs::read_link(entry.ok()?.path()).ok())
-            .any(|target| target.to_string_lossy() == removed);
+            .any(|target| target.to_string_lossy() == path);
         fs::create_dir(host.0.join("dir")).expect("the host directory must be made");
-        let made = ino("dir");
+        let second = ino("dir");
         drop(dir);
         assert!(
             held_open,
@@ -3006,7 +3009,7 @@ mod tests {
             return;
         }
         assert_ne!(
-            made, first,
+            second, first,
             "a directory made where Bind::open_dir holds a removed one open must take \
              another inode number on a host reusing them"
         );

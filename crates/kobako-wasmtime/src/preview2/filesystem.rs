@@ -710,16 +710,16 @@ mod tests {
     /// What `retry_eagain` answers when the first `moves` calls each had a move
     /// land in them, and how many calls it made.
     fn retry_after_moves(moves: usize) -> (Result<(), Errno>, usize) {
-        let mut made = 0;
+        let mut calls = 0;
         let answer = retry_eagain(|| {
-            made += 1;
-            if made <= moves {
+            calls += 1;
+            if calls <= moves {
                 Err(Errno::WouldBlock)
             } else {
                 Ok(())
             }
         });
-        (answer, made)
+        (answer, calls)
     }
 
     // A move lands during a walk only between two of its steps, which no guest

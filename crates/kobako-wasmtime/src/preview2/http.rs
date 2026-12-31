@@ -1518,24 +1518,24 @@ mod tests {
     fn a_header_list_past_its_room_traps() {
         let mut guest = limited_guest(None, Some(16 * 1024));
         let fields = HostFields::new(&mut guest).unwrap();
-        let mut taken = 0;
+        let mut count = 0;
         let trap = loop {
             if let Err(trap) = guest
-                .append(again(&fields), format!("x-{taken}"), vec![b'v'; 1024])
+                .append(again(&fields), format!("x-{count}"), vec![b'v'; 1024])
                 .into_answer()
             {
                 break trap.to_string();
             }
-            taken += 1;
+            count += 1;
         };
         assert_eq!(
-            (trap.as_str(), taken > 16 && taken < 128),
+            (trap.as_str(), count > 16 && count < 128),
             (
                 "the guest's headers outgrow the most one list may hold",
                 true
             ),
             "fields.append of 1 KiB values under a 16 KiB memory_limit must trap once the list \
-             passes 128 KiB, whatever the memory_limit; took {taken}"
+             passes 128 KiB, whatever the memory_limit; took {count}"
         );
     }
 

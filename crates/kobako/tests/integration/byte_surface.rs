@@ -38,13 +38,13 @@ fn decode(bytes: &[u8]) -> Plain {
 /// and answers with bytes it encoded itself, never touching a `Value`
 /// shortcut.
 struct EchoesBytes {
-    seen: Mutex<Vec<Vec<u8>>>,
+    payloads: Mutex<Vec<Vec<u8>>>,
 }
 
 impl EchoesBytes {
     fn new() -> Arc<Self> {
         Arc::new(EchoesBytes {
-            seen: Mutex::new(Vec::new()),
+            payloads: Mutex::new(Vec::new()),
         })
     }
 }
@@ -57,7 +57,7 @@ impl Receiver for EchoesBytes {
         _block: Option<&mut Yielder<'_>>,
         _handles: &Handles<'_>,
     ) -> Result<OkMessage, Fault> {
-        self.seen
+        self.payloads
             .lock()
             .expect("never poisoned")
             .push(payload.to_vec());
@@ -141,14 +141,14 @@ fn a_byte_seam_receiver_sees_the_payload_the_guest_sent() {
         "a Receiver answering on the byte seam must round-trip the dispatch through \
          the host's own encode"
     );
-    let seen = echo.seen.lock().expect("never poisoned");
+    let payloads = echo.payloads.lock().expect("never poisoned");
     assert_eq!(
-        seen.len(),
+        payloads.len(),
         1,
         "the Receiver must be handed the dispatch exactly once"
     );
     assert_eq!(
-        host_schema::positional(&seen[0]).expect("readable"),
+        host_schema::positional(&payloads[0]).expect("readable"),
         vec![Plain::Int(7)],
         "the bytes handed to the Receiver must be the Call's payload, undecoded by the SDK"
     );

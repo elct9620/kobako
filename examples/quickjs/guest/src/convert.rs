@@ -245,8 +245,8 @@ struct Reader<'a, 'js> {
 }
 
 impl<'js> Reader<'_, 'js> {
-    fn js<T>(self, made: Result<T>) -> StdResult<T, WireError> {
-        made.map_err(|err| {
+    fn js<T>(self, result: Result<T>) -> StdResult<T, WireError> {
+        result.map_err(|err| {
             self.thrown.borrow_mut().get_or_insert(err);
             WireError::Malformed("JavaScript threw while reading the payload")
         })

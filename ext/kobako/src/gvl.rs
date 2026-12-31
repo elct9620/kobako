@@ -411,13 +411,13 @@ mod tests {
         ruby: &Ruby,
         after: Duration,
     ) -> (usize, Result<Result<Option<()>, Errno>, MagnusError>) {
-        let mut made = 0;
+        let mut waits = 0;
         let answer = restart_call(ruby, || {
-            made += 1;
+            waits += 1;
             let ends = Instant::now() + after;
             do_poll(|| Some(ends), |_| None::<()>)
         });
-        (made, answer)
+        (waits, answer)
     }
 
     /// Leave an interrupt pending on this `Thread` that raises nothing, as
@@ -512,12 +512,12 @@ mod tests {
         // A wait of a Thread outside any run has no end of its own; one past
         // any slowdown stands for that, so the wait reaches its sleep, where
         // Ruby is asked what it holds.
-        let (made, answer) = waits_made(&ruby, testing::MAX_WAIT);
+        let (waits, answer) = waits_made(&ruby, testing::MAX_WAIT);
         let _: Result<Value, _> = ruby.eval(r#"Signal.trap("USR1", "DEFAULT")"#);
         let raised = answer.map_err(|raised| raised.to_string());
         assert_eq!(
             (
-                made,
+                waits,
                 raised.as_ref().err().map(|raised| raised.contains("late"))
             ),
             (1, Some(true)),

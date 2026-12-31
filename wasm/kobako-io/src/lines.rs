@@ -173,9 +173,9 @@ pub(crate) fn take_line(
         let mut end = None;
         let read = source.read_chunk(mrb, &mut |chunk| {
             end = line_end_in(chunk, &line, separator, *limit);
-            let taken = end.unwrap_or(chunk.len());
-            line.extend_from_slice(&chunk[..taken]);
-            taken
+            let len = end.unwrap_or(chunk.len());
+            line.extend_from_slice(&chunk[..len]);
+            len
         })?;
         if end.is_some() || !read {
             break;

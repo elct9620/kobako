@@ -433,7 +433,7 @@ pub fn snapshot_into(dir: &Path, prefix: &str, merged: bool, out: &mut Snapshot)
     for entry in entries.flatten() {
         let full = format!("{prefix}{}", entry.file_name().to_string_lossy());
         let metadata = fs::symlink_metadata(entry.path()).expect("the entry just listed");
-        let mut seen = describe(
+        let mut description = describe(
             kind_of(metadata.mode()),
             metadata.len(),
             metadata.nlink(),
@@ -444,8 +444,8 @@ pub fn snapshot_into(dir: &Path, prefix: &str, merged: bool, out: &mut Snapshot)
         }
         if metadata.is_file() {
             let content = fs::read(entry.path()).unwrap_or_default();
-            seen += &written(&content);
+            description += &written(&content);
         }
-        out.insert(full, seen);
+        out.insert(full, description);
     }
 }

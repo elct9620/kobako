@@ -649,7 +649,7 @@ mod tests {
             .expect("the drop must reach the point between closing and unmarking");
         // A fork takes the marks as `on_prepare` does; one taking them now
         // must find the descriptor still marked, or already closed.
-        let seen = CLOSE_ON_FORK.try_lock().ok().map(|fds| {
+        let state = CLOSE_ON_FORK.try_lock().ok().map(|fds| {
             // SAFETY: asking after a descriptor's flags changes nothing.
             let open = unsafe { libc::fcntl(fd, libc::F_GETFD) } != -1;
             (fds.contains(&fd), open)
@@ -657,7 +657,7 @@ mod tests {
         resume_tx.send(()).unwrap();
         dropper.join().unwrap();
         assert!(
-            !matches!(seen, Some((false, true))),
+            !matches!(state, Some((false, true))),
             "a fork while a host pipe's descriptor closes must find it marked or closed, never \
              open and unmarked, or the child inherits the end"
         );

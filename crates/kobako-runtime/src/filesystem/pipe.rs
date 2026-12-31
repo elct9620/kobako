@@ -192,9 +192,9 @@ mod tests {
             .read(&mut buf)
             .expect("a pipe holding bytes reads them");
         let buffer = pipe.state().bytes.as_ptr();
-        let taken = pipe.take_contents();
+        let contents = pipe.take_contents();
         assert_eq!(
-            (taken.as_ptr(), taken, reader.read(&mut buf)),
+            (contents.as_ptr(), contents, reader.read(&mut buf)),
             (buffer, b"abcd".to_vec(), Ok(0)),
             "a pipe's contents through take_contents must be the buffer its writes landed in, \
              leaving a pipe that reads nothing more"

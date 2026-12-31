@@ -931,11 +931,11 @@ fn a_write_past_the_deadline_hands_a_file_no_further_part() {
 #[test]
 fn a_guest_sees_a_fifo_as_one_and_cannot_open_it() {
     let host = HostDir::new("p2-granted-fifo");
-    let made = std::process::Command::new("mkfifo")
+    let status = std::process::Command::new("mkfifo")
         .arg(host.join("file.txt"))
         .status()
         .expect("mkfifo must run");
-    assert!(made.success(), "the FIFO must be made");
+    assert!(status.success(), "the FIFO must be made");
     let directory = Bind::new(&host).expect("the host directory must open");
     let mut guest = Guest::new(&[grant(Arc::new(directory), Access::Read, None)]);
     let stat = guest

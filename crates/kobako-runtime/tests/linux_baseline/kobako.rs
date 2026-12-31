@@ -278,18 +278,18 @@ impl Kobako {
     pub fn snapshot(&self) -> Snapshot {
         let mut out = BTreeMap::new();
         self.walk(self.root.path(), "", &mut |dir, name, full| {
-            let seen = match vfs::vfs_fstatat(&self.cred, dir, name, false) {
+            let description = match vfs::vfs_fstatat(&self.cred, dir, name, false) {
                 Err(error) => errno(&error),
                 Ok(metadata) => {
                     let kind = metadata.file_type;
-                    let mut seen = self.stat(metadata);
+                    let mut description = self.stat(metadata);
                     if kind == FileType::RegFile {
-                        seen += &self.content(dir, name);
+                        description += &self.content(dir, name);
                     }
-                    seen
+                    description
                 }
             };
-            out.insert(full.to_string(), seen);
+            out.insert(full.to_string(), description);
         });
         out
     }

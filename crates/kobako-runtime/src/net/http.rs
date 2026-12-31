@@ -2112,17 +2112,19 @@ mod tests {
     #[test]
     fn a_request_dials_through_a_socket_of_the_invocations_own() {
         let (port, server) = serve_once();
-        let seen = Arc::new(Mutex::new(Vec::new()));
+        let hosts = Arc::new(Mutex::new(Vec::new()));
         let mut entry = Builder::default();
         entry.endpoint(
             Endpoint::new("localhost", port)
                 .unwrap()
                 .with_addresses(vec![crate::egress::Addresses::Local]),
         );
-        let recorded = seen.clone();
-        entry.connect_policy(move |connection: &crate::egress::Connection<'_>| {
-            recorded.lock().unwrap().push(connection.host.to_string());
-            true
+        entry.connect_policy({
+            let hosts = hosts.clone();
+            move |connection: &crate::egress::Connection<'_>| {
+                hosts.lock().unwrap().push(connection.host.to_string());
+                true
+            }
         });
         let egress = Egress::new("web", Arc::new(entry)).unwrap();
         let net = Invocation::for_egress(
@@ -2140,7 +2142,7 @@ mod tests {
             .expect("an endpoint names the authority");
         let status = read_response(&exchange).map(|(head, _)| head.status);
         assert_eq!(
-            (status, seen.lock().unwrap().clone()),
+            (status, hosts.lock().unwrap().clone()),
             (Ok(200), vec!["localhost".to_string()]),
             "a guest's request must reach the server, and show the connect policy only the host \
              the guest named, never an address it resolved to"
@@ -2162,16 +2164,16 @@ mod tests {
             .send(&cred, greeting_request(&format!("LocalHost:{port}")))
             .expect("the endpoint names the authority");
         let (head, body) = read_response(&exchange).expect("the server answers");
-        let seen = server.join().unwrap();
+        let request = server.join().unwrap();
         assert!(
             head.status == 200
                 && head
                     .headers
                     .contains(&("x-kind".to_string(), b"test".to_vec()))
                 && body == b"hello"
-                && seen[0] == "GET /greeting?lang=en HTTP/1.1",
+                && request[0] == "GET /greeting?lang=en HTTP/1.1",
             "a guest's request to an http endpoint must send the request line and read back the \
-             status, headers, and body, got {head:?} {body:?} after {seen:?}"
+             status, headers, and body, got {head:?} {body:?} after {request:?}"
         );
     }
 
@@ -2837,7 +2839,7 @@ mod tests {
             .send(&cred, greeting_request(&format!("LocalHost.:{port}")))
             .expect("the endpoint names the authority");
         read_response(&exchange).expect("the server answers");
-        let seen = server.join().unwrap();
+        let request = server.join().unwrap();
         let mut entry = Builder::default();
         entry.endpoint(
             Endpoint::new("localhost", 80)
@@ -2850,7 +2852,8 @@ mod tests {
         let _ = at_default.send(&cred, greeting_request("LOCALHOST:80"));
         assert_eq!(
             (
-                seen.iter()
+                request
+                    .iter()
                     .find(|line| line.to_ascii_lowercase().starts_with("host:"))
                     .cloned(),
                 recorded.0.lock().unwrap().clone()
@@ -2902,8 +2905,7 @@ mod tests {
     #[test]
     fn a_requests_method_is_judged_as_it_is_sent() {
         use crate::egress::{Action, HttpRule};
-        let seen = Arc::new(Mutex::new(Vec::new()));
-        let recorded = seen.clone();
+        let methods = Arc::new(Mutex::new(Vec::new()));
         let mut entry = Builder::default();
         entry
             .endpoint(
@@ -2921,9 +2923,12 @@ mod tests {
                     .unwrap()
                     .with_addresses(vec![crate::egress::Addresses::Local]),
             )
-            .request_policy(move |sent: &crate::egress::Request<'_>| {
-                recorded.lock().unwrap().push(sent.method.to_string());
-                true
+            .request_policy({
+                let methods = methods.clone();
+                move |sent: &crate::egress::Request<'_>| {
+                    methods.lock().unwrap().push(sent.method.to_string());
+                    true
+                }
             });
         let egress = Egress::new("web", Arc::new(entry)).unwrap();
         let net = Invocation::for_egress(
@@ -2944,7 +2949,7 @@ mod tests {
             send("get", "127.0.0.1:81"),
         ];
         assert_eq!(
-            (sent, seen.lock().unwrap().clone()),
+            (sent, methods.lock().unwrap().clone()),
             (
                 [true, false, false, true],
                 vec!["GET".to_string(), "get".to_string()]
@@ -3377,25 +3382,27 @@ mod tests {
             Vec<(String, Vec<u8>)>,
             Option<Vec<u8>>,
         );
-        let seen: Arc<Mutex<Vec<Seen>>> = Arc::default();
-        let recorded = seen.clone();
+        let requests: Arc<Mutex<Vec<Seen>>> = Arc::default();
         let mut entry = Builder::default();
         entry
             .endpoint(Endpoint::new("127.0.0.1", port).unwrap())
-            .request_policy(move |sent: &crate::egress::Request<'_>| {
-                recorded.lock().unwrap().push((
-                    sent.authority.0.to_string(),
-                    sent.method.to_string(),
-                    sent.scheme.to_string(),
-                    sent.path.to_string(),
-                    sent.query.map(str::to_string),
-                    sent.headers
-                        .iter()
-                        .map(|(name, value)| (name.to_string(), value.to_vec()))
-                        .collect(),
-                    sent.body.map(<[u8]>::to_vec),
-                ));
-                false
+            .request_policy({
+                let requests = requests.clone();
+                move |sent: &crate::egress::Request<'_>| {
+                    requests.lock().unwrap().push((
+                        sent.authority.0.to_string(),
+                        sent.method.to_string(),
+                        sent.scheme.to_string(),
+                        sent.path.to_string(),
+                        sent.query.map(str::to_string),
+                        sent.headers
+                            .iter()
+                            .map(|(name, value)| (name.to_string(), value.to_vec()))
+                            .collect(),
+                        sent.body.map(<[u8]>::to_vec),
+                    ));
+                    false
+                }
             });
         let egress = Egress::new("web", Arc::new(entry)).unwrap();
         let stack = Arc::new(CountsDials::default());
@@ -3436,7 +3443,7 @@ mod tests {
             (
                 finished,
                 streaming,
-                seen.lock().unwrap().clone(),
+                requests.lock().unwrap().clone(),
                 stack.dials()
             ),
             (

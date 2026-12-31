@@ -478,7 +478,7 @@ impl Hook for ReusesInodes {
     /// The call removing it holds what it looked up, so `dir` is open
     /// beyond that only where a descriptor holds it too.
     fn rmdir(&self, inner: &dyn InodeOperations, dentry: &Dentry) -> Result<(), Errno> {
-        let removed = inner.rmdir(dentry);
+        let result = inner.rmdir(dentry);
         let open_dirs = self
             .found
             .lock()
@@ -486,10 +486,10 @@ impl Hook for ReusesInodes {
             .iter()
             .filter(|dir| dir.strong_count() > 0)
             .count();
-        if removed.is_ok() && dentry.name() == "dir" && open_dirs > 1 {
+        if result.is_ok() && dentry.name() == "dir" && open_dirs > 1 {
             self.removed_while_open.fetch_add(1, Ordering::SeqCst);
         }
-        removed
+        result
     }
 }
 

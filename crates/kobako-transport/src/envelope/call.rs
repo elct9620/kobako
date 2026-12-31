@@ -354,13 +354,13 @@ mod tests {
     #[test]
     fn a_codec_that_rewrites_the_routing_still_reaches_the_same_method()
     -> Result<(), Box<dyn std::error::Error>> {
-        let made = CallMessage::new(Target::Path("MyService::KV"), "put")?;
-        let routing = made.routing;
+        let call = CallMessage::new(Target::Path("MyService::KV"), "put")?;
+        let routing = call.routing;
         for (rewrite, payload) in [
             (vec![0xff; routing + 2], vec![0xff, 0xff]),
             (vec![0x14], Vec::new()),
         ] {
-            let message = made
+            let message = call
                 .clone()
                 .write(|_| Ok::<_, EncodeError>(rewrite.clone()))?;
             assert_eq!(
