@@ -27,7 +27,7 @@ group :development do
   gem "minitest", "~> 6.1", require: false
 
   # Runs the Ruby suite in one process per available CPU.
-  gem "parallel_tests", "~> 5.9", require: false
+  gem "parallel_tests", "~> 5.10", require: false
   gem "rubocop", "~> 1.93", require: false
 
   # Static type checker. Signatures live in sig/.

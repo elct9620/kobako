@@ -64,8 +64,8 @@ GEM
       opentelemetry-semantic_conventions
     opentelemetry-semantic_conventions (1.45.0)
       opentelemetry-api (~> 1.0)
-    parallel (2.3.0)
-    parallel_tests (5.9.0)
+    parallel (2.3.1)
+    parallel_tests (5.10.0)
       parallel
     parser (3.3.14.0)
       ast (~> 2.4.1)
@@ -153,7 +153,7 @@ DEPENDENCIES
   kobako!
   minitest (~> 6.1)
   opentelemetry-sdk (~> 1.14)
-  parallel_tests (~> 5.9)
+  parallel_tests (~> 5.10)
   rake (~> 13.0)
   rake-compiler
   rubocop (~> 1.93)
@@ -192,8 +192,8 @@ CHECKSUMS
   opentelemetry-registry (0.6.3) sha256=568fa8eaea94394f29f4fce3f0339ab10c3bf6d6c8beed6b3cfee6fd37fcc608
   opentelemetry-sdk (1.14.0) sha256=a061a280a5a2f787e6832ce202a8e6d12c20711aecc84fa0d7f1093a905c6c8e
   opentelemetry-semantic_conventions (1.45.0) sha256=f6a5b5187d3421e125576692be2a1cfd510d07a9abff81a1e71c67dc1a835cb5
-  parallel (2.3.0) sha256=f75a3e904101ce6a1ccb6b8dc800cbafd42166d83330192438dcf29395167a6f
-  parallel_tests (5.9.0) sha256=593169873cfeefe54f233103238cb3b078320e6eac0155d0f1107b39233f98f8
+  parallel (2.3.1) sha256=3cec4d2f5dadff562e50599f1f36cab8742e14c346bfc6404fbf645369532bca
+  parallel_tests (5.10.0) sha256=a5e50f3866b083bb4e5ab08f0876c9365211ea8e9bd7a7b5369399d33eb1e63b
   parser (3.3.14.0) sha256=62f8f76af7b919425ee2d811880e9dcb8011ab40bfd59970dfb583141697e58f
   pp (0.6.4) sha256=dfcb0fce700c41456265922884f9fe195d7fbb0674a3578e6c0f69588e82b570
   prettyprint (0.2.1) sha256=d555d57ea6d7cf001d4774b693546a6bd88bec1e778ddffb5c60b68ceec4b7d4
