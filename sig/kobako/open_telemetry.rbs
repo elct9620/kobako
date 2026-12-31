@@ -104,6 +104,33 @@ module Kobako
       def self?.scalar_of: (untyped value) -> untyped
     end
 
+    class Compression
+      CALLBACK_SPANS: Array[String]
+      MAX_DURATION: Float
+
+      @entries: Hash[Integer, Kobako::Event]
+      @durations: Hash[Integer, Float]
+      @compressed: Hash[Integer?, Array[Kobako::Event]]
+
+      def initialize: (Array[Kobako::Event] events) -> void
+
+      def compressed?: (Integer id) -> bool
+
+      def parent_id_of: (Kobako::Event event) -> Integer?
+
+      def attributes_of: (Integer id) -> Conventions::attributes
+
+      private
+
+      def compressible_durations: (Array[Kobako::Event] events) -> Hash[Integer, Float]
+
+      def compressible?: (Kobako::Event event) -> bool
+
+      def duration_of: (Kobako::Event exit) -> Float
+
+      def succeeded?: (Hash[Symbol, untyped] payload) -> bool
+    end
+
     class Translator
       type instant_key = [Integer?, String, Hash[Symbol, untyped]]
 
@@ -115,6 +142,7 @@ module Kobako
       @context: untyped
       @url_sanitizer: UrlSanitizer
       @spans: Hash[Integer, untyped]
+      @compression: Compression
       @instant_counts: Hash[instant_key, Integer]
 
       def initialize: (untyped tracer, untyped guest_tracer, Kobako::Execution execution, untyped context,

@@ -92,6 +92,10 @@ Events follow no exporter's model, so a change in OpenTelemetry touches the subs
 
 An instant becomes an event on the span it stands under. Those alike there become one, with their count, since a span holds few events and repeats bury the rest.
 
+A trace viewer is read to learn what the script did, and one file read asks a Ruby Filesystem many times. So a short callback or yield becomes a count and a total on the span around it. One that failed, refused, was forced, or was slow stays a span, as only its span tells which one it was. What stands under a compressed one moves up, so nothing is orphaned.
+
+The events keep every one, so a Host App that wants them all writes its own subscriber.
+
 ## References
 
 When the rules above leave a question open, answer it as the reference for that part does.
@@ -103,6 +107,7 @@ When the rules above leave a question open, answer it as the reference for that 
 | how a script marks a span | ActiveSupport's `instrument` |
 | a limit on a trace's size | Cloudflare's tail workers, Linux's `trace_marker`, OpenTelemetry's SDK |
 | a name sent to OpenTelemetry | its semantic conventions |
+| which spans become a count | Elastic APM's span compression |
 
 ## Code Map
 
@@ -118,3 +123,4 @@ Each file's own comment says how it works.
 | the spans of Ruby objects | `ext/kobako/src/egress.rs`, `ext/kobako/src/filesystem/` |
 | who is handed a run | `lib/kobako/subscribers.rb`, `lib/kobako/sampling.rb` |
 | OpenTelemetry's names | `lib/kobako/open_telemetry/conventions.rb` |
+| what OpenTelemetry gets as a count | `lib/kobako/open_telemetry/compression.rb` |
