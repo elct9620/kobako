@@ -90,7 +90,7 @@ Events follow no exporter's model, so a change in OpenTelemetry touches the subs
 | any other of kobako's | `kobako.` and its own key |
 | one the script marked | the script |
 
-An instant becomes an event on the span it stands under.
+An instant becomes an event on the span it stands under. Those alike there become one, with their count, since a span holds few events and repeats bury the rest.
 
 ## References
 

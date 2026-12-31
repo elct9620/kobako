@@ -105,6 +105,8 @@ module Kobako
     end
 
     class Translator
+      type instant_key = [Integer?, String, Hash[Symbol, untyped]]
+
       @tracer: untyped
       @guest_tracer: untyped
       @execution: Kobako::Execution
@@ -113,6 +115,7 @@ module Kobako
       @context: untyped
       @url_sanitizer: UrlSanitizer
       @spans: Hash[Integer, untyped]
+      @instant_counts: Hash[instant_key, Integer]
 
       def initialize: (untyped tracer, untyped guest_tracer, Kobako::Execution execution, untyped context,
                        UrlSanitizer url_sanitizer) -> void
@@ -126,6 +129,8 @@ module Kobako
       def finish: (Kobako::Event event) -> void
 
       def add_instant: (Kobako::Event event) -> void
+
+      def instant_key_of: (Kobako::Event event) -> instant_key
 
       def entry_attributes_of: (Kobako::Event event) -> Conventions::attributes
 

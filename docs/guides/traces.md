@@ -65,7 +65,7 @@ Its `phase` is `:instant`: it has no length and no exit. A refused name lookup h
 | `address` | the name leads to an address the endpoint does not allow |
 | `policy` | your `policy` block answered false |
 
-A run keeps its first 128 of these and counts the rest in `dropped_events`.
+A run keeps its first 128 of these and counts the rest in `dropped_events`. OpenTelemetry gets the same refusal on one span once, with `kobako.count`.
 
 ## Record Fewer Runs
 

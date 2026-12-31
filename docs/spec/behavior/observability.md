@@ -50,6 +50,8 @@ A process's root span carries its exit status as a command's span does, and fail
 
 A guest span is the guest's own, so it keeps the guest's names under a tracer of its own.
 
+Instants alike on one span become one event with their count. A span holds few events there, and a reader learns nothing from the same one again. The Execution's own trace still holds each.
+
 ## Includes
 
 - `test/e2e/observability/test_*.rb`
@@ -1814,7 +1816,7 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 | --- | --- |
 | Given | an OpenTelemetry subscriber, and a run whose guest was refused a connect |
 | When | the run's trace is exported |
-| Then | the span the instant stood under carries an event named `net:deny_access`, at the time it was recorded. Its attributes are the instant's payload under the `kobako.` prefix |
+| Then | the span the instant stood under carries an event named `net:deny_access`, at the time it was recorded. Its attributes are the instant's payload under the `kobako.` prefix, and a `kobako.count` of one |
 
 ## `OB-151` A refused HTTP request records which rule refused it
 
@@ -1854,3 +1856,16 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 | Given | a sandbox whose sample rate is one, and an entry whose `resolve`, `connect`, or `request` policy refuses |
 | When | the guest asks for an access an endpoint allows, and rescues the failure |
 | Then | the trace carries one `net:deny_access` instant with `policy` as its `reason`. A run on the Rust SDK records the same instant |
+
+## `OB-154` Instants alike on one span become one event with their count
+
+| Attribute | Value |
+| --- | --- |
+| refines | `OB-150` |
+| relates | `OB-145` |
+
+| Step | Statement |
+| --- | --- |
+| Given | an OpenTelemetry subscriber, and a run whose guest was refused one lookup several times and another once |
+| When | the run's trace is exported |
+| Then | the span they stood under carries one event for each name, the first at the time of its first refusal. Each `kobako.count` says how many the trace kept |

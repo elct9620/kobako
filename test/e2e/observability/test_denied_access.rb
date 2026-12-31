@@ -100,8 +100,36 @@ class TestObservabilityDeniedAccess < Minitest::Test
     span = export_span(sandbox.eval(format(RESCUING, 'TCPSocket.new("db.test", 5432)')), "net:connect")
 
     assert_equal [[{ "kobako.host" => "db.test", "kobako.port" => 5432, "kobako.protocol" => "tcp",
-                     "kobako.reason" => "address" }, true]], denials_on(span),
+                     "kobako.reason" => "address", "kobako.count" => 1 }, true]], denials_on(span),
                  "a refused TCPSocket.new must become one net:deny_access event on its net:connect span, carrying " \
-                 "the refusal under the kobako. prefix at a time within the span"
+                 "the refusal under the kobako. prefix and a count of 1 at a time within the span"
+  end
+
+  # Looks a.test up three times and b.test once, no endpoint naming either.
+  LOOKUPS = <<~RUBY
+    %w[a.test b.test a.test a.test].each do |name|
+      Addrinfo.getaddrinfo(name, 80, nil, :STREAM)
+    rescue Socket::ResolutionError
+    end
+  RUBY
+
+  # The nanosecond each instant of +execution+ was recorded at, in order.
+  def instant_timestamps(execution)
+    execution.events.select { |event| event.phase == :instant }
+             .map { |event| ((execution.started_at + event.time).to_r * 1_000_000_000).to_i }
+  end
+
+  # @behavior OB-154
+  def test_refusals_alike_become_one_event_with_their_count
+    @subscriber = Kobako::OpenTelemetry::Subscriber.new(tracer_provider: exporting_provider)
+    execution = sandbox.eval(LOOKUPS)
+    events = export_span(execution, "sandbox:guest").events
+
+    assert_equal [["a.test", 3], ["b.test", 1]],
+                 events.map { |event| event.attributes.values_at("kobako.host", "kobako.count") },
+                 "three refused lookups of a.test and one of b.test must become one net:deny_access event for " \
+                 "each name on the sandbox:guest span, its kobako.count saying how many"
+    assert_equal instant_timestamps(execution).first(2), events.map(&:timestamp),
+                 "an event standing for refusals alike must carry the time of the first of them"
   end
 end
