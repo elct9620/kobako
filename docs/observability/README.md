@@ -50,7 +50,7 @@ Breaking one of these makes two traces of one script read differently, or makes 
 1. A span is written where its work happens. That is `kobako-runtime` for all beneath the guest, so each frontend gets those spans without writing them.
 2. Every Wasm Driver writes `sandbox:instantiate` and `sandbox:guest`. A tree that changed with the engine could not be compared.
 3. A run is recorded whole or not at all, decided as it starts. Half a trace would read as a run that did less.
-4. Each span name has a fixed room, which keeps its first events, since a run's start explains the rest. An entry is kept only with room for its exit.
+4. Each span name has a fixed room, which keeps its first events, since a run's start explains the rest. An entry needs room for its exit too, so every span closes.
 5. An access the egress rules or a policy refuse is one `net:deny_access` instant, with its reason. The script reads the same error for every reason, so it learns nothing of the rules.
 
 ## Guest Rules
