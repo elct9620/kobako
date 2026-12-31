@@ -23,13 +23,13 @@ class TestE2ENetworkAddrinfo < Minitest::Test
     hosts = %w[127.1.2.3 172.16.0.1 224.0.0.1 :: fe80::1 fec0::1 ff02::1 ::ffff:1.2.3.4 ::1.2.3.4 fc00::1 ff0e::1]
     predicates = hosts.map { |host| tests.select { |test| Addrinfo.ip(host).public_send(test) } }
     named = Addrinfo.tcp("localhost", 80)
-    refused = begin
+    message = begin
       Addrinfo.new("xx")
     rescue ArgumentError => e
       e.message
     end
     [parts, predicates, Addrinfo.ip("::ffff:1.2.3.4").ipv6_to_ipv4.inspect, Addrinfo.ip("::1").ipv6_to_ipv4,
-     named.inspect, named.getnameinfo, named.family_addrinfo("1.1.1.1", 99).inspect, refused,
+     named.inspect, named.getnameinfo, named.family_addrinfo("1.1.1.1", 99).inspect, message,
      %i[connect bind listen].map { |name| named.respond_to?(name) }]
   RUBY
 

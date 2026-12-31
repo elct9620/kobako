@@ -23,12 +23,12 @@ class TestE2ENetworkFrozenBufferCruby < Minitest::Test
     socket = TCPSocket.new("127.0.0.1", %<port>d)
     socket.write("\\r\\n")
     socket.wait_readable
-    refused = [
+    errors = [
       outcome.call { socket.read(1, full) }, outcome.call { socket.readpartial(1, full) },
       outcome.call { socket.read_nonblock(1, full) }, outcome.call { socket.sysread(1, full) },
       outcome.call { socket.recv(1, 0, full) }, outcome.call { socket.recv_nonblock(1, 0, full) }
     ]
-    [refused.uniq, socket.read]
+    [errors.uniq, socket.read]
   RUBY
 
   # @behavior NW-309

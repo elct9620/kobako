@@ -65,10 +65,10 @@ mod tests {
     fn a_core_module_is_refused() {
         let module = b"\0asm\x01\0\0\0";
 
-        let refused = super::bake(module).expect_err("a core module must not bake");
+        let err = super::bake(module).expect_err("a core module must not bake");
         assert!(
-            format!("{refused:#}").contains("component"),
-            "kobako_baker::bake of a core module must refuse it as no WASI 0.2 component, not {refused:#}"
+            format!("{err:#}").contains("component"),
+            "kobako_baker::bake of a core module must refuse it as no WASI 0.2 component, not {err:#}"
         );
     }
 }

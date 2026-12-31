@@ -53,12 +53,12 @@ class TestE2EMaxGuestThreads < Minitest::Test
 
   REFUSED_CHILD = <<~RUBY
     Kobako.max_guest_threads = 4
-    refused = [1, nil].map do |count|
+    errors = [1, nil].map do |count|
       Kobako.max_guest_threads = count
     rescue ArgumentError, TypeError => e
       e.class
     end
-    print [refused, Kobako.max_guest_threads].inspect
+    print [errors, Kobako.max_guest_threads].inspect
   RUBY
 
   # @behavior S-294

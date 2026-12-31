@@ -239,8 +239,8 @@ fn s_build2(mrb: &Mrb, self_: Value, given: Value) -> Result<Value, Error> {
         Ok(uri) => return Ok(uri),
         Err(error) => error,
     };
-    let refused: RClass = super::uri_module(mrb)?.const_get(mrb, c"InvalidComponentError")?;
-    if !error.is_kind_of(mrb, refused) {
+    let error_class: RClass = super::uri_module(mrb)?.const_get(mrb, c"InvalidComponentError")?;
+    if !error.is_kind_of(mrb, error_class) {
         return Err(error);
     }
     if let Some(array) = RArray::from_value(given) {

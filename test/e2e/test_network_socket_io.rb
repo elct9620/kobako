@@ -100,13 +100,13 @@ class TestE2ENetworkSocketIo < Minitest::Test
       def initialize(io) = @io = io
       def to_io = @io
     end.new(TCPSocket.new("127.0.0.1", %<port>d))
-    refused = lambda do |&call|
+    attempt = lambda do |&call|
       call.call
     rescue TypeError, SystemCallError => e
       e.class.to_s
     end
-    [IO.select(nil, [wrapper], nil, 5)[1] == [wrapper], refused.call { IO.select([1]) },
-     refused.call { IO.select(nil, [wrapper], [5], 5) }]
+    [IO.select(nil, [wrapper], nil, 5)[1] == [wrapper], attempt.call { IO.select([1]) },
+     attempt.call { IO.select(nil, [wrapper], [5], 5) }]
   RUBY
 
   # @behavior NW-110

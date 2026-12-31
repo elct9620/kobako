@@ -678,10 +678,10 @@ mod tests {
     fn a_full_guest_room_leaves_kobakos_room_free() {
         let buffer = TraceBuffer::with_capacity(2);
         let guest = buffer.enter(INSTRUMENT_SPAN, None, &[]);
-        let refused = buffer.enter(INSTRUMENT_SPAN, None, &[]);
+        let second = buffer.enter(INSTRUMENT_SPAN, None, &[]);
         let kobako = buffer.enter("service:call", None, &[]);
         assert_eq!(
-            (guest.is_some(), refused.is_none()),
+            (guest.is_some(), second.is_none()),
             (true, true),
             "a trace buffer with room for two guest events must keep one guest span and refuse the next"
         );

@@ -115,8 +115,8 @@ class TestDispatchAmbientMixins < Minitest::Test
   # class's own method; a bound object and a Handle are both reached.
   # @behavior T-299
   def test_an_object_narrowing_nothing_exposes_no_copy_of_a_mixed_in_method
-    refused = COPIES.keys.to_h { |name| [name, [false, "undefined"]] }
-    assert_equal [refused, refused],
+    expected = COPIES.keys.to_h { |name| [name, [false, "undefined"]] }
+    assert_equal [expected, expected],
                  [refused_copies("Cfg::Copies"), refused_copies(@handles.alloc(CopiesMixins.new).id)],
                  "a copy of a method mixed into Object, through guest dispatch on a bound object or a Handle " \
                  "narrowing nothing, must be refused as undefined"
@@ -126,8 +126,8 @@ class TestDispatchAmbientMixins < Minitest::Test
 
   # @behavior T-300
   def test_a_permissive_predicate_reaches_no_copy_of_a_mixed_in_method
-    refused = COPIES.keys.to_h { |name| [name, [false, "undefined"]] }
-    assert_equal refused, refused_copies("Cfg::WideCopies"),
+    expected = COPIES.keys.to_h { |name| [name, [false, "undefined"]] }
+    assert_equal expected, refused_copies("Cfg::WideCopies"),
                  "a copy of a method mixed into Object, through guest dispatch with a predicate permitting " \
                  "every name, must be refused as undefined"
   end

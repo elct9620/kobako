@@ -39,13 +39,13 @@ class TestE2ENetworkSocketShutdown < Minitest::Test
     halves = open.call
     line = halves.gets
     halves.close_read
-    refused = [outcome.call { halves.read }, halves.closed?]
+    result = [outcome.call { halves.read }, halves.closed?]
     halves.close_write
     closed = open.call
     closed.gets
     closed.close
     after = [outcome.call { closed.getc }, outcome.call { closed.read }, outcome.call { closed.recv(1) }]
-    [shuts, arrived, broken, line, refused, halves.closed?, after]
+    [shuts, arrived, broken, line, result, halves.closed?, after]
   RUBY
 
   TCP_ANSWERS = [

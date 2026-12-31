@@ -29,10 +29,10 @@ class TestE2EIoState < Minitest::Test
     copy = original.dup
     original.close
     reopened = File.open("/data/other.txt", "w")
-    refused = begin; copy.write("escape"); nil; rescue ArgumentError => e; e.message; end
+    message = begin; copy.write("escape"); nil; rescue ArgumentError => e; e.message; end
     taken = reopened.fileno == number
     reopened.close
-    [taken, refused, File.read("/data/other.txt")]
+    [taken, message, File.read("/data/other.txt")]
   RUBY
 
   # A guest that wraps a file it opened, first in a mode File.open honors,
@@ -83,9 +83,9 @@ class TestE2EIoState < Minitest::Test
 
   # @behavior IO-077
   def test_a_copy_never_writes_into_a_file_opened_under_its_number
-    taken, refused, written = sandbox.eval(REOPENED_COPY_SCRIPT).value
+    taken, message, written = sandbox.eval(REOPENED_COPY_SCRIPT).value
 
-    assert_equal [true, true, ""], [taken, refused.to_s.include?("kobako IO writes only to fd"), written],
+    assert_equal [true, true, ""], [taken, message.to_s.include?("kobako IO writes only to fd"), written],
                  "a write through a copy of a closed File through Sandbox#eval must be refused naming the " \
                  "descriptor constraint once a later File.open takes its number, leaving that file empty, " \
                  "as a dup'd descriptor never follows"

@@ -15,13 +15,13 @@ class TestE2EFileStreamFailures < Minitest::Test
   WRITES_AFTER_A_FULL_TMPFS = <<~RUBY
     File.write("/data/filler", "x" * 60_000)
     file = File.open("/data/note", "w")
-    refused = begin
+    error = begin
       file.write("y" * 20_000)
     rescue Errno::ENOSPC => e
       e.class.to_s
     end
     File.delete("/data/filler")
-    [refused, file.write("ok"), file.write("ok"), file.close, File.read("/data/note")]
+    [error, file.write("ok"), file.write("ok"), file.close, File.read("/data/note")]
   RUBY
 
   # @behavior FL-115
@@ -36,12 +36,12 @@ class TestE2EFileStreamFailures < Minitest::Test
     File.write("/data/note", "hello")
     file = File.open("/data/note", "a+")
     file.read(1)
-    refused = begin
+    error = begin
       file.write("y" * 100_000)
     rescue Errno::ENOSPC => e
       e.class.to_s
     end
-    [refused, file.pos, file.read]
+    [error, file.pos, file.read]
   RUBY
 
   # @behavior FL-115

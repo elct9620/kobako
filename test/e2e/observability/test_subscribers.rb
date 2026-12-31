@@ -36,8 +36,8 @@ class TestObservabilitySubscribers < Minitest::Test
     script = <<~RUBY
       require "kobako"
       Kobako.sample_rate = 0.5
-      refused = begin Kobako.sample_rate = 1.5; rescue ArgumentError => e then e.class end
-      print refused, " ", Kobako.sample_rate
+      error = begin Kobako.sample_rate = 1.5; rescue ArgumentError => e then e.class end
+      print error, " ", Kobako.sample_rate
     RUBY
 
     assert_equal "ArgumentError 0.5", run_ruby(script),

@@ -239,10 +239,10 @@ fn list(dir: &mut File) -> Result<VecDeque<(DirectoryEntry, Option<Identity>)>, 
         dir.llseek(0, Whence::Set)?;
     }
     let mut entries = VecDeque::new();
-    let mut refused = None;
+    let mut error = None;
     let mut actor = |emit: &DirEmit<'_>| {
         if let Err(err) = vfs::verify_dirent_name(emit.name) {
-            refused = Some(err);
+            error = Some(err);
             return false;
         }
         if emit.name != "." && emit.name != ".." {
@@ -255,7 +255,7 @@ fn list(dir: &mut File) -> Result<VecDeque<(DirectoryEntry, Option<Identity>)>, 
         true
     };
     dir.iterate_dir(&mut DirContext::new(0, &mut actor))?;
-    match refused {
+    match error {
         Some(err) => Err(err),
         None => Ok(entries),
     }

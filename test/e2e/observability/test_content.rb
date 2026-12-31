@@ -122,8 +122,8 @@ class TestObservabilityContent < Minitest::Test
   def test_a_content_setting_other_than_true_or_false_is_refused
     script = <<~RUBY
       require "kobako"
-      refused = begin Kobako.trace_content = "yes"; rescue TypeError => e then e.class end
-      print refused, " ", Kobako.trace_content
+      error = begin Kobako.trace_content = "yes"; rescue TypeError => e then e.class end
+      print error, " ", Kobako.trace_content
     RUBY
 
     assert_equal "TypeError false", run_ruby(script),

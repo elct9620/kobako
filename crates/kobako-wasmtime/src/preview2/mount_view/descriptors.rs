@@ -810,14 +810,14 @@ fn a_file_takes_as_many_zeroes_as_its_permit_and_no_more() {
         (permit, written.into_answer().is_ok())
     };
     let (permit, whole) = write(0);
-    let refused = [write(1).1, write(u64::MAX).1];
+    let results = [write(1).1, write(u64::MAX).1];
     let size = guest
         .stat(Descriptor::of(&file))
         .expect("the stat must succeed")
         .size;
     let start = contents(&host(&tmpfs), "file.txt");
     assert_eq!(
-        (whole, refused, size, start),
+        (whole, results, size, start),
         (true, [false; 2], permit, Some(vec![0; 64])),
         "output-stream.write-zeroes of all check-write permits on a file must write that many \
          zeroes, and of one more, or of any number past it, must trap and write none"

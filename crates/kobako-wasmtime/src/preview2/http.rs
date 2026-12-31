@@ -1110,7 +1110,7 @@ mod tests {
         ]
         .map(|answer| answer.into_answer().unwrap());
         let after = guest.entries(list).unwrap();
-        let refused = [("bad name", "x"), ("host", "x")].map(|(name, value)| {
+        let errors = [("bad name", "x"), ("host", "x")].map(|(name, value)| {
             guest
                 .from_list(vec![(name.to_string(), value.as_bytes().to_vec())])
                 .into_answer()
@@ -1118,7 +1118,7 @@ mod tests {
                 .err()
         });
         assert_same!(
-            (read, changes, after, refused),
+            (read, changes, after, errors),
             (
                 (vec![b"1".to_vec(), b"3".to_vec()], true),
                 [Ok(()), Ok(())],
@@ -1960,11 +1960,11 @@ mod tests {
                 .unwrap();
             (finished, future)
         };
-        let (refused, refused_future) = finished_with(&mut guest, Some(("cookie", b"session=1")));
-        let refused = (refused, settled_error(&mut guest, &refused_future));
+        let (result, future) = finished_with(&mut guest, Some(("cookie", b"session=1")));
+        let result = (result, settled_error(&mut guest, &future));
         let empty = finished_with(&mut guest, None);
         assert_same!(
-            (refused, empty.0),
+            (result, empty.0),
             (
                 (
                     Err(ErrorCode::HttpRequestDenied),
@@ -2043,8 +2043,8 @@ mod tests {
     #[test]
     fn a_body_nothing_will_send_is_let_go() {
         let refuse = |guest: &mut Invocation, request| {
-            let refused = guest.handle(request, None).into_answer()?;
-            assert!(refused.is_err(), "nothing lets the request out");
+            let result = guest.handle(request, None).into_answer()?;
+            assert!(result.is_err(), "nothing lets the request out");
             Ok(())
         };
         let mut without_network = guest(None);

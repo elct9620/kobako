@@ -82,14 +82,14 @@ impl Nameserver {
                 Err(LookupError::NoName),
             ));
         }
-        let refused = if !resolve_allows(&self.policies, &name) {
+        let reason = if !resolve_allows(&self.policies, &name) {
             Some(DenyReason::Policy)
         } else if !self.net.ruleset().admits_name(&name) {
             Some(DenyReason::Endpoint)
         } else {
             None
         };
-        if let Some(reason) = refused {
+        if let Some(reason) = reason {
             trace_deny_access(reason, &name, None);
             return Ok(NameLookup::with_answer(name, Err(LookupError::NoName)));
         }
@@ -340,13 +340,13 @@ mod tests {
         let sock = dial(&net, &cred, second[1]).expect("the endpoint leads there");
         settle(&sock);
         refusing.store(true, Ordering::SeqCst);
-        let refused = wait_for_answer(&net.resolve("cache.internal").expect("it answers"));
+        let result = wait_for_answer(&net.resolve("cache.internal").expect("it answers"));
         assert_eq!(
             (
                 first,
                 second,
                 answer,
-                refused,
+                result,
                 stack.lookups.load(Ordering::SeqCst),
                 net.translations().entries.len(),
                 stack.dials.lock().unwrap().clone()

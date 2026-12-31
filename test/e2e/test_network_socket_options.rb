@@ -52,7 +52,7 @@ class TestE2ENetworkSocketOptions < Minitest::Test
   ].freeze
 
   PROBES_AND_BUFFERS = <<~RUBY
-    refused = lambda do |&call|
+    attempt = lambda do |&call|
       call.call
       :taken
     rescue Errno::EINVAL
@@ -63,11 +63,11 @@ class TestE2ENetworkSocketOptions < Minitest::Test
                 socket.getsockopt(:TCP, :KEEPCNT).int, socket.getsockopt(:SOCKET, :RCVBUF).int,
                 socket.getsockopt(:SOCKET, :SNDBUF).int, socket.getsockopt(:TCP, :NODELAY).int]
     bounds = [
-      refused.call { socket.setsockopt(:TCP, :KEEPIDLE, 0) },
-      refused.call { socket.setsockopt(:TCP, :KEEPIDLE, 32_768) },
-      refused.call { socket.setsockopt(:TCP, :KEEPINTVL, 0) },
-      refused.call { socket.setsockopt(:TCP, :KEEPCNT, 0) },
-      refused.call { socket.setsockopt(:TCP, :KEEPCNT, 128) }
+      attempt.call { socket.setsockopt(:TCP, :KEEPIDLE, 0) },
+      attempt.call { socket.setsockopt(:TCP, :KEEPIDLE, 32_768) },
+      attempt.call { socket.setsockopt(:TCP, :KEEPINTVL, 0) },
+      attempt.call { socket.setsockopt(:TCP, :KEEPCNT, 0) },
+      attempt.call { socket.setsockopt(:TCP, :KEEPCNT, 128) }
     ]
     socket.setsockopt(:TCP, :KEEPIDLE, 32_767)
     socket.setsockopt(Socket::IPPROTO_TCP, Socket::TCP_KEEPINTVL, 10)

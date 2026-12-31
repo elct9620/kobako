@@ -871,7 +871,7 @@ mod tests {
     // @behavior NW-316
     #[test]
     fn a_wildcard_no_name_could_match_is_refused() {
-        let refused = [
+        let invalid = [
             "*.",
             "*x.com",
             "api.*.com",
@@ -884,7 +884,7 @@ mod tests {
         let stands = ["*", "*.example.com", "*.com"];
         let built = |host: &str| Ruleset::new([Endpoint::new(host, 443).unwrap()]).is_ok();
         assert_eq!(
-            (refused.map(built), stands.map(built)),
+            (invalid.map(built), stands.map(built)),
             ([false; 8], [true; 3]),
             "an endpoint's host must be refused with a `*` anywhere but alone or as the first \
              label of a name"
@@ -1109,7 +1109,7 @@ mod tests {
             let admits = |path: &&&str| admits_request(&rules, &host, 443, "GET", path);
             paths.iter().filter(admits).copied().collect()
         };
-        let refused = [
+        let denied_paths = [
             "/admin",
             "/admin2",
             "/ADMIN-old/",
@@ -1123,7 +1123,7 @@ mod tests {
             "/keys/",
             "/KEYS/",
         ];
-        let passed = [
+        let allowed_paths = [
             "/keys",
             "/admin/users",
             "/my-admin",
@@ -1134,8 +1134,8 @@ mod tests {
             "/ab",
         ];
         assert_eq!(
-            (admitted(&refused), admitted(&passed)),
-            (vec![], passed.to_vec()),
+            (admitted(&denied_paths), admitted(&allowed_paths)),
+            (vec![], allowed_paths.to_vec()),
             "a denial on /admin*, /files/*.key, /a*b*c, and /keys/* must refuse each path whose \
              segment holds those texts in turn, an empty last one too, and no other nor any a \
              segment deeper"

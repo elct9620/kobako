@@ -21,7 +21,7 @@ class TestE2ENetworkUdp < Minitest::Test
   RUBY
 
   REFUSALS = <<~RUBY
-    refused = lambda do |&call|
+    attempt = lambda do |&call|
       call.call
       :passed
     rescue SystemCallError => e
@@ -29,10 +29,10 @@ class TestE2ENetworkUdp < Minitest::Test
     end
     socket = UDPSocket.new
     [
-      refused.call { socket.bind("0.0.0.0", 4000) },
-      refused.call { socket.send("ping", 0) },
-      refused.call { socket.send("ping", 0, "127.0.0.1", %<port>d) },
-      refused.call { socket.bind("0.0.0.0", 0) }
+      attempt.call { socket.bind("0.0.0.0", 4000) },
+      attempt.call { socket.send("ping", 0) },
+      attempt.call { socket.send("ping", 0, "127.0.0.1", %<port>d) },
+      attempt.call { socket.bind("0.0.0.0", 0) }
     ]
   RUBY
 
@@ -40,7 +40,7 @@ class TestE2ENetworkUdp < Minitest::Test
     socket = UDPSocket.new
     shape = [IPSocket, BasicSocket, IO].map { |ancestor| socket.is_a?(ancestor) } << socket.fileno.is_a?(Integer)
     selected = IO.select(nil, [socket], nil, 0)&.dig(1) == [socket]
-    refused = begin
+    result = begin
       socket.write("x")
       :written
     rescue Errno::EDESTADDRREQ => e
@@ -49,7 +49,7 @@ class TestE2ENetworkUdp < Minitest::Test
     socket.connect("127.0.0.1", %<port>d)
     written = socket.write("ab", "cd")
     socket.close
-    [shape, selected, refused, written]
+    [shape, selected, result, written]
   RUBY
 
   READ_SHUTDOWN = <<~RUBY

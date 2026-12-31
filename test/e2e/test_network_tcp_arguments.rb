@@ -90,15 +90,15 @@ class TestE2ENetworkTcpArguments < Minitest::Test
 
   FLAGS = <<~RUBY
     socket = TCPSocket.new("127.0.0.1", %<port>d)
-    refused = lambda do |&call|
+    attempt = lambda do |&call|
       call.call
     rescue StandardError => e
       [e.class.to_s, e.message]
     end
     [
       [true, :hostname, :numeric].map { |flag| socket.peeraddr(flag)[2] },
-      refused.call { socket.peeraddr(:bogus) },
-      refused.call { socket.peeraddr(1) }
+      attempt.call { socket.peeraddr(:bogus) },
+      attempt.call { socket.peeraddr(1) }
     ]
   RUBY
 

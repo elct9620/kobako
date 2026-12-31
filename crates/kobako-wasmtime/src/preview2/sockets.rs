@@ -1999,26 +1999,29 @@ mod tests {
                 .expect("an endpoint names the listener");
             let during =
                 HostTcpSocket::local_address(&mut guest, again(&connecting)).into_answer()?;
-            let refused = guest
+            let refused_socket = guest
                 .create_tcp_socket(IpAddressFamily::Ipv4)
                 .into_answer()?
                 .expect("a network makes a socket");
             guest
                 .start_connect(
-                    again(&refused),
+                    again(&refused_socket),
                     again(&network),
                     ipv4((127, 0, 0, 1), closed),
                 )
                 .into_answer()?
                 .expect("an endpoint names the closed port");
-            let settled = HostTcpSocket::subscribe(&mut guest, again(&refused))?;
+            let settled = HostTcpSocket::subscribe(&mut guest, again(&refused_socket))?;
             guest.block(settled)?;
-            let failure = guest.finish_connect(again(&refused)).into_answer()?.err();
+            let failure = guest
+                .finish_connect(again(&refused_socket))
+                .into_answer()?
+                .err();
             let after = (
-                HostTcpSocket::local_address(&mut guest, again(&refused))
+                HostTcpSocket::local_address(&mut guest, again(&refused_socket))
                     .into_answer()?
                     .map(socket_addr),
-                HostTcpSocket::remote_address(&mut guest, again(&refused))
+                HostTcpSocket::remote_address(&mut guest, again(&refused_socket))
                     .into_answer()?
                     .err(),
             );
@@ -2197,14 +2200,14 @@ mod tests {
                     ipv4((127, 0, 0, 1), port ^ 1),
                 )
                 .into_answer()?;
-            let refused = guest
+            let result = guest
                 .finish_connect(again(&socket))
                 .into_answer()?
                 .map(drop);
             let later = guest
                 .start_connect(again(&socket), again(&network), ipv4((127, 0, 0, 1), port))
                 .into_answer()?;
-            Ok::<_, wasmtime::Error>((started, refused, later))
+            Ok::<_, wasmtime::Error>((started, result, later))
         })
         .expect("the calls answer");
         assert_eq!(

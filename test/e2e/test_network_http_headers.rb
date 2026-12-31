@@ -38,12 +38,12 @@ class TestE2ENetworkHttpHeaders < Minitest::Test
   FIELDS = <<~RUBY
     request = Net::HTTP::Get.new("/", { "X-A" => " a ", "X-N" => nil, "x-c" => "1", "X-C" => "2" })
     request["X-B"] = %w[p q]
-    refused = begin
+    message = begin
       Net::HTTP::Get.new("/", { "x" => "a\\nb" })
     rescue ArgumentError => e
       e.message
     end
-    [request["x-a"], request.key?("x-n"), request["x-c"], request["x-b"], refused]
+    [request["x-a"], request.key?("x-n"), request["x-c"], request["x-b"], message]
   RUBY
 
   # @behavior NW-104

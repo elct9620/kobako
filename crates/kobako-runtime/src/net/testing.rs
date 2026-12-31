@@ -158,17 +158,17 @@ impl Resolver for ResolvesNames {
 }
 
 /// A network of `endpoints` over `stack`, its one entry refusing to resolve
-/// `refused`.
+/// `refused_name`.
 pub(crate) fn resolving_network(
     endpoints: Vec<Endpoint>,
-    refused: &'static str,
+    refused_name: &'static str,
     stack: Arc<ResolvesNames>,
 ) -> Invocation {
     let mut entry = Builder::default();
     for endpoint in endpoints {
         entry.endpoint(endpoint);
     }
-    entry.resolve_policy(move |name: &Name<'_>| name.name != refused);
+    entry.resolve_policy(move |name: &Name<'_>| name.name != refused_name);
     let egress = Egress::new("names", Arc::new(entry)).unwrap();
     Invocation::for_egress(&egress, stack, Arc::new(HyperOutbound::through(&HostInet)))
 }

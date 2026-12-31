@@ -93,11 +93,11 @@ class TestE2ENetworkMockNames < Minitest::Test
   # @behavior NW-215
   def test_a_mock_refuses_a_host_no_lookup_asks
     mock = Kobako::Network::Mock.new
-    refused = ["93.184.216.34", "empty.test..", ""].map do |host|
+    errors = ["93.184.216.34", "empty.test..", ""].map do |host|
       assert_raises(ArgumentError) { mock.resolve(host, to: PUBLIC) }.class
     end
 
-    assert_equal [ArgumentError] * 3, refused,
+    assert_equal [ArgumentError] * 3, errors,
                  "Mock#resolve of an address, a name ending in an empty label, or an empty host must raise " \
                  "ArgumentError"
   end

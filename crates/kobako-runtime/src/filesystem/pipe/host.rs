@@ -671,19 +671,19 @@ mod tests {
                 ),
                 thread::spawn(move || drop(file)),
             );
-            let refused = join(
+            let result = join(
                 "a probe of the Host App's writer meeting no reader",
                 thread::spawn(move || {
                     loop {
                         match writer.write(b"x") {
                             Ok(_) => thread::yield_now(),
-                            refused => break refused.map_err(|err| err.kind()),
+                            result => break result.map_err(|err| err.kind()),
                         }
                     }
                 }),
             );
             assert_eq!(
-                refused,
+                result,
                 Err(io::ErrorKind::BrokenPipe),
                 "closing a host pipe's read end over {kind} pipe must let the host pipe go, so \
                  the Host App's writer meets no reader"
@@ -832,7 +832,7 @@ mod tests {
         let (reader, writer) = child_pipe(FMode::WRITE).unwrap();
         let mut file = host_pipe_writer(writer, &Arc::default()).unwrap();
         drop(reader);
-        let refused = join(
+        let mask = join(
             "a write to the write end failing once its reader closed",
             thread::spawn(move || {
                 while file.write(b"x").is_ok() {
@@ -842,7 +842,7 @@ mod tests {
             }),
         );
         assert_eq!(
-            (readable, drained, refused),
+            (readable, drained, mask),
             (
                 PollMask::IN | PollMask::HUP,
                 PollMask::HUP,
@@ -862,19 +862,19 @@ mod tests {
         let (reader, writer) = child_pipe(FMode::WRITE).unwrap();
         let mut file = host_pipe_writer(writer, &Arc::default()).unwrap();
         drop(reader);
-        let refused = join(
+        let result = join(
             "a write to the host pipe failing once its reader closed",
             thread::spawn(move || {
                 loop {
                     match file.write(b"x") {
                         Ok(_) => thread::yield_now(),
-                        refused => break refused,
+                        result => break result,
                     }
                 }
             }),
         );
         assert_eq!(
-            refused,
+            result,
             Err(Errno::BrokenPipe),
             "File::write of a host pipe whose reader the Host App closed must fail with EPIPE"
         );

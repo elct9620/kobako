@@ -18,14 +18,14 @@ class TestE2ENetworkTcpSend < Minitest::Test
     socket = TCPSocket.new("127.0.0.1", %<port>d)
     sent = [socket.send("hi", 0), socket.send("x", 64), socket.send("v", 64.7),
             socket.send("y", 0, Socket.sockaddr_in(%<port>d, "127.0.0.1"))]
-    refused = [outcome.call { socket.send("z", 1) }, outcome.call { socket.send("z", nil) },
-               outcome.call { socket.send(123, 0) }, outcome.call { socket.send("z", 0, 5) },
-               outcome.call { socket.send("z", Float::NAN) }].map(&:first)
+    errors = [outcome.call { socket.send("z", 1) }, outcome.call { socket.send("z", nil) },
+              outcome.call { socket.send(123, 0) }, outcome.call { socket.send("z", 0, 5) },
+              outcome.call { socket.send("z", Float::NAN) }].map(&:first)
     socket.close_write
     shut = outcome.call { socket.send("w", 0) }
     answer = socket.read
     socket.close
-    [sent, refused, shut, answer, outcome.call { socket.send("w", 0) }.first]
+    [sent, errors, shut, answer, outcome.call { socket.send("w", 0) }.first]
   RUBY
 
   OUTCOMES = [[2, 1, 1, 1], %w[Errno::ENOTSUP TypeError TypeError TypeError RangeError],

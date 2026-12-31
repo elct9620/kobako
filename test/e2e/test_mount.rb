@@ -51,12 +51,12 @@ class TestE2EMount < Minitest::Test
   # @behavior MT-022
   def test_what_is_no_filesystem_is_refused_as_the_wrong_type
     tmpfs = Kobako::Filesystem::Tmpfs.new
-    refused = [-> { Kobako::Sandbox.new(wasm_path: REAL_WASM).mount("/data", Object.new) },
-               -> { Kobako::Filesystem::Overlay.new(lower: [Object.new], upper: tmpfs) }].map do |call|
+    errors = [-> { Kobako::Sandbox.new(wasm_path: REAL_WASM).mount("/data", Object.new) },
+              -> { Kobako::Filesystem::Overlay.new(lower: [Object.new], upper: tmpfs) }].map do |call|
       assert_raises(TypeError, "Sandbox#mount and Overlay.new of no Filesystem must raise TypeError", &call)
     end
 
-    assert_equal 2, refused.size
+    assert_equal 2, errors.size
   end
 
   # @behavior MT-004

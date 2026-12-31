@@ -107,7 +107,7 @@ fn a_path_through_a_link_beneath_a_mount_with_a_policy_is_judged_where_it_leads(
         Some(Arc::new(Refuses("/target/key"))),
     );
     let root = guest.root();
-    let refused = [
+    let results = [
         guest.read_file("file.txt/key").map(drop),
         guest.unlink_file_at(root, "file.txt/key"),
     ];
@@ -123,7 +123,7 @@ fn a_path_through_a_link_beneath_a_mount_with_a_policy_is_judged_where_it_leads(
         opened(guest.open("file.txt", OpenFlags::empty(), DescriptorFlags::READ)),
     ];
     assert_eq!(
-        (refused, kept, followed),
+        (results, kept, followed),
         ([Err(ErrorCode::Access); 2], true, [Ok(()); 2]),
         "open-at and unlink-file-at through a host link beneath a Mount with a Policy through \
          wasi:filesystem must answer what the Policy says of where the link leads, access for a \

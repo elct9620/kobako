@@ -399,14 +399,14 @@ mod tests {
 
     #[test]
     fn a_trusted_ca_holding_no_root_is_refused_by_why() {
-        let refused = [
+        let errors = [
             &b"not a certificate"[..],
             b"-----BEGIN CERTIFICATE-----\n!!!\n-----END CERTIFICATE-----\n",
             b"-----BEGIN CERTIFICATE-----\nAQID\n-----END CERTIFICATE-----\n",
         ]
         .map(|pem| Mock::default().with_trusted_ca(pem).err());
         assert_eq!(
-            refused,
+            errors,
             [
                 Some(TrustedCaError::NoCertificate),
                 Some(TrustedCaError::Pem),

@@ -1187,7 +1187,7 @@ mod tests {
         sock.lock_host_send_buffer(4096);
         let chunk = [7; 1024];
         let mut written = 0;
-        let refused = loop {
+        let err = loop {
             match sock.sendmsg(&chunk) {
                 Ok(n) => written += n,
                 Err(err) => break err,
@@ -1214,10 +1214,10 @@ mod tests {
         wait_for(|table| file.poll(table), PollMask::OUT);
         drop(sock);
         assert!(
-            refused == Errno::WouldBlock && !writable_while_full && queued <= sndbuf,
+            err == Errno::WouldBlock && !writable_while_full && queued <= sndbuf,
             "writes to a socket whose peer does not read must queue no more than its \
              {sndbuf}-byte send buffer, then answer EAGAIN and poll unwritable until the peer \
-             reads; refused {refused:?}, queued {queued}, writable {writable_while_full}"
+             reads; refused {err:?}, queued {queued}, writable {writable_while_full}"
         );
         reader.join().unwrap();
     }
@@ -1340,14 +1340,14 @@ mod tests {
             get(SockOpt::KeepIntvl),
             get(SockOpt::KeepCnt),
         );
-        let refused = [
+        let results = [
             sock.setsockopt(SockOpt::KeepIdle, 0),
             sock.setsockopt(SockOpt::KeepIdle, 32768),
             sock.setsockopt(SockOpt::KeepIntvl, 32768),
             sock.setsockopt(SockOpt::KeepCnt, 128),
         ];
         assert_eq!(
-            (defaults, refused),
+            (defaults, results),
             ((7200, 75, 9), [(); 4].map(|()| Err(Errno::InvalidInput))),
             "a socket must read Linux's keepalive defaults and refuse with EINVAL an idle time or \
              interval outside 1 to 32767 and a count outside 1 to 127"
@@ -1405,7 +1405,7 @@ mod tests {
                 .map(|(stream, _)| SockRef::from(&**stream).ttl_v4().unwrap())
         };
         let default = sock.getsockopt(SockOpt::Ttl);
-        let refused = [
+        let results = [
             sock.setsockopt(SockOpt::Ttl, 0),
             sock.setsockopt(SockOpt::Ttl, 256),
         ];
@@ -1424,7 +1424,7 @@ mod tests {
         assert_eq!(
             (
                 default,
-                refused,
+                results,
                 dialed,
                 sock.getsockopt(SockOpt::Ttl),
                 host_ttl(&sock)
@@ -1599,13 +1599,13 @@ mod tests {
             first_exit(&events, "net:connect").map(|exit| exit.payload.clone())
         };
         let dialed = |to: SocketAddr| (Key::Borrowed("real_address"), Value::text(to.to_string()));
-        let refused = vec![
+        let expected = vec![
             dialed(closed),
             (EXCEPTION, Value::errno_exception(&Errno::ConnectionRefused)),
         ];
         assert_eq!(
             (exit_of(open), exit_of(closed)),
-            (Some(vec![dialed(open)]), Some(refused)),
+            (Some(vec![dialed(open)]), Some(expected)),
             "a guest's TCP connect must close its net:connect span as the connect settles, with \
              the real address it dialed: with no exception once connected, and with ECONNREFUSED \
              once refused"
@@ -1686,13 +1686,13 @@ mod tests {
         let (was_reset, _reset_file) = reset_socket();
         // The ruleset admits the peer only, under a cap already spent.
         let net = loopback(&[addr.port()], Some(0));
-        let refused = SocketAddr::from(([127, 0, 0, 1], 1));
+        let other_addr = SocketAddr::from(([127, 0, 0, 1], 1));
         let again = |sock: &TcpSock, to| proto_connect(&net, sock, to);
         assert_eq!(
             [
                 again(&sock, addr),
                 again(&was_reset, addr),
-                again(&sock, refused)
+                again(&sock, other_addr)
             ],
             [
                 Err(Errno::AlreadyConnected),
@@ -2239,13 +2239,13 @@ mod tests {
         let (second, _second_file, mut second_peer, _) = full();
         first.exit_within(&orphans);
         second.exit_within(&orphans);
-        let (_, refused) = read_reset(&mut second_peer);
+        let (_, err) = read_reset(&mut second_peer);
         let whole = read_out(&mut first_peer);
         let given_back = crate::sched::testing::holds_within_max_wait(|| {
             try_charge_each(vec![orphans.clone()]).is_some()
         });
         assert_eq!(
-            (refused, whole, given_back),
+            (err, whole, given_back),
             (Some(io::ErrorKind::ConnectionReset), (sent, None), true),
             "with room to send on past one Invocation, the first to end must have its peer read \
              all {sent} bytes, the second its peer a reset, and the room come back once the first \
@@ -2334,11 +2334,11 @@ mod tests {
     #[test]
     fn a_reset_or_refused_socket_polls_hung_up() {
         let addr = SocketAddr::from(([127, 0, 0, 1], 1));
-        let refused = sock_alloc_file(dial(addr), &Arc::default());
-        wait_for(|table| refused.poll(table), PollMask::ERR);
+        let refused_file = sock_alloc_file(dial(addr), &Arc::default());
+        wait_for(|table| refused_file.poll(table), PollMask::ERR);
         let every = PollMask::IN | PollMask::OUT | PollMask::ERR | PollMask::HUP;
         assert_eq!(
-            (reset_socket().1.poll(None), refused.poll(None)),
+            (reset_socket().1.poll(None), refused_file.poll(None)),
             (every, every),
             "a socket file whose peer reset it, and one whose connect was refused, must each \
              poll IN, OUT, ERR, and HUP, as tcp_poll answers TCP_CLOSE"
