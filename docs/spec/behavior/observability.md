@@ -1721,3 +1721,16 @@ A guest span is the guest's own, so it keeps the guest's names under a tracer of
 | Given | a sandbox whose sample rate is one, and a Service of the Rust SDK. It fails with a `Fault` rather than an exception |
 | When | the guest calls it and rescues the failure |
 | Then | the `service:call` exit carries the class the guest reads for the fault's kind. A block's failure carries `Kobako::BlockError`, as a Ruby Service meets it |
+
+## `OB-144` An exception of a class with no name records its nearest named class
+
+| Attribute | Value |
+| --- | --- |
+| refines | `OB-036` |
+| relates | `OB-074` |
+
+| Step | Statement |
+| --- | --- |
+| Given | a sandbox whose sample rate is one, and a Service raising an exception of a class no constant reaches |
+| When | the guest calls it |
+| Then | the `service:call` exit names the nearest class above it that has a name. The root's exit does too when the exception ends the run |
