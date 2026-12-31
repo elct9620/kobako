@@ -57,13 +57,13 @@ def bind_for(at) = Kobako::Filesystem::Bind.new(File.join(HOST, "b#{at}"))
 # What each neighbour says it holds; every one goes round for as long as
 # the process lives.
 class RecordsHolds
-  attr_reader :said
+  attr_reader :ready
 
   def initialize
-    @said = Queue.new
+    @ready = Queue.new
   end
 
-  def holds(what) = (@said << what) && nil
+  def holds(what) = (@ready << what) && nil
   def going? = true
 end
 
@@ -167,14 +167,14 @@ end
 def start_writer(at) = start_neighbour(sandbox.mount("/s", SHARED_TMPFS, access: :read_write), format(WRITER, at:))
 
 # A writer whose mount's block parks on +gate+ as it first creates
-# /s/p/park, so it holds that directory, saying so through +parked+.
-def start_parked_writer(gate, parked)
+# /s/p/park, so it holds that directory, saying so through +ready+.
+def start_parked_writer(gate, ready)
   held = false
   park = sandbox.mount("/s", SHARED_TMPFS, access: :read_write) do |path, access|
     next true if held || path != "/s/p/park" || access != :read_write
 
     held = true
-    parked << true
+    ready << true
     gate.pop
     true
   end
@@ -189,14 +189,14 @@ end
 
 # The run, whose mount's block runs a nested run that round trips once and
 # keeps its answer in +inner+.
-def victim(inner, asking)
+def victim(inner, started)
   run = sandbox(timeout: RUN_TIMEOUT).mount("/s", SHARED_TMPFS, access: :read_write).mount("/b", bind_for(0),
                                                                                            access: :read)
   run.mount("/m", Kobako::Filesystem::Tmpfs.new, access: :read_write) do
     inner << sandbox(timeout: RUN_TIMEOUT).eval(INNER).value if inner.empty?
     true
   end
-  run.bind("Asking", SaysAsking.new(asking))
+  run.bind("Asking", SaysAsking.new(started))
 end
 
 def fork_beside
@@ -214,18 +214,20 @@ rescue Kobako::Error => e
 end
 
 gate = Queue.new
-parked = Queue.new
+ready = Queue.new
 neighbours = Array.new(3) { |at| ["writer #{at}", start_writer(at)] }.to_h
-neighbours.merge!("computing" => start_computing, "parked" => start_parked_writer(gate, parked),
+neighbours.merge!("computing" => start_computing, "parked" => start_parked_writer(gate, ready),
                   "socket waiter" => start_neighbour(sandbox, SOCKET_WAITER), "leaf" => start_leaf)
-said = Array.new(6) { CROWD.said.pop(timeout: WAIT_TIMEOUT) or abort "a neighbour never said it holds; its run failed" }
-parked.pop(timeout: WAIT_TIMEOUT) or abort "the parked writer never reached its mount's block; its run failed"
+names = Array.new(6) do
+  CROWD.ready.pop(timeout: WAIT_TIMEOUT) or abort "a neighbour never said it holds; its run failed"
+end
+ready.pop(timeout: WAIT_TIMEOUT) or abort "the parked writer never reached its mount's block; its run failed"
 
 inner = []
-asking = Queue.new
-victim_run = victim(inner, asking)
+started = Queue.new
+victim_run = victim(inner, started)
 run = Thread.new { victim_run.eval(VICTIM).value }
-asking.pop(timeout: WAIT_TIMEOUT) or abort "the run never reached the parked directory; it failed first"
+started.pop(timeout: WAIT_TIMEOUT) or abort "the run never reached the parked directory; it failed first"
 forked = fork_beside
 # The gate opens once the run waits on the parked directory.
 ChildHandshake.wait_until("the run never waited on the parked directory") { victim_run.stat(:waiting_runs) == 1 }
@@ -240,6 +242,6 @@ after = Array.new(12) do
 end.map(&:value)
 gone = neighbours.reject { |_, thread| thread.alive? }.map { |name, thread| "#{name}: #{end_reason_of(thread)}" }
 
-print [said.sort, answer, inner, forked, after.uniq, gone].inspect
+print [names.sort, answer, inner, forked, after.uniq, gone].inspect
 $stdout.flush
 exit!(0)

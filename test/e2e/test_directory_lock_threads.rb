@@ -21,7 +21,7 @@ class TestE2EDirectoryLockThreads < Minitest::Test
   CHILD = <<~RUBY
     require "kobako"
     Stat = Data.define(:directory, :size, :ino) { def directory? = directory }
-    asking = Queue.new
+    entered = Queue.new
     asked = 0
     looker = nil
     layer = Object.new
@@ -32,7 +32,7 @@ class TestE2EDirectoryLockThreads < Minitest::Test
       next Stat.new(true, 0, 1) if path.empty?
 
       if (asked += 1) == 1
-        asking << true
+        entered << true
         ChildHandshake.wait_until("the looker never waited on the directory") { looker&.stat(:waiting_runs) == 1 }
       end
       raise Errno::ENOENT, path
@@ -42,7 +42,7 @@ class TestE2EDirectoryLockThreads < Minitest::Test
       Kobako::Sandbox.new(wasm_path: ENV.fetch("KOBAKO_WASM"), gvl:).mount("/data", overlay, access: :read_write)
     end
     maker = Thread.new { sandbox.(:hold).eval('File.write("/data/new", "x"); true').value }
-    asking.pop
+    entered.pop
     looker = sandbox.(:hold)
     looking = Thread.new { looker.eval('File.exist?("/data/new")').value }
     print [maker.value, looking.value].inspect
@@ -53,12 +53,12 @@ class TestE2EDirectoryLockThreads < Minitest::Test
   # waits looking in that directory.
   POLICY_CHILD = <<~RUBY
     require "kobako"
-    asking = Queue.new
+    entered = Queue.new
     looker = nil
     tmpfs = Kobako::Filesystem::Tmpfs.new
     block = lambda do |_path, access|
       if access == :read_write
-        asking << true
+        entered << true
         ChildHandshake.wait_until("the looker never waited on the directory") { looker&.stat(:waiting_runs) == 1 }
       end
       true
@@ -67,7 +67,7 @@ class TestE2EDirectoryLockThreads < Minitest::Test
       Kobako::Sandbox.new(wasm_path: ENV.fetch("KOBAKO_WASM"), gvl:).mount("/data", tmpfs, access: :read_write, &block)
     end
     maker = Thread.new { sandbox.(:hold).eval('File.write("/data/new", "x"); true').value }
-    asking.pop
+    entered.pop
     looker = sandbox.(:hold)
     looking = Thread.new { looker.eval('File.exist?("/data/new")').value }
     print [maker.value, looking.value].inspect
@@ -79,20 +79,20 @@ class TestE2EDirectoryLockThreads < Minitest::Test
   INTERRUPTED_CHILD = <<~RUBY
     require "kobako"
     require "timeout"
-    asking = Queue.new
+    entered = Queue.new
     release = Queue.new
     tmpfs = Kobako::Filesystem::Tmpfs.new
     holder = Kobako::Sandbox.new(wasm_path: ENV.fetch("KOBAKO_WASM"), gvl: :release)
     holder.mount("/data", tmpfs, access: :read_write) do |_path, access|
       if access == :read_write
-        asking << true
+        entered << true
         release.pop
       end
       true
     end
     sandbox = -> { Kobako::Sandbox.new(wasm_path: ENV.fetch("KOBAKO_WASM")).mount("/data", tmpfs, access: :read_write) }
     first = Thread.new { holder.eval('File.write("/data/a", "1"); true').value }
-    asking.pop
+    entered.pop
     waiting = sandbox.call
     waiter = Thread.new do
       waiting.eval('File.write("/data/b", "2"); :not_interrupted').value

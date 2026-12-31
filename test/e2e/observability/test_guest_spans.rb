@@ -130,7 +130,7 @@ class TestObservabilityGuestSpans < Minitest::Test
 
   # @behavior OB-057
   def test_an_http_request_inside_an_instrument_block_closes_before_the_blocks_span
-    with_http_peer do |port, _seen, mock|
+    with_http_peer do |port, _requests, mock|
       events = http_sandbox(port, network: mock).eval(format(KEPT_RESPONSE, port:)).events
       order = events.select { |event| event.phase == :exit }.map(&:name) & %w[net:http_request guest:instrument]
 

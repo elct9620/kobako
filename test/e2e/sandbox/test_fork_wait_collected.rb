@@ -34,14 +34,14 @@ class TestE2EForkWaitCollected < Minitest::Test
       GC.start(full_mark: true, immediate_sweep: true)
     end
     abort "100 collections kept the suspended Fiber; something else reaches it" if ref.weakref_alive?
-    both = Queue.new
+    release = Queue.new
     arrived = Queue.new
     runs = Array.new(2) do
-      calling = sandbox.bind("Host::Meet", -> { arrived << 1; both.pop })
+      calling = sandbox.bind("Host::Meet", -> { arrived << 1; release.pop })
       Thread.new { calling.eval("Host::Meet.call").value }
     end
     met = Array.new(2) { arrived.pop(timeout: 20) }
-    2.times { both << 1 }
+    2.times { release << 1 }
     print [forked, waiting.stat(:waiting_runs), met, runs.map(&:value), fork_outcome].inspect
   RUBY
 

@@ -50,7 +50,7 @@ class TestE2ENetworkDescriptors < Minitest::Test
   # @behavior NW-248
   def test_a_connection_holds_one_host_descriptor
     tcp = with_upcasing_server { |port| run_descriptor_child(format(TCP, port:)) }
-    http = with_serving_server { |port, _seen| run_descriptor_child(format(HTTP, port:)) }
+    http = with_serving_server { |port, _requests| run_descriptor_child(format(HTTP, port:)) }
     assert_equal %w[PING ok], [tcp, http],
                  "TCPSocket and Net::HTTP to a loopback server, with one host descriptor left, must each land"
   end

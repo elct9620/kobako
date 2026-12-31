@@ -39,19 +39,19 @@ class TestE2EInterruptedRun < Minitest::Test
   WAITING_CHILD = <<~RUBY
     require "kobako"
     require "timeout"
-    asking = Queue.new
+    entered = Queue.new
     release = Queue.new
     tmpfs = Kobako::Filesystem::Tmpfs.new
     holder = Kobako::Sandbox.new(wasm_path: ENV.fetch("KOBAKO_WASM"), gvl: :release)
     holder.mount("/data", tmpfs, access: :read_write) do |_path, access|
       if access == :read_write
-        asking << true
+        entered << true
         release.pop
       end
       true
     end
     first = Thread.new { holder.eval('File.write("/data/a", "1")') }
-    asking.pop
+    entered.pop
     waiting = Kobako::Sandbox.new(wasm_path: ENV.fetch("KOBAKO_WASM")).mount("/data", tmpfs, access: :read_write)
     waiter = Thread.new do
       waiting.eval('File.write("/data/b", "2")')

@@ -7,15 +7,15 @@ require "test_helper"
 class TestE2EOverlayRubyLayer < Minitest::Test
   include E2eGuestHelper
 
-  # A Ruby Layer holding only +f+, which tells +reading+ once it is read, then
-  # waits for +let_go+, so another run can come amid the copy up.
+  # A Ruby Layer holding only +f+, which tells +entered+ once it is read, then
+  # waits for +release+, so another run can come amid the copy up.
   class ReadsWhenLetGo
-    attr_reader :reading, :let_go
+    attr_reader :entered, :release
 
     def initialize(exclusive)
       @exclusive = exclusive
-      @reading = Thread::Queue.new
-      @let_go = Thread::Queue.new
+      @entered = Thread::Queue.new
+      @release = Thread::Queue.new
     end
 
     def exclusive? = @exclusive
@@ -24,7 +24,7 @@ class TestE2EOverlayRubyLayer < Minitest::Test
     def close = nil
 
     def pread(length, offset)
-      (reading << true) && let_go.pop(timeout: 30) unless let_go.closed?
+      (entered << true) && release.pop(timeout: 30) unless release.closed?
       "original".byteslice(offset, length)
     end
 
@@ -47,9 +47,9 @@ class TestE2EOverlayRubyLayer < Minitest::Test
   def append_met_by_a_stat(layer)
     overlay = Kobako::Filesystem::Overlay.new(lower: [layer], upper: Kobako::Filesystem::Tmpfs.new)
     appending = Thread.new { run_over(overlay, APPENDS) }
-    layer.reading.pop(timeout: 30)
+    layer.entered.pop(timeout: 30)
     run_over(overlay, 'File.exist?("/data/f")')
-    layer.let_go.close
+    layer.release.close
     [appending.value, run_over(overlay, 'File.read("/data/f")')]
   end
 

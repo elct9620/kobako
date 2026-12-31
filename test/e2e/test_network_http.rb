@@ -28,9 +28,9 @@ class TestE2ENetworkHttp < Minitest::Test
 
   # @behavior NW-042
   def test_a_get_reaches_a_server_an_http_endpoint_names
-    with_http_server do |port, seen|
+    with_http_server do |port, requests|
       value = http_sandbox(port).eval(format(GET, port:)).value
-      head, = seen.pop
+      head, = requests.pop
 
       assert_equal [["201", "Created", "ok", "test", "Net::HTTPCreated", true], "GET /greeting?lang=en HTTP/1.1",
                     "yes"],
@@ -42,10 +42,10 @@ class TestE2ENetworkHttp < Minitest::Test
 
   # @behavior NW-042
   def test_a_post_sends_its_body
-    with_http_server do |port, seen|
+    with_http_server do |port, requests|
       value = http_sandbox(port).eval(format(POST, port:)).value
 
-      assert_equal %w[okhello hello], [value, seen.pop.last],
+      assert_equal %w[okhello hello], [value, requests.pop.last],
                    "Net::HTTP#post must send its body and read back the response's"
     end
   end

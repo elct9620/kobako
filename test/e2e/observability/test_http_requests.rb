@@ -37,7 +37,7 @@ class TestObservabilityHttpRequests < Minitest::Test
 
   # @behavior OB-070
   def test_a_service_called_while_a_response_is_held_is_recorded_beside_the_request
-    with_http_peer do |port, _seen, mock|
+    with_http_peer do |port, _requests, mock|
       sandbox = http_sandbox(port, network: mock).bind("Host::Audit", ->(&block) { block.call.bytesize })
       events = sandbox.eval(format(HELD_GET, port:)).events
 
@@ -49,7 +49,7 @@ class TestObservabilityHttpRequests < Minitest::Test
 
   # @behavior OB-039
   def test_an_http_request_is_recorded_with_its_url_and_its_status
-    with_http_peer do |port, _seen, mock|
+    with_http_peer do |port, _requests, mock|
       entry, exit = span(http_sandbox(port, network: mock).eval(format(GET, port:)).events, "net:http_request")
 
       assert_equal [{ method: "GET", url: "http://127.0.0.1:#{port}/greeting?lang=en" }, { status: 201 }],
@@ -63,7 +63,7 @@ class TestObservabilityHttpRequests < Minitest::Test
 
   # @behavior OB-039
   def test_an_https_request_is_recorded_with_its_url_under_https
-    entry, exit = with_tls_peer do |port, _seen, mock|
+    entry, exit = with_tls_peer do |port, _requests, mock|
       sandbox = mock_sandbox(mock, sample_rate: 1.0) { |net| net.endpoint(SERVER_NAME, port:) }
       span(sandbox.eval(format(HTTPS_GET, name: SERVER_NAME)).events, "net:http_request")
     end

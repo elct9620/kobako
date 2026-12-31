@@ -109,7 +109,7 @@ class TestE2EEgress < Minitest::Test
 
   # @behavior NW-078
   def test_a_duck_typed_endpoint_takes_the_defaults_and_an_ipaddr
-    with_http_peer do |port, _seen, mock|
+    with_http_peer do |port, _requests, mock|
       mock.resolve("localhost", to: ADDRESS)
       public_port = other_port(port)
       entry = AnswersEndpoints.new([HostAndPort.new("localhost", public_port),

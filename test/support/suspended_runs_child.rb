@@ -16,9 +16,9 @@ module SuspendedRunsChild
     # Run the block in another Thread's ensure, which Ruby reaches as the
     # process exits and the main Thread waits for that Thread to end.
     def in_an_ensure_at_exit
-      standing = Queue.new
+      ready = Queue.new
       Thread.new do
-        standing << 1
+        ready << 1
         sleep
       ensure
         begin
@@ -27,7 +27,7 @@ module SuspendedRunsChild
           $stdout.syswrite(e.message[/no guest thread is free|cannot wait for a fork/])
         end
       end
-      standing.pop
+      ready.pop
     end
   RUBY
 

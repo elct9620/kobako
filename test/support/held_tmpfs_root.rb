@@ -12,12 +12,12 @@ module HeldTmpfsRoot
   # A thread whose run holds the +Tmpfs+'s root from its mount's block until
   # the release is filled, started once the block holds it.
   def hold_root
-    asking = Thread::Queue.new
+    entered = Thread::Queue.new
     holder = Kobako::Sandbox.new(wasm_path: E2eGuestHelper::REAL_WASM, gvl: :release)
     holder.mount("/data", @tmpfs, access: :read_write) do |_path, access|
-      (asking << true) && @release.pop if access == :read_write
+      (entered << true) && @release.pop if access == :read_write
       true
     end
-    Thread.new { holder.eval('File.write("/data/a", "1")') }.tap { asking.pop }
+    Thread.new { holder.eval('File.write("/data/a", "1")') }.tap { entered.pop }
   end
 end

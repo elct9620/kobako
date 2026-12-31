@@ -102,16 +102,16 @@ class TestE2EOverlayThreads < Minitest::Test
   # A Ruby Layer holding only +f+, opened as the calling Thread's name. The
   # Thread named "late" is told it found the file, then opens it once let go.
   class OwningLayer
-    attr_reader :found, :let_go
+    attr_reader :found, :release
 
     def initialize
       @found = Thread::Queue.new
-      @let_go = Thread::Queue.new
+      @release = Thread::Queue.new
     end
 
     def open(_path, _flags)
       owner = Thread.current.name.to_s
-      (found << true) && let_go.pop(timeout: 30) if owner == "late"
+      (found << true) && release.pop(timeout: 30) if owner == "late"
       OwnedFile.new(owner)
     end
 
@@ -140,7 +140,7 @@ class TestE2EOverlayThreads < Minitest::Test
     script = 'File.open("/data/f") { |f| Wait.call; f.size }'
     late = start_named("late", overlay, script, tell_then_wait(opened, asked))
     layer.found.pop(timeout: 30)
-    first = start_named("first", overlay, script, tell_then_wait(layer.let_go, opened))
+    first = start_named("first", overlay, script, tell_then_wait(layer.release, opened))
     [first.value.tap { asked << true }, late.value]
   end
 

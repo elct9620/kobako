@@ -28,17 +28,17 @@ module NetworkLoopback
   # each request line and headers it saw.
   def with_serving_server
     server = TCPServer.new("127.0.0.1", 0)
-    seen = Queue.new
-    thread = Thread.new { loop { serve_status(server.accept, seen) } }
-    yield server.addr[1], seen
+    requests = Queue.new
+    thread = Thread.new { loop { serve_status(server.accept, requests) } }
+    yield server.addr[1], requests
   ensure
     thread&.kill
     server&.close
   end
 
-  def serve_status(client, seen)
+  def serve_status(client, requests)
     head = read_head(client)
-    seen << head
+    requests << head
     status = head.first.to_s.split[1].to_s[%r{\A/(\d{3})\z}, 1] || "200"
     body = head.first.to_s.start_with?("HEAD") || %w[204 304].include?(status) ? "" : "ok"
     client.write("HTTP/1.1 #{status} OK\r\ncontent-length: #{body.bytesize}\r\n\r\n#{body}")
@@ -49,19 +49,19 @@ module NetworkLoopback
   # it read, handing back the request line and headers it saw.
   def with_http_server
     server = TCPServer.new("127.0.0.1", 0)
-    seen = Queue.new
-    thread = Thread.new { serve_http_once(server.accept, seen) }
-    yield server.addr[1], seen
+    requests = Queue.new
+    thread = Thread.new { serve_http_once(server.accept, requests) }
+    yield server.addr[1], requests
   ensure
     thread&.join(5)
     server&.close
   end
 
-  def serve_http_once(client, seen)
+  def serve_http_once(client, requests)
     head = read_head(client)
     length = head.find { |h| h.downcase.start_with?("content-length:") }.to_s.split(":").last.to_i
     body = length.positive? ? client.read(length) : ""
-    seen << [head, body]
+    requests << [head, body]
     client.write("HTTP/1.1 201 Created\r\ncontent-length: #{body.bytesize + 2}\r\nx-kind: test\r\n\r\nok#{body}")
     client.close
   end

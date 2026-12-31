@@ -16,19 +16,19 @@ class TestE2EDirectoryLockStops < Minitest::Test
   CHILD = <<~RUBY
     require "kobako"
     require "timeout"
-    asking = Queue.new
+    entered = Queue.new
     done = Queue.new
     tmpfs = Kobako::Filesystem::Tmpfs.new
     holder = Kobako::Sandbox.new(wasm_path: ENV.fetch("KOBAKO_WASM"), gvl: :release)
     holder.mount("/data", tmpfs, access: :read_write) do |_path, access|
       if access == :read_write
-        asking << true
+        entered << true
         done.pop(timeout: 5)
       end
       true
     end
     first = Thread.new { holder.eval('File.write("/data/a", "1"); true').value }
-    asking.pop
+    entered.pop
     ended = lambda do |sandbox, &wrap|
       wrap.call { sandbox.eval('File.write("/data/b", "2"); :not_stopped').value }
     rescue Kobako::TimeoutError, Timeout::Error => e

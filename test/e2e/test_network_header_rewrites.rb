@@ -22,12 +22,12 @@ class TestE2ENetworkHeaderRewrites < Minitest::Test
   # whose header rewrite the block answers, beside the Requests it was handed.
   def rewritten(&rewrite)
     handed = []
-    with_http_peer do |port, seen, mock|
+    with_http_peer do |port, requests, mock|
       value = mock_sandbox(mock) do |net|
         net.endpoint("127.0.0.1", port:)
         net.headers { |request| (handed << request) && rewrite.call }
       end.eval(format(REWRITING, port:)).value
-      [value == :refused ? value : x_headers(seen.pop.first), handed.map(&:class)]
+      [value == :refused ? value : x_headers(requests.pop.first), handed.map(&:class)]
     end
   end
 
