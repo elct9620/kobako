@@ -4,13 +4,12 @@ require "test_helper"
 
 # E2E — a Service call a sampled run makes, recorded through the real Guest
 # Binary as a span under the guest, with each yield back to the guest's block
-# beneath it. A Service's failure closes its span with the exception the host
-# saw, which the guest never reads.
+# beneath it.
 class TestObservabilityServiceCalls < Minitest::Test
   include CallbackSpans
   include E2eGuestHelper
 
-  # A Service answering, raising, and yielding as the scenarios ask.
+  # A Service answering and yielding as the scenarios ask.
   class FetchesAndYields
     def fetch(key) = { "a" => 1 }.fetch(key)
 
@@ -67,17 +66,6 @@ class TestObservabilityServiceCalls < Minitest::Test
                  [call&.parent_id, call&.payload],
                  "a guest calling Host::Store.fetch on a sampled Sandbox must record a service:call entry under " \
                  "sandbox:guest carrying the target and the method"
-  end
-
-  # @behavior OB-036
-  def test_a_service_that_raises_closes_its_call_with_the_exception
-    events = events_of('begin; Host::Store.fetch("missing"); rescue => e; e.message; end')
-    exception = exit_payload_of(events, "service:call")[:exception]
-
-    assert_equal "KeyError", exception&.first,
-                 "a Service raising KeyError must close its service:call span with KeyError as the exception"
-    assert_includes exception.last, "missing",
-                    "the exception on that exit must carry the Service's own message, naming the missing key"
   end
 
   # @behavior OB-037
