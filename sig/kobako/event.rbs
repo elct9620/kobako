@@ -1,6 +1,6 @@
 module Kobako
   class Event < Data
-    type phase = :entry | :exit
+    type phase = :entry | :exit | :instant
 
     attr_reader name: String
     attr_reader phase: phase

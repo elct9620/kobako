@@ -24,10 +24,12 @@ use super::lookup::{NameLookup, Resolver};
 use super::namespace::TcpSockets;
 use super::socket::{BindHash, Destination};
 use super::task::PollBudget;
+use super::trace::trace_deny_access_under;
 use super::{Namespace, ProtoOps, SockOpt, Stack, TcpSock};
 use crate::Errno;
-use crate::egress::{Host, Protocol, Ruleset};
+use crate::egress::{DenyReason, Host, Protocol, Ruleset};
 use crate::errno::CarriedErrno;
+use crate::trace::SpanId;
 use crate::wait::WaitQueueHead;
 
 /// The only dialer the outbound seam has: it reaches the one authority the
@@ -61,6 +63,8 @@ pub struct Connector {
     pub(crate) wait: Option<Arc<WaitQueueHead>>,
     /// What one poll of the exchange's task may move on the connection.
     pub(crate) poll_budget: Arc<PollBudget>,
+    /// The request's span, which a refused dial is recorded under.
+    pub(crate) span: Option<SpanId>,
 }
 
 impl Connector {
@@ -102,6 +106,7 @@ impl Connector {
             write_closed: Arc::default(),
             wait: None,
             poll_budget: Arc::default(),
+            span: None,
         })
     }
 
@@ -118,9 +123,9 @@ impl Connector {
     /// connector tries each real address in turn, as an HTTP client's
     /// connector does, while a guest's TCP socket keeps a loop of its own; an
     /// address the filter refuses is passed over, and none admitted is
-    /// denied. Each address dialed past the first spends one of the
-    /// connection budget as it is about to leave, and a spent budget ends the
-    /// dial with `ConnectionLimitReached`.
+    /// denied, which a recorded run keeps as one refusal. Each address dialed
+    /// past the first spends one of the connection budget as it is about to
+    /// leave, and a spent budget ends the dial with `ConnectionLimitReached`.
     pub async fn dial(&self) -> Result<Transport, HttpError> {
         let dests = match &self.target {
             Target::Address(ip) => vec![Destination::Literal(SocketAddr::new(*ip, self.port))],
@@ -135,7 +140,7 @@ impl Connector {
                 })
                 .collect(),
         };
-        let mut last = HttpError::Denied;
+        let mut last = None;
         // The request spent one already, which its first dial takes.
         let prepaid = Cell::new(true);
         for dest in &dests {
@@ -157,7 +162,7 @@ impl Connector {
                 Err(_) if exhausted.get() => return Err(HttpError::ConnectionLimitReached),
                 Err(Errno::PermissionDenied) => continue,
                 Err(err) => {
-                    last = HttpError::from_errno(&err);
+                    last = Some(HttpError::from_errno(&err));
                     continue;
                 }
                 Ok(()) => {}
@@ -170,10 +175,15 @@ impl Connector {
             };
             match connection.wait_for_connect().await {
                 Ok(()) => return Ok(connection),
-                Err(err) => last = HttpError::from_errno(&err),
+                Err(err) => last = Some(HttpError::from_errno(&err)),
             }
         }
-        Err(last)
+        Err(last.unwrap_or_else(|| {
+            let (host, port) = self.authority();
+            let service = Some((port, Protocol::Http));
+            trace_deny_access_under(self.span, DenyReason::Address, &host, service);
+            HttpError::Denied
+        }))
     }
 
     /// The connect finished, TLS over it included, so its exchange now waits

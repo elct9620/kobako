@@ -8,6 +8,8 @@ use std::sync::Arc;
 
 use crate::common::host_schema::{self, Plain};
 use crate::common::real_sandbox_with;
+use kobako::egress::{Connection, Endpoint, Protocol};
+use kobako::net::Mock;
 use kobako::trace::{Key, Phase, Value};
 use kobako::{
     ArgumentKind, Error, Fault, FaultKind, Handles, OkMessage, Options, Receiver, Sandbox, Yielder,
@@ -203,6 +205,63 @@ fn a_guest_spans_exit_carries_the_payload_the_block_left() {
         ]),
         "a guest's instrument block setting ratio: 1.5 on a payload of rows: 2 through Sandbox::eval must \
          close its guest:instrument span carrying both"
+    );
+}
+
+// @behavior OB-147 OB-153
+#[test]
+fn a_refused_connect_records_what_refused_it() {
+    let denials_of = |host: &str| {
+        let mock = Arc::new(Mock::default());
+        let mut options = with_rate(1.0);
+        options.stack = mock.clone();
+        options.resolver = mock;
+        let mut sandbox = real_sandbox_with(options)?;
+        sandbox
+            .egress_with("db", |entry| {
+                let endpoint = Endpoint::new("93.184.216.34", 5432).expect("an address stands");
+                entry
+                    .endpoint(endpoint.with_protocol(Protocol::Tcp))
+                    .connect_policy(|connection: &Connection<'_>| {
+                        connection.host != "93.184.216.34"
+                    });
+            })
+            .expect("the entry is given before any run");
+        let script = format!("begin; TCPSocket.new('{host}', 5432); rescue Errno::EACCES; end");
+        let execution = sandbox.eval(&script).expect("the guest ran");
+        let events = execution
+            .events()
+            .expect("a run at sample_rate 1.0 is recorded");
+        let instants = events.iter().filter(|e| e.phase == Phase::Instant);
+        Some(
+            instants
+                .map(|e| (e.name, e.payload.clone()))
+                .collect::<Vec<_>>(),
+        )
+    };
+    let (Some(by_rule), Some(by_policy)) =
+        (denials_of("93.184.216.35"), denials_of("93.184.216.34"))
+    else {
+        return;
+    };
+
+    let denial = |host: &str, reason: &str| {
+        let payload = vec![
+            (Key::Borrowed("host"), Value::text(host)),
+            (Key::Borrowed("port"), Value::Integer(5432)),
+            (Key::Borrowed("protocol"), Value::text("tcp")),
+            (Key::Borrowed("reason"), Value::text(reason)),
+        ];
+        vec![("net:deny_access", payload)]
+    };
+    assert_eq!(
+        (by_rule, by_policy),
+        (
+            denial("93.184.216.35", "endpoint"),
+            denial("93.184.216.34", "policy")
+        ),
+        "a guest's TCPSocket.new through Sandbox::egress_with must record one net:deny_access: reason \
+         endpoint to an address no endpoint holds, and policy to one connect_policy refuses"
     );
 }
 

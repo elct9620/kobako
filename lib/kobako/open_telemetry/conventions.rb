@@ -14,10 +14,10 @@ module Kobako
     #   sandbox:invocation process.exit.code of a Sandbox#open, failing on
     #                      one other than 0, as a command's span does
     #
-    # Every other span keeps kobako's words under the "kobako." prefix, and a
-    # guest span keeps the guest's own.
+    # Every other span, and every instant, keeps kobako's words under the
+    # "kobako." prefix, and a guest span keeps the guest's own.
     module Conventions # :nodoc:
-      GUEST_SPAN = "guest:instrument"
+      INSTRUMENT_SPAN = "guest:instrument"
       SERVICE_CALL_SPAN = "service:call"
       HTTP_REQUEST_SPAN = "net:http_request"
       CONNECT_SPAN = "net:connect"
@@ -43,7 +43,7 @@ module Kobako
 
       def name_of(event)
         case event.name
-        when GUEST_SPAN then event.payload[:label]
+        when INSTRUMENT_SPAN then event.payload[:label]
         when SERVICE_CALL_SPAN then rpc_method_of(event.payload) || RPC_SYSTEM
         when HTTP_REQUEST_SPAN then canonical_method_of(event.payload[:method]) || "HTTP"
         else event.name
@@ -56,7 +56,7 @@ module Kobako
       # sampler reads it. A request's URL passes through +url_sanitizer+.
       def entry_attributes_of(event, url_sanitizer)
         case event.name
-        when GUEST_SPAN then {}
+        when INSTRUMENT_SPAN then {}
         when SERVICE_CALL_SPAN then call_attributes_of(event.payload)
         when HTTP_REQUEST_SPAN then request_attributes_of(event.payload[:method], event.payload[:url], url_sanitizer)
         else prefix(event.payload)
@@ -67,7 +67,7 @@ module Kobako
       def exit_attributes_of(event)
         payload = event.payload.except(:exception)
         case event.name
-        when GUEST_SPAN then guest_attributes_of(payload)
+        when INSTRUMENT_SPAN then guest_attributes_of(payload)
         when HTTP_REQUEST_SPAN then prefix(payload.except(:status)).merge(response_attributes_of(payload[:status]))
         when CONNECT_SPAN then prefix(payload.except(:real_address)).merge(peer_attributes_of(payload[:real_address]))
         else prefix(payload)

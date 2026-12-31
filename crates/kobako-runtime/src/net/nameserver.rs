@@ -14,7 +14,8 @@ use super::Namespace;
 use super::connections::{ConnectionBudget, OpenConnections};
 use super::lookup::{LookupError, NameLookup, Resolver, fits_query};
 use super::socket::{LOCAL_ADDRESS, VIRTUAL_BASE};
-use crate::egress::{Host, Name};
+use super::trace::trace_deny_access;
+use crate::egress::{DenyReason, Host, Name};
 use crate::policy::Policy;
 
 /// How many virtual addresses lookups may take: those below the guest's own,
@@ -81,7 +82,15 @@ impl Nameserver {
                 Err(LookupError::NoName),
             ));
         }
-        if !resolve_allows(&self.policies, &name) || !self.net.ruleset().admits_name(&name) {
+        let refused = if !resolve_allows(&self.policies, &name) {
+            Some(DenyReason::Policy)
+        } else if !self.net.ruleset().admits_name(&name) {
+            Some(DenyReason::Endpoint)
+        } else {
+            None
+        };
+        if let Some(reason) = refused {
+            trace_deny_access(reason, &name, None);
             return Ok(NameLookup::with_answer(name, Err(LookupError::NoName)));
         }
         let addresses = self.net.real_addresses_of(&name);
@@ -104,7 +113,7 @@ impl Nameserver {
         lookup: &NameLookup,
     ) -> Option<Result<Vec<IpAddr>, LookupError>> {
         let real = match lookup.answer()? {
-            Ok(real) if lookup.is_of_address() => return Some(Ok(real)),
+            Ok(real) if lookup.is_literal() => return Some(Ok(real)),
             Ok(real) => real,
             Err(err) => return Some(Err(err)),
         };

@@ -19,7 +19,7 @@ class KobakoBenchSegmentsTest < Minitest::Test
     events = [*span("sandbox:invocation", 0, nil, 0.0, 10.0), *span("sandbox:instantiate", 1, 0, 0.0, 1.0),
               *span("sandbox:guest", 2, 0, 1.0, 9.0), *span("service:call", 3, 2, 2.0, 6.0),
               *span("service:yield", 4, 3, 3.0, 5.0), *span("service:call", 5, 4, 3.5, 4.0),
-              *span("mount:policy", 6, 2, 7.0, 7.5)]
+              *span("mount:policy", 6, 2, 7.0, 7.5), Event.new("net:deny_access", :instant, 7, 2, 8.0)]
     delays = { io: { count: 1, total: 0.25 }, lock: { count: 0, total: 0.0 }, gvl: { count: 1, total: 0.5 } }
     Run.new(events, dropped, Usage.new(10.0, 6.0, delays))
   end

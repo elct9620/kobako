@@ -31,6 +31,8 @@ sandbox.eval(<<~RUBY).value
 RUBY
 ```
 
+When the guest is refused, the trace [says why](traces.md#refused-access).
+
 | Endpoint part | Default |
 |---|---|
 | `protocol:` | `:http`; `:tcp` or `:udp` only when written |

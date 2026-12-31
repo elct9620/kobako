@@ -63,7 +63,7 @@ pub struct Delay {}
 
 ## `Event`
 
-One point a run recorded: the entry or the exit of a span.
+One point a run recorded: the entry or the exit of a span, or an instant.
 
 ```rust
 pub struct Event {}
@@ -89,10 +89,20 @@ impl SpanId {
 
 ## `Phase`
 
-Whether an event opens a span or closes one.
+Whether an event opens a span, closes one, or is an instant of its own.
 
 ```rust
 pub enum Phase {}
+```
+
+## `Phase::as_str`
+
+The name a frontend shows for the phase: `entry`, `exit`, or `instant`.
+
+```rust
+impl Phase {
+    pub fn as_str(self) -> &'static str {}
+}
 ```
 
 ## `Profile`

@@ -16,15 +16,16 @@ use super::http::{
 use super::lookup::Resolver;
 use super::nameserver::{ResolvePolicy, resolve_allows};
 use super::socket::{AddressFamily, check_family};
+use super::trace::trace_deny_access;
 use super::transport::Connector;
 use crate::cred::Cred;
 use crate::egress::{
-    Connection, Credential, Endpoint, EntryError, HeaderEdit, HeaderRewrite, Host, Protocol,
-    Request, Ruleset, Scheme, Secret,
+    Connection, Credential, DenyReason, Endpoint, EntryError, HeaderEdit, HeaderRewrite, Host,
+    Protocol, Request, Ruleset, Scheme, Secret,
 };
 use crate::header::{FieldError, is_token, to_field_name, to_field_value};
 use crate::policy::Policy;
-use crate::trace::{EXCEPTION, Key, Span, Value};
+use crate::trace::{EXCEPTION, Key, Span, SpanId, Value};
 
 /// One entry's request policy.
 pub(crate) type RequestPolicy = Arc<dyn for<'a> Policy<Request<'a>>>;
@@ -38,7 +39,7 @@ pub(crate) struct Binding {
 }
 
 /// A binding with its endpoints compiled.
-struct Bound {
+struct CompiledBinding {
     rules: Ruleset,
     headers: Vec<Arc<dyn HeaderRewrite>>,
     credentials: Vec<Arc<dyn Credential>>,
@@ -55,7 +56,7 @@ pub struct L7Proxy {
     resolve: Vec<ResolvePolicy>,
     request: Vec<RequestPolicy>,
     /// Each entry's own endpoints and what is bound to them.
-    bindings: Vec<Bound>,
+    bindings: Vec<CompiledBinding>,
     outbound: Arc<dyn Outbound>,
 }
 
@@ -75,7 +76,7 @@ impl L7Proxy {
             .into_iter()
             .filter(|binding| !binding.headers.is_empty() || !binding.credentials.is_empty())
             .map(|binding| {
-                Ok(Bound {
+                Ok(CompiledBinding {
                     rules: Ruleset::new(binding.endpoints)?,
                     headers: binding.headers,
                     credentials: binding.credentials,
@@ -142,7 +143,8 @@ impl L7Proxy {
                 (Key::Borrowed("url"), Value::text(url_of(&request))),
             ],
         );
-        let outcome = self.start(cred, request, open_connections, budget);
+        let id = span.as_ref().and_then(Span::id);
+        let outcome = self.start(cred, request, open_connections, budget, id);
         if let Some(span) = span {
             match &outcome {
                 Ok(exchange) => exchange.trace(span.detach()),
@@ -185,6 +187,7 @@ impl L7Proxy {
         mut request: OutgoingRequest,
         open_connections: &Arc<OpenConnections>,
         budget: &Arc<ConnectionBudget>,
+        span: Option<SpanId>,
     ) -> Result<Arc<Exchange>, HttpError> {
         let in_origin_form = to_origin_form(&request.path_with_query).as_deref()
             == Some(request.path_with_query.as_str());
@@ -205,17 +208,25 @@ impl L7Proxy {
             split_authority(&request.authority, request.scheme).ok_or(HttpError::Denied)?;
         let destination = Host::parse(&host).ok_or(HttpError::Denied)?;
         let host = destination.to_string();
+        let deny = |reason| {
+            trace_deny_access(reason, &host, Some((port, Protocol::Http)));
+            HttpError::Denied
+        };
         let connection = Connection::new(&host, port, Protocol::Http);
-        if cred.security_socket_connect(&connection).is_err() {
-            return Err(HttpError::Denied);
-        }
+        cred.security_socket_connect(&connection)
+            .map_err(|_| deny(DenyReason::Policy))?;
         // A literal the socket hooks passed meets the ruleset as itself where
         // the request does, below; one of a family no socket has reaches
         // nothing, as a socket's `connect4` answers it.
-        let reachable = match destination {
-            Host::Address(ip) => check_family(AddressFamily::of(ip)).is_ok(),
-            Host::Name(ref name) => resolve_allows(&self.resolve, name),
-        };
+        match destination {
+            Host::Address(ip) => {
+                check_family(AddressFamily::of(ip)).map_err(|_| HttpError::Denied)?;
+            }
+            Host::Name(ref name) if !resolve_allows(&self.resolve, name) => {
+                return Err(deny(DenyReason::Policy));
+            }
+            Host::Name(_) => {}
+        }
         let (path, query) = match request.path_with_query.split_once('?') {
             Some((path, query)) => (path.to_string(), Some(query.to_string())),
             None => (request.path_with_query.clone(), None),
@@ -227,27 +238,26 @@ impl L7Proxy {
             .with_query(query.as_deref())
             .with_body(body.as_deref());
         let sent = view_of(&request.headers);
-        let allowing = self
+        let ruleset = self
             .net
             .ruleset()
             .narrow_to_request(&destination, port, &method, &path)
-            .filter(|_| reachable)
-            .ok_or(HttpError::Denied)?;
+            .map_err(deny)?;
         if !self.admits(&Request {
             headers: &sent,
             ..base
         }) {
-            return Err(HttpError::Denied);
+            return Err(deny(DenyReason::Policy));
         }
         // Each must lead to the address dialed: the endpoints allowing the
         // request, and those binding each credential it carries.
-        let mut rulesets = vec![allowing];
+        let mut rulesets = vec![ruleset];
         let mut edits = Edits::default();
-        for bound in &self.bindings {
-            if !bound.rules.rewrites(&destination, port, &method, &path) {
+        for binding in &self.bindings {
+            if !binding.rules.rewrites(&destination, port, &method, &path) {
                 continue;
             }
-            for rewrite in &bound.headers {
+            for rewrite in &binding.headers {
                 let answer = rewrite
                     .call(&Request {
                         headers: &sent,
@@ -260,16 +270,16 @@ impl L7Proxy {
         request.headers = edits.applied_to(std::mem::take(&mut request.headers));
         if request.scheme == Scheme::Https && !is_trace {
             let rewritten = view_of(&request.headers);
-            for bound in &self.bindings {
-                let Some(binding) =
-                    bound
+            for binding in &self.bindings {
+                let Some(ruleset) =
+                    binding
                         .rules
                         .narrow_to_credential(request.scheme, &host, port, &method, &path)
                 else {
                     continue;
                 };
                 let written = edits.credentials.len();
-                for credential in &bound.credentials {
+                for credential in &binding.credentials {
                     let answer = credential
                         .call(&Request {
                             headers: &rewritten,
@@ -279,7 +289,7 @@ impl L7Proxy {
                     edits.credential(answer.unwrap_or_default())?;
                 }
                 if edits.credentials.len() > written {
-                    rulesets.push(binding);
+                    rulesets.push(ruleset);
                 }
             }
         }
@@ -293,7 +303,7 @@ impl L7Proxy {
             &*self.outbound,
             request,
             |charge| {
-                Connector::new(
+                let mut connector = Connector::new(
                     &self.net,
                     rulesets,
                     &self.resolver,
@@ -301,7 +311,9 @@ impl L7Proxy {
                     destination,
                     port,
                     charge,
-                )
+                )?;
+                connector.span = span;
+                Ok(connector)
             },
             open_connections,
         )

@@ -73,7 +73,7 @@ type Answer = Arc<Mutex<Option<Result<Vec<IpAddr>, LookupError>>>>;
 pub struct NameLookup {
     name: String,
     /// Whether the name spelled an address, which answers as itself.
-    of_address: bool,
+    literal: bool,
     answer: Answer,
     wait: Arc<WaitQueueHead>,
     /// The query under way, moved by whoever asks for the answer and
@@ -174,7 +174,7 @@ impl NameLookup {
         query.poll();
         Arc::new(Self {
             name,
-            of_address: false,
+            literal: false,
             answer,
             wait,
             query: Some(query),
@@ -185,7 +185,7 @@ impl NameLookup {
     pub(crate) fn with_answer(name: String, answer: Result<Vec<IpAddr>, LookupError>) -> Arc<Self> {
         Arc::new(Self {
             name,
-            of_address: false,
+            literal: false,
             answer: Arc::new(Mutex::new(Some(answer))),
             wait: Arc::default(),
             query: None,
@@ -196,7 +196,7 @@ impl NameLookup {
     pub(crate) fn from_address(ip: IpAddr) -> Arc<Self> {
         Arc::new(Self {
             name: ip.to_string(),
-            of_address: true,
+            literal: true,
             answer: Arc::new(Mutex::new(Some(Ok(vec![ip])))),
             wait: Arc::default(),
             query: None,
@@ -205,8 +205,8 @@ impl NameLookup {
 
     /// Whether the name spelled an address, answered as itself rather than
     /// at a virtual one.
-    pub(crate) fn is_of_address(&self) -> bool {
-        self.of_address
+    pub(crate) fn is_literal(&self) -> bool {
+        self.literal
     }
 
     /// The answer for a request waiting on the lookup. The request stands on

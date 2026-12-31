@@ -9,7 +9,7 @@ use magnus::{
 };
 
 use kobako_runtime::dispatch::Exception;
-use kobako_runtime::trace::{EXCEPTION, Phase, Trace as RuntimeTrace, Value as TraceValue};
+use kobako_runtime::trace::{EXCEPTION, Trace as RuntimeTrace, Value as TraceValue};
 
 /// Where a trace keeps its events once read, so each read answers the same
 /// frozen Array.
@@ -52,10 +52,6 @@ impl Trace {
             .const_get("Event")?;
         let events = ruby.ary_new_capa(rb_self.0.events.len());
         for event in &rb_self.0.events {
-            let phase = match event.phase {
-                Phase::Entry => "entry",
-                _ => "exit",
-            };
             let payload = ruby.hash_new();
             for (key, value) in &event.payload {
                 payload.aset(ruby.to_symbol(key), to_value(ruby, value))?;
@@ -67,7 +63,7 @@ impl Trace {
                 "new",
                 (magnus::kwargs!(
                     "name" => name,
-                    "phase" => ruby.sym_new(phase),
+                    "phase" => ruby.sym_new(event.phase.as_str()),
                     "id" => event.id.get(),
                     "parent_id" => event.parent.map(|parent| parent.get()),
                     "time" => event.time.as_secs_f64(),

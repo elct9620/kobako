@@ -28,7 +28,7 @@ module Kobako
     end
 
     module Conventions
-      GUEST_SPAN: String
+      INSTRUMENT_SPAN: String
       SERVICE_CALL_SPAN: String
       HTTP_REQUEST_SPAN: String
       CONNECT_SPAN: String
@@ -93,18 +93,20 @@ module Kobako
 
       def self?.wire_of: (String direction, String bytes) -> Conventions::attributes
 
-      def self?.jsonable: (untyped value) -> untyped
+      def self?.as_json: (untyped value) -> untyped
 
       def self?.members_of: (Hash[untyped, untyped] hash) -> Hash[String, untyped]
 
       def self?.key_of: (untyped key) -> String
 
-      def self?.legible: (untyped value) -> untyped
+      def self?.scrub: (untyped value) -> untyped
 
       def self?.scalar_of: (untyped value) -> untyped
     end
 
     class Translator
+      type instant_key = [Integer?, String, Hash[Symbol, untyped]]
+
       @tracer: untyped
       @guest_tracer: untyped
       @execution: Kobako::Execution
@@ -113,6 +115,7 @@ module Kobako
       @context: untyped
       @url_sanitizer: UrlSanitizer
       @spans: Hash[Integer, untyped]
+      @instant_counts: Hash[instant_key, Integer]
 
       def initialize: (untyped tracer, untyped guest_tracer, Kobako::Execution execution, untyped context,
                        UrlSanitizer url_sanitizer) -> void
@@ -124,6 +127,10 @@ module Kobako
       def start: (Kobako::Event event) -> void
 
       def finish: (Kobako::Event event) -> void
+
+      def add_instant: (Kobako::Event event) -> void
+
+      def instant_key_of: (Kobako::Event event) -> instant_key
 
       def entry_attributes_of: (Kobako::Event event) -> Conventions::attributes
 

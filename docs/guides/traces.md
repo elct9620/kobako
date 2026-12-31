@@ -46,6 +46,27 @@ The first part of a name tells who did the work:
 | `egress:*`, `mount:policy`, `filesystem:call` | your own rule or filesystem being asked |
 | `guest:instrument` | a step the script marked |
 
+### Refused Access
+
+When the network rules refuse the script, it reads only a general error. The trace says why, in one event named `net:deny_access`:
+
+```ruby
+execution.events.select { |event| event.name == "net:deny_access" }.each { |event| p event.payload }
+# {host: "db.example.com", port: 5432, protocol: "tcp", reason: "address"}
+```
+
+Its `phase` is `:instant`: it has no length and no exit. A refused name lookup has no `port` or `protocol`.
+
+| `reason` | Means |
+|---|---|
+| `endpoint` | no endpoint names this host, port, and protocol |
+| `rule` | no rule of the endpoint allows this request |
+| `denied` | a `deny` rule matches this request |
+| `address` | the name leads to an address the endpoint does not allow |
+| `policy` | your `policy` block answered false |
+
+A run keeps its first 128 of these and counts the rest in `dropped_events`. OpenTelemetry gets the same refusal on one span once, with `kobako.count`.
+
 ## Record Fewer Runs
 
 On a busy server, record a share of the runs, from 0 to 1:

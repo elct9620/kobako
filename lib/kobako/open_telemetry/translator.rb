@@ -8,6 +8,9 @@ module Kobako
     #   an entry and its exit        a span, timed from the run's started_at
     #   an entry's payload           attributes the span starts with
     #   an exit's payload            attributes set as the span ends
+    #   an instant                   an event on the span it stands under, one
+    #                                for all alike there, at the first's time
+    #                                with their "kobako.count"
     #   exception: [class, message]  Status error, an "exception" event, and
     #                                the class as "error.type"
     #   the run's usage              "kobako.usage.<field>" on the root span
@@ -33,11 +36,16 @@ module Kobako
         @origin = execution.started_at # : Time
         @context = context
         @spans = {} # : Hash[Integer, untyped]
+        @instant_counts = @events.select { |event| event.phase == :instant }.map { |event| instant_key_of(event) }.tally
       end
 
       def translate
         @events.each do |event|
-          event.phase == :entry ? start(event) : finish(event)
+          case event.phase
+          when :entry then start(event)
+          when :exit then finish(event)
+          when :instant then add_instant(event)
+          end
         end
       end
 
@@ -46,7 +54,7 @@ module Kobako
       def start(event)
         parent = @spans[event.parent_id]
         context = parent ? ::OpenTelemetry::Trace.context_with_span(parent, parent_context: @context) : @context
-        tracer = event.name == Conventions::GUEST_SPAN ? @guest_tracer : @tracer
+        tracer = event.name == Conventions::INSTRUMENT_SPAN ? @guest_tracer : @tracer
         span = tracer.start_span(Conventions.name_of(event), with_parent: context, start_timestamp: time_of(event),
                                                              kind: Conventions.kind_of(event),
                                                              attributes: entry_attributes_of(event))
@@ -60,6 +68,18 @@ module Kobako
         fail_with(span, event)
         span.finish(end_timestamp: time_of(event))
       end
+
+      # The first of the instants alike on a span stands for them all, since an
+      # OpenTelemetry event takes no change once it is added.
+      def add_instant(event)
+        count = @instant_counts.delete(instant_key_of(event))
+        return unless count
+
+        attributes = Conventions.prefix(event.payload.merge(count:))
+        @spans.fetch(event.parent_id).add_event(event.name, attributes:, timestamp: time_of(event))
+      end
+
+      def instant_key_of(event) = [event.parent_id, event.name, event.payload]
 
       # What a span starts with: its entry in the conventions' words, and the
       # content it carried as its input.

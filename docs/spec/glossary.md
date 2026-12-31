@@ -189,7 +189,7 @@ The host side of an Extension: the object bound at its path. It is fixed for the
 
 ### Event
 
-One point a sampled Invocation recorded: the entry or the exit of a span. An entry and its exit share an id.
+One point a sampled Invocation recorded: the entry or the exit of a span, or an instant. An entry and its exit share an id. An instant has no length.
 
 ### Trace
 

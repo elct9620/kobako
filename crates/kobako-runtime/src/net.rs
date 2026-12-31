@@ -18,6 +18,7 @@ mod tcp;
 #[cfg(test)]
 pub(crate) mod testing;
 mod tls;
+mod trace;
 mod transport;
 mod udp;
 

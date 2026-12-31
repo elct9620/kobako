@@ -56,7 +56,7 @@ module Kobako
       # The codec already bounds how deep a value nests, so JSON keeps no
       # bound of its own below it.
       def wire_of(direction, bytes)
-        value = jsonable(Codec::Decoder.decode(bytes))
+        value = as_json(Codec::Decoder.decode(bytes))
         value_of(direction, JSON.generate(value, max_nesting: false), JSON_TYPE)
       rescue Codec::Error
         {}
@@ -64,9 +64,9 @@ module Kobako
 
       # +value+ as JSON holds it: text kept as UTF-8, each value it cannot
       # hold, as NaN or a Handle, by its inspection.
-      def jsonable(value)
+      def as_json(value)
         case value
-        when Array then value.map { |item| jsonable(item) }
+        when Array then value.map { |item| as_json(item) }
         when Hash then members_of(value)
         else scalar_of(value)
         end
@@ -80,8 +80,8 @@ module Kobako
         named = {} # : Hash[String, untyped]
         hash.each_with_object(named) do |(key, item), members|
           name = key_of(key)
-          name = legible(key).inspect if members.key?(name)
-          members[name] = jsonable(item)
+          name = scrub(key).inspect if members.key?(name)
+          members[name] = as_json(item)
         end
       end
 
@@ -90,19 +90,19 @@ module Kobako
       # at every level the guest nests.
       def key_of(key)
         case key
-        when Array, Hash then legible(key).inspect
+        when Array, Hash then scrub(key).inspect
         else scalar_of(key).to_s
         end
       end
 
       # +value+ with each text in it kept as UTF-8, its keys still values. Its
       # Hashes compare keys by identity, as nothing looks one up.
-      def legible(value)
+      def scrub(value)
         case value
-        when Array then value.map { |item| legible(item) }
+        when Array then value.map { |item| scrub(item) }
         when Hash
           pairs = {} # : Hash[untyped, untyped]
-          value.each_with_object(pairs.compare_by_identity) { |(key, item), kept| kept[legible(key)] = legible(item) }
+          value.each_with_object(pairs.compare_by_identity) { |(key, item), kept| kept[scrub(key)] = scrub(item) }
         else scalar_of(value)
         end
       end
