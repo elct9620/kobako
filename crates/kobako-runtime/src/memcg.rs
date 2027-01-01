@@ -267,10 +267,10 @@ mod tests {
         let budget = MemoryBudget::new(Some(1 << 20));
         budget.arm(2 << 20);
         assert_charged(&budget, (2 << 20) + (1 << 18), "a 256 KiB growth");
-        let failed = budget
+        let charge = budget
             .charge_growth(1 << 18)
             .expect("another 256 KiB growth within the limit must be allowed");
-        budget.cancel_growth(failed);
+        budget.cancel_growth(charge);
         assert_eq!(
             budget.peak(),
             1 << 19,

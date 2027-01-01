@@ -223,20 +223,27 @@ mod tests {
                 .collect::<Tmpfs>(),
         )
         .expect("the instance must stand");
-        let guarded = Mount::new("/guarded", filesystem.clone(), Access::ReadWrite)
+        let guarded_mount = Mount::new("/guarded", filesystem.clone(), Access::ReadWrite)
             .expect("/guarded is a guest path")
             .with_policy(Arc::new(RefusesChangesInQ));
         let plain =
             Mount::new("/plain", filesystem, Access::ReadWrite).expect("/plain is a guest path");
-        let cred = restrict_self(&prepare_creds(&[], None), [&Grant::Mount(guarded.clone())])
-            .expect("every Mount stands");
+        let cred = restrict_self(
+            &prepare_creds(&[], None),
+            [&Grant::Mount(guarded_mount.clone())],
+        )
+        .expect("every Mount stands");
         let write = OpenHow {
             write: true,
             ..Default::default()
         };
-        let mut file =
-            crate::vfs::kern_path::filp_open(&cred, &Path::root(guarded.mnt()), "p/f", &write)
-                .unwrap_or_else(|_| panic!("the file must open"));
+        let mut file = crate::vfs::kern_path::filp_open(
+            &cred,
+            &Path::root(guarded_mount.mnt()),
+            "p/f",
+            &write,
+        )
+        .unwrap_or_else(|_| panic!("the file must open"));
         let root = Path::root(plain.mnt());
         crate::vfs::filename_renameat2(
             &restrict_self(&prepare_creds(&[], None), []).expect("every Mount stands"),
@@ -395,21 +402,25 @@ mod tests {
     fn held_beneath_a_policy(
         filesystem: Arc<Filesystem>,
     ) -> (Arc<Cred>, crate::vfs::File, Mount, WalkGuard) {
-        let guarded = Mount::new("/guarded", filesystem.clone(), Access::ReadWrite)
+        let guarded_mount = Mount::new("/guarded", filesystem.clone(), Access::ReadWrite)
             .expect("/guarded is a guest path")
             .with_policy(Arc::new(CountsAsks::default()));
         let plain =
             Mount::new("/plain", filesystem, Access::ReadWrite).expect("/plain is a guest path");
-        let cred = restrict_self(&prepare_creds(&[], None), [&Grant::Mount(guarded.clone())])
-            .expect("every Mount stands");
+        let cred = restrict_self(
+            &prepare_creds(&[], None),
+            [&Grant::Mount(guarded_mount.clone())],
+        )
+        .expect("every Mount stands");
         let how = crate::vfs::OpenHow {
             read: true,
             directory: true,
             ..Default::default()
         };
-        let dir = crate::vfs::kern_path::filp_open(&cred, &Path::root(guarded.mnt()), "p/d", &how)
-            .unwrap_or_else(|_| panic!("the directory must open"));
-        (cred, dir, plain, WalkGuard::new([&guarded]))
+        let dir =
+            crate::vfs::kern_path::filp_open(&cred, &Path::root(guarded_mount.mnt()), "p/d", &how)
+                .unwrap_or_else(|_| panic!("the directory must open"));
+        (cred, dir, plain, WalkGuard::new([&guarded_mount]))
     }
 
     // The ask of `revalidate` and a move through the other Mount meet only if
@@ -453,7 +464,7 @@ mod tests {
     /// asks either whether it still stands, so every pass from the root meets a
     /// move, until it has moved `MOVES` times.
     struct MovesEachPass {
-        guarding: std::sync::OnceLock<std::thread::ThreadId>,
+        guard_thread: std::sync::OnceLock<std::thread::ThreadId>,
         plain: std::sync::OnceLock<Path>,
         moves: std::sync::atomic::AtomicUsize,
     }
@@ -470,7 +481,7 @@ mod tests {
             dentry: &Dentry,
         ) -> Result<bool, Errno> {
             use std::sync::atomic::Ordering;
-            let guarding = self.guarding.get() == Some(&std::thread::current().id());
+            let guarding = self.guard_thread.get() == Some(&std::thread::current().id());
             let from = dentry.name();
             if guarding
                 && (from == "p" || from == "q")
@@ -506,7 +517,7 @@ mod tests {
 
         let tmpfs: Tmpfs = [("p/d/f", "x"), ("q/keep", "x")].into_iter().collect();
         let hook = Arc::new(MovesEachPass {
-            guarding: std::sync::OnceLock::new(),
+            guard_thread: std::sync::OnceLock::new(),
             plain: std::sync::OnceLock::new(),
             moves: std::sync::atomic::AtomicUsize::new(0),
         });
@@ -514,7 +525,7 @@ mod tests {
             .expect("the instance must stand");
         let (_cred, dir, plain, guard) = held_beneath_a_policy(filesystem);
         hook.plain.set(Path::root(plain.mnt())).ok();
-        hook.guarding.set(std::thread::current().id()).ok();
+        hook.guard_thread.set(std::thread::current().id()).ok();
         assert_eq!(
             (guard.check(dir.path()), hook.moves.load(Ordering::SeqCst)),
             (Err(Errno::WouldBlock), 1),
@@ -535,7 +546,7 @@ mod tests {
             Access::Read,
         )
         .expect("/data is a guest path");
-        let judged = |kind| {
+        let passes = |kind| {
             let path = SecurityPath {
                 mnt: mount.mnt(),
                 name: &|| "/".to_owned(),
@@ -555,7 +566,7 @@ mod tests {
                 FileType::Chrdev,
                 FileType::Unknown,
             ]
-            .map(judged),
+            .map(passes),
             [true, true, false, false, false, false, false, false],
             "KobakoSecurity::file_open must pass a file and a directory, and refuse every other \
              kind"

@@ -383,12 +383,12 @@ mod tests {
         let (mut host, guest) = pair_through(&listener).unwrap();
         host.set_read_timeout(Some(std::time::Duration::from_secs(5)))
             .unwrap();
-        let paired = SocketAddr::from(([93, 184, 216, 34], 80));
-        let dialed = SocketAddr::from(([93, 184, 216, 34], 443));
-        let mut pairs = HashMap::from([(paired, VecDeque::from([(Pid::parent(), guest)]))]);
+        let paired_addr = SocketAddr::from(([93, 184, 216, 34], 80));
+        let dialed_addr = SocketAddr::from(([93, 184, 216, 34], 443));
+        let mut pairs = HashMap::from([(paired_addr, VecDeque::from([(Pid::parent(), guest)]))]);
         assert_eq!(
             (
-                take_own(&mut pairs, dialed).is_none(),
+                take_own(&mut pairs, dialed_addr).is_none(),
                 host.read(&mut [0; 1]).ok()
             ),
             (true, Some(0)),
@@ -424,12 +424,12 @@ mod tests {
             .unwrap();
         let outer = mock.hold("held.test").unwrap();
         let inner = mock.hold("held.test").unwrap();
-        let mut resolving = mock.resolve("held.test");
+        let mut lookup = mock.resolve("held.test");
         let mut cx = Context::from_waker(Waker::noop());
         drop(inner);
-        let waited = resolving.as_mut().poll(&mut cx).is_pending();
+        let waited = lookup.as_mut().poll(&mut cx).is_pending();
         drop(outer);
-        let count = match resolving.as_mut().poll(&mut cx) {
+        let count = match lookup.as_mut().poll(&mut cx) {
             Poll::Ready(result) => result.ok().map(|addresses| addresses.len()),
             Poll::Pending => None,
         };

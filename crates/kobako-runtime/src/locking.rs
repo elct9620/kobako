@@ -336,7 +336,7 @@ impl RwSemaphore {
 
     /// How many threads are queued, for a test to see each one wait.
     #[cfg(test)]
-    pub(crate) fn queued(&self) -> usize {
+    pub(crate) fn waiter_count(&self) -> usize {
         self.state().wait_list.len()
     }
 
@@ -461,7 +461,7 @@ mod tests {
 
     fn wait_until_queued(rwsem: &Arc<RwSemaphore>, count: usize) {
         wait_until(&format!("{count} threads being queued"), || {
-            rwsem.queued() == count
+            rwsem.waiter_count() == count
         });
     }
 
@@ -555,7 +555,7 @@ mod tests {
         first.task.signal();
         first.wait_stopped("the first waiter stopping as a signal wakes it");
         drop(guard);
-        let tried = (
+        let trylock_results = (
             rwsem.down_write_trylock().is_some(),
             rwsem.down_read_trylock().is_some(),
         );
@@ -568,7 +568,7 @@ mod tests {
         );
         assert_eq!(
             (
-                tried,
+                trylock_results,
                 answers,
                 order.lock().expect("never poisoned").clone()
             ),
@@ -619,16 +619,16 @@ mod tests {
         let guard = rwsem.down_write().expect("the owner holds it");
         let first = thread::spawn(bound_to_max_wait(note(&rwsem, false, &order, "first")));
         wait_until_queued(&rwsem, 1);
-        let granted = Asker::spawn(true, note(&rwsem, false, &order, "granted"));
-        granted.wait_stopped("the reader behind stopping as a signal wakes it");
+        let second = Asker::spawn(true, note(&rwsem, false, &order, "granted"));
+        second.wait_stopped("the reader behind stopping as a signal wakes it");
         drop(guard);
         let first = join("the first reader", first);
-        granted.task.interrupt();
-        granted.go_on();
-        let granted = granted.join("the granted reader");
+        second.task.interrupt();
+        second.go_on();
+        let second = second.join("the granted reader");
         let writer = within_max_wait(|| rwsem.down_write().map(drop));
         assert_eq!(
-            (first, granted, writer),
+            (first, second, writer),
             (Ok(()), Ok(()), Ok(())),
             "a reader granted a directory as it is interrupted must hold it, then let \
              it go, so a writer takes it after"

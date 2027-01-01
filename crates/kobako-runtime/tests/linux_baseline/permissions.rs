@@ -51,8 +51,8 @@ impl Policy<MountRequest<'_>> for WritesBeneathD {
 }
 
 /// Hold this thread to the rule `WritesBeneathD` states, over `root`, and leave it
-/// `unjudged` to do anything, as kobako's own host directory is no guest's.
-fn restrict_as_writes_beneath_d(root: &str, unjudged: &str) {
+/// `unjudged_dir` to do anything, as kobako's own host directory is no guest's.
+fn restrict_as_writes_beneath_d(root: &str, unjudged_dir: &str) {
     let attr = RulesetAttr {
         handled_access_fs: LANDLOCK_ALL,
         handled_access_net: 0,
@@ -72,7 +72,7 @@ fn restrict_as_writes_beneath_d(root: &str, unjudged: &str) {
         let rules = [
             (root.to_string(), LANDLOCK_READ),
             (format!("{root}/d"), LANDLOCK_ALL),
-            (unjudged.to_string(), LANDLOCK_ALL),
+            (unjudged_dir.to_string(), LANDLOCK_ALL),
         ];
         for (path, allowed_access) in rules {
             let path = CString::new(path).expect("no path holds a NUL");
@@ -82,14 +82,14 @@ fn restrict_as_writes_beneath_d(root: &str, unjudged: &str) {
                 allowed_access,
                 parent_fd,
             };
-            let added = libc::syscall(
+            let result = libc::syscall(
                 SYS_LANDLOCK_ADD_RULE,
                 ruleset,
                 LANDLOCK_RULE_PATH_BENEATH,
                 &raw const rule,
                 0,
             );
-            assert_eq!(added, 0, "{}", io::Error::last_os_error());
+            assert_eq!(result, 0, "{}", io::Error::last_os_error());
             libc::close(parent_fd);
         }
         assert_eq!(libc::syscall(SYS_LANDLOCK_RESTRICT_SELF, ruleset, 0), 0);

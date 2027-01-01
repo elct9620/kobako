@@ -219,12 +219,12 @@ mod linux {
             use std::os::unix::ffi::OsStrExt;
 
             let path = HostDir::new("lookup-ilseq");
-            let stored = std::ffi::OsStr::from_bytes(b"\xff");
-            std::fs::write(path.join(stored), "x").expect("the host file must be written");
+            let name = std::ffi::OsStr::from_bytes(b"\xff");
+            std::fs::write(path.join(name), "x").expect("the host file must be written");
             let dir = Dir::open_ambient_dir(&path, ambient_authority())
                 .expect("the host directory must open");
             let metadata = dir
-                .symlink_metadata(stored)
+                .symlink_metadata(name)
                 .expect("the host file must stand");
             let names = dir
                 .entries()

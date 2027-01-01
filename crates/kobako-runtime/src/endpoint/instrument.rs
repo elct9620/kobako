@@ -156,7 +156,7 @@ mod tests {
     use crate::trace::{Event, Phase, Recorder, Trace, TraceBuffer};
 
     /// What `steps` leave in a recorded run's trace.
-    fn recorded(steps: impl FnOnce(&mut Spans, &TraceBuffer)) -> Trace {
+    fn trace_of(steps: impl FnOnce(&mut Spans, &TraceBuffer)) -> Trace {
         let buffer = Arc::new(TraceBuffer::new());
         let recorder: Arc<dyn Recorder> = buffer.clone();
         let mut spans = Spans::default();
@@ -198,7 +198,7 @@ mod tests {
     #[test]
     fn a_label_keeps_its_first_64_bytes() {
         let label = "x".repeat(100);
-        let trace = recorded(|spans, _| {
+        let trace = trace_of(|spans, _| {
             spans.enter(0, SpanEntry { label: &label });
         });
         assert_eq!(
@@ -212,7 +212,7 @@ mod tests {
     #[test]
     fn an_exit_keeps_its_fields_up_to_4096_bytes() {
         let long = "y".repeat(3000);
-        let trace = recorded(|spans, _| {
+        let trace = trace_of(|spans, _| {
             let id = id_of(spans.enter(0, SpanEntry { label: "p" }));
             spans.exit(
                 0,
@@ -242,7 +242,7 @@ mod tests {
     // @behavior OB-059
     #[test]
     fn the_fields_a_guest_left_out_count_on_its_span() {
-        let trace = recorded(|spans, _| {
+        let trace = trace_of(|spans, _| {
             let id = id_of(spans.enter(0, SpanEntry { label: "p" }));
             spans.exit(
                 0,
@@ -263,7 +263,7 @@ mod tests {
     // @behavior OB-053
     #[test]
     fn an_exit_sent_inside_a_services_yield_is_refused() {
-        let trace = recorded(|spans, buffer| {
+        let trace = trace_of(|spans, buffer| {
             let id = id_of(spans.enter(0, SpanEntry { label: "p" }));
             buffer.enter("service:call", None, &[]);
             buffer.enter("service:yield", None, &[]);
@@ -294,7 +294,7 @@ mod tests {
     // @behavior OB-054
     #[test]
     fn an_exit_for_a_span_other_than_the_innermost_is_refused() {
-        let trace = recorded(|spans, _| {
+        let trace = trace_of(|spans, _| {
             let outer = id_of(spans.enter(0, SpanEntry { label: "outer" }));
             spans.enter(0, SpanEntry { label: "inner" });
             spans.exit(0, &exit(outer, Vec::new()));
@@ -317,9 +317,9 @@ mod tests {
     // @behavior OB-098
     #[test]
     fn an_exception_takes_its_room_from_its_exits_4096_bytes() {
-        let closed = |message: &str| {
+        let exit_with = |message: &str| {
             let field = "y".repeat(3000);
-            let trace = recorded(|spans, _| {
+            let trace = trace_of(|spans, _| {
                 let id = id_of(spans.enter(0, SpanEntry { label: "p" }));
                 spans.exit(
                     0,
@@ -345,14 +345,14 @@ mod tests {
             (exception, dropped_fields_of(&trace))
         };
         assert_eq!(
-            closed(&"x".repeat(3000)),
+            exit_with(&"x".repeat(3000)),
             (Some(3000), Some(1)),
             "a guest exit with an exception of a 3000-byte message and a 3000-byte text field \
              must keep the exception whole and count the field as one dropped field"
         );
         let room = MAX_FIELD_BYTES - size_of::<(Key, Value)>() - "RuntimeError".len();
         assert_eq!(
-            closed(&"x".repeat(5000)),
+            exit_with(&"x".repeat(5000)),
             (Some(room), Some(1)),
             "a guest exit with an exception of a 5000-byte message must keep as much of the \
              message as the exit's 4096 bytes hold after its class"
@@ -363,7 +363,7 @@ mod tests {
     #[test]
     fn an_exit_keeps_no_more_fields_than_its_room_holds() {
         let fields = vec![("", FieldValue::Nil); 10_000];
-        let trace = recorded(|spans, _| {
+        let trace = trace_of(|spans, _| {
             let id = id_of(spans.enter(0, SpanEntry { label: "p" }));
             spans.exit(0, &exit(id, fields));
         });
@@ -392,7 +392,7 @@ mod tests {
             "dropped_fields",
             "kobako.event",
         ] {
-            let trace = recorded(|spans, _| {
+            let trace = trace_of(|spans, _| {
                 let id = id_of(spans.enter(0, SpanEntry { label: "p" }));
                 spans.exit(
                     0,

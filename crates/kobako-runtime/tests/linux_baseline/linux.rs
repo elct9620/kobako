@@ -9,7 +9,7 @@ use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 
 use crate::calls::{Call, SLOTS, UTIME_SECONDS, payload};
-use crate::{Snapshot, describe, written};
+use crate::{Snapshot, describe, nonzero_runs};
 
 fn c_string(text: &str) -> CString {
     CString::new(text).expect("no path of a sequence holds a NUL")
@@ -45,8 +45,8 @@ fn errno() -> String {
 
 fn answer(result: i64, ok: impl FnOnce(i64) -> String) -> String {
     match result {
-        failed if failed < 0 => errno(),
-        done => ok(done),
+        n if n < 0 => errno(),
+        n => ok(n),
     }
 }
 
@@ -84,7 +84,7 @@ fn kind_of(mode: u32) -> &'static str {
 
 /// What this host lacks of what a test here needs, if anything: root, or the
 /// leave to mount, which a container run without privilege withholds from root.
-pub fn lacking() -> Option<&'static str> {
+pub fn missing_requirement() -> Option<&'static str> {
     // SAFETY: `geteuid` reads the process's own credentials.
     if unsafe { libc::geteuid() } != 0 {
         return Some("root");
@@ -257,7 +257,7 @@ impl Linux {
                 (false, true) => libc::O_WRONLY,
                 _ => libc::O_RDONLY,
             };
-        for (asked, flag) in [
+        for (is_set, flag) in [
             (open.create, libc::O_CREAT),
             (open.exclusive, libc::O_EXCL),
             (open.truncate, libc::O_TRUNC),
@@ -265,7 +265,7 @@ impl Linux {
             (open.directory, libc::O_DIRECTORY),
             (open.nofollow, libc::O_NOFOLLOW),
         ] {
-            if asked {
+            if is_set {
                 flags |= flag;
             }
         }
@@ -444,7 +444,7 @@ pub fn snapshot_into(dir: &Path, prefix: &str, merged: bool, out: &mut Snapshot)
         }
         if metadata.is_file() {
             let content = fs::read(entry.path()).unwrap_or_default();
-            description += &written(&content);
+            description += &nonzero_runs(&content);
         }
         out.insert(full, description);
     }

@@ -73,7 +73,7 @@ impl Pages {
 
     /// The memory its pages take, which a count of their bytes cannot tell.
     #[cfg(test)]
-    pub(super) fn allocated(&self) -> usize {
+    pub(super) fn capacity(&self) -> usize {
         self.pages.iter().map(|page| page.bytes.capacity()).sum()
     }
 

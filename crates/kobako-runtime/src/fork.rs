@@ -364,11 +364,11 @@ impl<T> ProcessLocal<T> {
     #[cfg(test)]
     fn inherit_from(&self, parent: Pid) {
         let value = self.with(Option::take);
-        let inherited = Box::into_raw(Box::new(Slot {
+        let slot = Box::into_raw(Box::new(Slot {
             owner: parent,
             value: Mutex::new(value),
         }));
-        self.slot.store(inherited, Ordering::Release);
+        self.slot.store(slot, Ordering::Release);
     }
 }
 

@@ -17,7 +17,7 @@ use kobako_runtime::vfs::{
 };
 
 use crate::calls::{Call, SLOTS, UTIME_SECONDS, payload};
-use crate::{Snapshot, describe, written};
+use crate::{Snapshot, describe, nonzero_runs};
 
 fn errno(error: &Errno) -> String {
     error
@@ -220,8 +220,8 @@ impl Kobako {
                 ))
             }
             Call::Fstat(slot) => {
-                let got = file!(*slot).getattr();
-                answer(got, |metadata| self.stat(metadata))
+                let result = file!(*slot).getattr();
+                answer(result, |metadata| self.stat(metadata))
             }
             Call::Fsync(slot) => ok_or_errno(file!(*slot).fsync(false)),
             Call::Readdir(slot) => answer(entries(file!(*slot)), |names| {
@@ -233,8 +233,8 @@ impl Kobako {
                 format!("ok:{names:?}")
             }),
             Call::Stat { base, path, follow } => {
-                let got = vfs::vfs_fstatat(&self.cred, start!(*base), path, *follow);
-                answer(got, |metadata| self.stat(metadata))
+                let result = vfs::vfs_fstatat(&self.cred, start!(*base), path, *follow);
+                answer(result, |metadata| self.stat(metadata))
             }
             Call::Mkdir(base, path) => {
                 ok_or_errno(vfs::filename_mkdirat(&self.cred, start!(*base), path))
@@ -303,7 +303,7 @@ impl Kobako {
         };
         let mut content = vec![0; 4 * 4096];
         let read = file.read(&mut content).unwrap_or(0);
-        written(&content[..read])
+        nonzero_runs(&content[..read])
     }
 }
 

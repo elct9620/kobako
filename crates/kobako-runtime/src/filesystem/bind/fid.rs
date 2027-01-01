@@ -290,12 +290,16 @@ mod tests {
         let dentry = sb.dentries().alloc_pseudo();
         let first = OpenDirFid::hold(&dentry, host_dir());
         let second = OpenDirFid::hold(&dentry, host_dir());
-        let shared = Arc::ptr_eq(&first, &second);
+        let is_same = Arc::ptr_eq(&first, &second);
         drop(second);
         let after_one_closed = OpenDirFid::get(&dentry).is_some();
         drop(first);
         assert_eq!(
-            (shared, after_one_closed, OpenDirFid::get(&dentry).is_some()),
+            (
+                is_same,
+                after_one_closed,
+                OpenDirFid::get(&dentry).is_some()
+            ),
             (true, true, false),
             "a Bind's directory opened twice must hold one host directory, answer while either \
              open is held, and be held no longer once both closed"
@@ -343,9 +347,9 @@ mod tests {
                 Ok(())
             }
         });
-        let listed = OpenDirFid::get(&dentry).map(|dir| dir.entries().is_ok());
+        let lists = OpenDirFid::get(&dentry).map(|dir| dir.entries().is_ok());
         assert_eq!(
-            (answer, cache.len(), listed),
+            (answer, cache.len(), lists),
             (Ok(()), 0, Some(true)),
             "a directory a guest holds open must still list once an open refused as EMFILE \
              made every kept directory give way"

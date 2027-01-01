@@ -332,8 +332,8 @@ mod tests {
         let sock = dial(&net, &cred, listener.local_addr().unwrap()).unwrap();
         let (_peer, _) = listener.accept().unwrap();
         settle(&sock);
-        let woken = Arc::new(RecordsWake::default());
-        sock.sk_sleep().add(&std::task::Waker::from(woken.clone()));
+        let wake = Arc::new(RecordsWake::default());
+        sock.sk_sleep().add(&std::task::Waker::from(wake.clone()));
         let mut file = crate::net::sock_alloc_file(sock, &cred);
         let request = net
             .send(
@@ -359,7 +359,7 @@ mod tests {
         };
         assert_eq!(
             (
-                woken.0.load(Ordering::SeqCst),
+                wake.0.load(Ordering::SeqCst),
                 file.read(&mut [0; 8]).err(),
                 answer
             ),
@@ -400,20 +400,20 @@ mod tests {
             }
             (file, peer, total)
         };
-        let (released, released_peer, released_sent) = full();
-        let (open, open_peer, open_sent) = full();
-        drop(released);
+        let (released_file, released_peer, released_total) = full();
+        let (open_file, open_peer, open_total) = full();
+        drop(released_file);
         drop(net);
         let read = [released_peer, open_peer].map(|mut peer| {
-            let mut got = Vec::new();
-            std::io::Read::read_to_end(&mut peer, &mut got)
-                .map(|_| got.len())
+            let mut buf = Vec::new();
+            std::io::Read::read_to_end(&mut peer, &mut buf)
+                .map(|_| buf.len())
                 .ok()
         });
-        drop(open);
+        drop(open_file);
         assert_eq!(
             read,
-            [Some(released_sent), Some(open_sent)],
+            [Some(released_total), Some(open_total)],
             "an Invocation ending with a released and an open TCP socket whose peers read nothing \
              yet must leave each peer to read every byte the guest wrote, then the end"
         );
@@ -485,18 +485,18 @@ mod tests {
     #[test]
     fn the_hooks_judge_what_the_guest_named_before_its_stack_and_translation() {
         let (net, cred, stack, connections) = network(&[true]);
-        let ipv6 = dial(&net, &cred, "[::1]:4567".parse().unwrap()).err();
-        let unmapped = dial(&net, &cred, "198.18.5.5:4567".parse().unwrap()).err();
+        let ipv6_error = dial(&net, &cred, "[::1]:4567".parse().unwrap()).err();
+        let unmapped_error = dial(&net, &cred, "198.18.5.5:4567".parse().unwrap()).err();
         let sock = UdpSock::new();
-        let bound = sys_bind(&net, &cred, sock.as_ref(), "[::]:0".parse().unwrap()).err();
-        let judged = connections
+        let bind_error = sys_bind(&net, &cred, sock.as_ref(), "[::]:0".parse().unwrap()).err();
+        let hosts = connections
             .lock()
             .unwrap()
             .iter()
             .map(|(host, _, _)| host.clone())
             .collect::<Vec<_>>();
         assert_eq!(
-            (ipv6, unmapped, bound, judged, stack.dials()),
+            (ipv6_error, unmapped_error, bind_error, hosts, stack.dials()),
             (
                 Some(Errno::AddressFamilyNotSupported),
                 Some(Errno::PermissionDenied),
@@ -615,15 +615,15 @@ mod tests {
         let at = resolve_virtual_addresses(&net, "Cache.Internal.");
         let sock = dial(&net, &cred, at[0]).expect("the endpoint leads there");
         settle(&sock);
-        let private = dial(&net, &cred, at[1]).err();
+        let private_error = dial(&net, &cred, at[1]).err();
         let public_only = resolve_virtual_addresses(&net, "api.internal");
-        let local_refused = dial(&net, &cred, public_only[0]).err();
+        let local_error = dial(&net, &cred, public_only[0]).err();
         assert_eq!(
             (
                 at,
                 stack.dials.lock().unwrap().clone(),
-                private,
-                local_refused
+                private_error,
+                local_error
             ),
             (
                 vec![
@@ -725,17 +725,17 @@ mod tests {
             Arc::new(crate::net::HyperOutbound::through(&crate::net::HostInet)),
         );
         let cred = prepare_creds(&[], None);
-        let admitted = dial_datagram(&net, &cred, Some(peer.local_addr().unwrap()));
+        let sock = dial_datagram(&net, &cred, Some(peer.local_addr().unwrap()));
         let result = dial_datagram(
             &net,
             &cred,
             Some(format!("127.0.0.2:{port}").parse().unwrap()),
         );
-        if let Ok(sock) = &admitted {
+        if let Ok(sock) = &sock {
             crate::net::ProtoOps::release(&**sock);
         }
         assert!(
-            admitted.is_ok() && matches!(result, Err(Errno::PermissionDenied)),
+            sock.is_ok() && matches!(result, Err(Errno::PermissionDenied)),
             "a UDP socket's connect must pass an address a udp endpoint names and refuse one \
              only a tcp endpoint names"
         );

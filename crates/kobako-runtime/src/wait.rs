@@ -319,7 +319,7 @@ mod tests {
     #[test]
     fn a_poll_naming_one_queue_many_times_stands_on_it_once() {
         let queue = Arc::new(WaitQueueHead::default());
-        let mut standing = None;
+        let mut waiter_count = None;
         let answer = do_poll(end_after(Duration::from_millis(20)), |table| {
             match table {
                 Some(table) => {
@@ -327,12 +327,12 @@ mod tests {
                         poll_wait(&queue, Some(&mut *table));
                     }
                 }
-                None => standing = Some(queue.waiters().len()),
+                None => waiter_count = Some(queue.waiters().len()),
             }
             None::<()>
         });
         assert_eq!(
-            (answer, standing, queue.waiters().len()),
+            (answer, waiter_count, queue.waiters().len()),
             (Ok(None), Some(1), 0),
             "a poll whose 2000 sources all stand on one queue must stand on it once while it \
              sleeps, and leave it as the poll ends"
@@ -437,27 +437,27 @@ mod tests {
     // @behavior RT-267
     #[test]
     fn a_poll_ends_with_eintr_once_its_thread_is_interrupted() {
-        let polling = Arc::new(Mutex::new(None));
+        let poller_task = Arc::new(Mutex::new(None));
         let poller = {
-            let polling = polling.clone();
+            let poller_task = poller_task.clone();
             thread::spawn(move || {
                 // Past the longest a test waits, so only the interrupt ends
                 // the poll before the test gives up on it.
                 run_task(Some(Instant::now() + MAX_WAIT * 3), None, None, || {
-                    *polling.lock().unwrap() = Some((Task::current(), count_waits()));
+                    *poller_task.lock().unwrap() = Some((Task::current(), count_waits()));
                     do_poll(|| None, |_| None::<()>)
                 })
                 .0
             })
         };
         wait_until("the poll going to sleep", || {
-            polling
+            poller_task
                 .lock()
                 .unwrap()
                 .as_ref()
                 .is_some_and(|(_, waits)| waits.load(Ordering::SeqCst) == 1)
         });
-        polling.lock().unwrap().as_ref().unwrap().0.interrupt();
+        poller_task.lock().unwrap().as_ref().unwrap().0.interrupt();
         let answer = join("the interrupted poll ending", poller);
         assert_eq!(
             answer,

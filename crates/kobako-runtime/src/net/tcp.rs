@@ -671,7 +671,7 @@ impl TcpSock {
     /// How many bytes arrived that nothing has read, as Linux's `SIOCINQ`
     /// reads, so a test sees what the reactor queued.
     #[cfg(test)]
-    pub(crate) fn unread(&self) -> usize {
+    pub(crate) fn inq(&self) -> usize {
         self.state().receive_queue.len()
     }
 
@@ -1137,10 +1137,10 @@ mod tests {
     fn wait_until_arrived(peer: &std::net::TcpStream) {
         peer.set_read_timeout(Some(crate::sched::testing::MAX_WAIT))
             .unwrap();
-        let arrived = peer.peek(&mut [0; 1]);
+        let result = peer.peek(&mut [0; 1]);
         assert!(
-            arrived.as_ref().is_ok_and(|n| *n > 0),
-            "the bytes the socket wrote never reached its peer, got {arrived:?}"
+            result.as_ref().is_ok_and(|n| *n > 0),
+            "the bytes the socket wrote never reached its peer, got {result:?}"
         );
     }
 
@@ -1161,21 +1161,21 @@ mod tests {
         }
         file.poll(None);
         let queue_len = sock.state().receive_queue.len();
-        let mut got = Vec::new();
+        let mut actual = Vec::new();
         let mut buf = [0; 4096];
-        while got.len() < expected.len() && start.elapsed() < Duration::from_secs(10) {
+        while actual.len() < expected.len() && start.elapsed() < Duration::from_secs(10) {
             match sock.recvmsg(&mut buf) {
                 Ok((0, _)) => break,
-                Ok((n, _)) => got.extend_from_slice(&buf[..n]),
+                Ok((n, _)) => actual.extend_from_slice(&buf[..n]),
                 Err(_) => std::thread::sleep(Duration::from_millis(1)),
             }
         }
         writer.join().unwrap().expect("the peer writes");
         assert!(
-            queue_len == rcvbuf && got == expected,
+            queue_len == rcvbuf && actual == expected,
             "a 1 MiB stream the guest has not read must queue no more than its {rcvbuf}-byte \
              receive buffer, then reach the guest whole and in order; held {queue_len}, got {} bytes",
-            got.len()
+            actual.len()
         );
     }
 
@@ -1195,7 +1195,7 @@ mod tests {
                 break Errno::NoBufferSpace;
             }
         };
-        let queued = sock.state().write_queue.len();
+        let qlen = sock.state().write_queue.len();
         let sndbuf = sock.state().inet.buffers.sndbuf;
         let writable_while_full = file.poll(None).contains(PollMask::OUT);
         let reader = std::thread::spawn(move || {
@@ -1213,10 +1213,10 @@ mod tests {
         wait_for(|table| file.poll(table), PollMask::OUT);
         drop(sock);
         assert!(
-            err == Errno::WouldBlock && !writable_while_full && queued <= sndbuf,
+            err == Errno::WouldBlock && !writable_while_full && qlen <= sndbuf,
             "writes to a socket whose peer does not read must queue no more than its \
              {sndbuf}-byte send buffer, then answer EAGAIN and poll unwritable until the peer \
-             reads; refused {err:?}, queued {queued}, writable {writable_while_full}"
+             reads; refused {err:?}, queued {qlen}, writable {writable_while_full}"
         );
         reader.join().unwrap();
     }
@@ -1316,12 +1316,12 @@ mod tests {
             &ConnectionBudget::new(None),
         )
         .expect("an uncapped socket connects");
-        let dialed = host_keepalive(&sock);
+        let at_dial = host_keepalive(&sock);
         sock.setsockopt(SockOpt::KeepAlive, 0)
             .expect("a connected socket takes an option");
         let after = (keepalive(&sock), host_keepalive(&sock));
         assert_eq!(
-            (before, dialed, after),
+            (before, at_dial, after),
             ((1, None), Some(true), (0, Some(false))),
             "SO_KEEPALIVE set before a connect must be held by the socket and reach the host \
              stream the network stack dials; set once connected, it must reach that stream at \
@@ -1417,14 +1417,14 @@ mod tests {
             &ConnectionBudget::new(None),
         )
         .expect("an uncapped socket connects");
-        let dialed = host_ttl(&sock);
+        let at_dial = host_ttl(&sock);
         sock.setsockopt(SockOpt::Ttl, 9)
             .expect("a connected socket takes a hop limit");
         assert_eq!(
             (
                 default,
                 results,
-                dialed,
+                at_dial,
                 sock.getsockopt(SockOpt::Ttl),
                 host_ttl(&sock)
             ),
@@ -1448,7 +1448,7 @@ mod tests {
         let get = |opt| sock.getsockopt(opt).unwrap() as usize;
         let defaults = (get(SockOpt::RcvBuf), get(SockOpt::SndBuf));
         sock.setsockopt(SockOpt::RcvBuf, 10_000_000).unwrap();
-        let capped = get(SockOpt::RcvBuf);
+        let capped_size = get(SockOpt::RcvBuf);
         sock.setsockopt(SockOpt::SndBuf, 1000).unwrap();
         sock.setsockopt(SockOpt::RcvBuf, 1000).unwrap();
         let set = (get(SockOpt::RcvBuf), get(SockOpt::SndBuf), sock.send_room());
@@ -1456,7 +1456,7 @@ mod tests {
         wait_for(|table| file.poll(table), PollMask::IN);
         let queue_len = sock.state().receive_queue.len();
         assert_eq!(
-            (defaults, capped, set, queue_len <= 2304),
+            (defaults, capped_size, set, queue_len <= 2304),
             (
                 (MAX_SOCKET_BUFFER, MAX_SOCKET_BUFFER),
                 MAX_SOCKET_BUFFER,
@@ -1477,7 +1477,7 @@ mod tests {
         let fresh = TcpSock::new(Arc::new(HostInet));
         let (first, second) = (fresh.bind(&net, any), fresh.bind(&net, any));
         let ipv6 = TcpSock::new(Arc::new(HostInet)).bind(&net, "[::]:0".parse().unwrap());
-        let (connected, _file, _peer) = connected_socket();
+        let (connected_sock, _file, _peer) = connected_socket();
         let udp_peer = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
         let udp = crate::net::UdpSock::new();
         let stack: Arc<dyn Stack> = Arc::new(HostInet);
@@ -1495,7 +1495,7 @@ mod tests {
                 first,
                 second,
                 ipv6,
-                connected.bind(&net, any),
+                connected_sock.bind(&net, any),
                 udp.bind(&net, any)
             ),
             (
@@ -1516,15 +1516,15 @@ mod tests {
     fn a_failed_connect_gives_back_a_port_its_bind_did_not_name() {
         // A privileged port no test can bind, so every connect to it is
         // refused and no other socket is handed it meanwhile.
-        let closed = SocketAddr::from(([127, 0, 0, 1], 1));
+        let closed_addr = SocketAddr::from(([127, 0, 0, 1], 1));
         let net = loopback(&[], None);
         let failed_after = |own: &str| {
             let sock = TcpSock::new(Arc::new(HostInet));
             sock.bind(&net, own.parse().unwrap())
                 .expect("a fresh socket binds");
             sock.dial(
-                closed,
-                closed,
+                closed_addr,
+                closed_addr,
                 &OpenConnections::new(None),
                 &ConnectionBudget::new(None),
             )
@@ -1547,14 +1547,14 @@ mod tests {
     fn a_port_one_socket_holds_is_no_other_sockets() {
         let net = loopback(&[], None);
         let socket = || TcpSock::new(Arc::new(HostInet));
-        let (named, free, again) = (socket(), socket(), socket());
+        let (holder, free, again) = (socket(), socket(), socket());
         let answers = (
-            named.bind(&net, "0.0.0.0:32768".parse().unwrap()),
+            holder.bind(&net, "0.0.0.0:32768".parse().unwrap()),
             free.bind(&net, "0.0.0.0:0".parse().unwrap()),
             again.bind(&net, "0.0.0.0:32768".parse().unwrap()),
         );
         let free_port = free.getname(false).unwrap().port();
-        drop(named);
+        drop(holder);
         assert_eq!(
             (
                 answers,
@@ -1575,10 +1575,10 @@ mod tests {
         use crate::trace::testing::first_exit;
         use crate::trace::{EXCEPTION, Recorder, TraceBuffer};
         let listener = TcpListener::bind("127.0.0.1:0").expect("a loopback listener");
-        let open = listener.local_addr().unwrap();
+        let open_addr = listener.local_addr().unwrap();
         // A privileged port no test can bind, so the connect is refused.
-        let closed = SocketAddr::from(([127, 0, 0, 1], 1));
-        let net = loopback(&[open.port(), closed.port()], None);
+        let closed_addr = SocketAddr::from(([127, 0, 0, 1], 1));
+        let net = loopback(&[open_addr.port(), closed_addr.port()], None);
         let exit_of = |to: SocketAddr| {
             let buffer = Arc::new(TraceBuffer::new());
             let recorder: Arc<dyn Recorder> = buffer.clone();
@@ -1597,14 +1597,15 @@ mod tests {
             let events = buffer.finish().events;
             first_exit(&events, "net:connect").map(|exit| exit.payload.clone())
         };
-        let dialed = |to: SocketAddr| (Key::Borrowed("real_address"), Value::text(to.to_string()));
+        let real_address =
+            |to: SocketAddr| (Key::Borrowed("real_address"), Value::text(to.to_string()));
         let expected = vec![
-            dialed(closed),
+            real_address(closed_addr),
             (EXCEPTION, Value::errno_exception(&Errno::ConnectionRefused)),
         ];
         assert_eq!(
-            (exit_of(open), exit_of(closed)),
-            (Some(vec![dialed(open)]), Some(expected)),
+            (exit_of(open_addr), exit_of(closed_addr)),
+            (Some(vec![real_address(open_addr)]), Some(expected)),
             "a guest's TCP connect must close its net:connect span as the connect settles, with \
              the real address it dialed: with no exception once connected, and with ECONNREFUSED \
              once refused"
@@ -1618,15 +1619,15 @@ mod tests {
         let at = listener.local_addr().unwrap();
         let refused_after = |net: &Invocation, to: SocketAddr| {
             let sock = TcpSock::new(Arc::new(HostInet));
-            let connected = proto_connect(net, &sock, to);
-            (connected, sock.bind(net, "0.0.0.0:0".parse().unwrap()))
+            let result = proto_connect(net, &sock, to);
+            (result, sock.bind(net, "0.0.0.0:0".parse().unwrap()))
         };
-        let full = loopback(&[at.port()], Some(0));
-        let filtered = loopback(&[at.port()], None);
+        let full_net = loopback(&[at.port()], Some(0));
+        let filtered_net = loopback(&[at.port()], None);
         assert_eq!(
             (
-                refused_after(&full, at),
-                refused_after(&filtered, SocketAddr::from(([127, 0, 0, 1], 1)))
+                refused_after(&full_net, at),
+                refused_after(&filtered_net, SocketAddr::from(([127, 0, 0, 1], 1)))
             ),
             (
                 (Err(Errno::WouldBlock), Ok(())),
@@ -1646,13 +1647,13 @@ mod tests {
         sock.setsockopt(SockOpt::SndBuf, 1000).unwrap();
         // A reactor event fetched before a deregister can still pump the
         // queue, so the host socket goes, leaving nowhere to move bytes.
-        let polled_with = |queued: usize| {
+        let polled_with = |qlen: usize| {
             let mut state = sock.state();
             if let Some((mut stream, registration)) = state.host.take() {
                 registration.deregister(&mut *stream);
             }
             state.write_queue.purge();
-            state.write_queue.push(&vec![0; queued]);
+            state.write_queue.push(&vec![0; qlen]);
             drop(state);
             file.poll(None).contains(PollMask::OUT)
         };
@@ -1741,7 +1742,7 @@ mod tests {
     // @behavior RT-388
     #[test]
     fn a_socket_whose_connect_failed_takes_a_fresh_virtual_port() {
-        let closed = SocketAddr::from(([127, 0, 0, 1], 1));
+        let closed_addr = SocketAddr::from(([127, 0, 0, 1], 1));
         let sock = TcpSock::new(Arc::new(HostInet));
         let file = sock_alloc_file(sock.clone(), &Arc::default());
         let ports = BindHash::new();
@@ -1749,19 +1750,19 @@ mod tests {
         sock.hash_connect(&ports).expect("a port is free");
         let before = sock.getname(false).unwrap().port();
         sock.dial(
-            closed,
-            closed,
+            closed_addr,
+            closed_addr,
             &OpenConnections::new(None),
             &ConnectionBudget::new(None),
         )
         .expect("an uncapped socket connects");
         wait_for(|table| file.poll(table), PollMask::ERR);
-        let failed = sock.take_connect_outcome();
+        let outcome = sock.take_connect_outcome();
         let port_after_failure = sock.getname(false).unwrap().port();
         sock.hash_connect(&ports).expect("a port is free");
         assert_eq!(
             (
-                failed,
+                outcome,
                 before,
                 port_after_failure,
                 sock.getname(false).unwrap().port()
@@ -1781,17 +1782,17 @@ mod tests {
         let before = file.read(&mut buf);
         peer.write_all(b"hello").unwrap();
         drop(peer);
-        let mut got = Vec::new();
+        let mut bytes = Vec::new();
         loop {
             wait_for(|table| file.poll(table), PollMask::IN);
             match file.read(&mut buf) {
                 Ok(0) => break,
-                Ok(n) => got.extend_from_slice(&buf[..n]),
+                Ok(n) => bytes.extend_from_slice(&buf[..n]),
                 Err(err) => panic!("a read the poll found ready answered {err:?}"),
             }
         }
         assert_eq!(
-            (before, got),
+            (before, bytes),
             (Err(Errno::WouldBlock), b"hello".to_vec()),
             "File::read of a socket file must answer EAGAIN before anything arrived, then the \
              peer's bytes, then zero once it closed"
@@ -1862,16 +1863,16 @@ mod tests {
             !matches!(write, Ok(_) | Err(Errno::WouldBlock))
         });
         let ttl = sock.setsockopt(SockOpt::Ttl, 9);
-        let (mut got, mut buf) = (Vec::new(), [0; 1024]);
+        let (mut bytes, mut buf) = (Vec::new(), [0; 1024]);
         while let Ok(n @ 1..) = file.read(&mut buf) {
-            got.extend_from_slice(&buf[..n]);
+            bytes.extend_from_slice(&buf[..n]);
         }
         assert!(
-            got == data && ttl == Ok(()) && sock.state().host.is_none(),
+            bytes == data && ttl == Ok(()) && sock.state().host.is_none(),
             "a socket reset with more arrived than its receive buffer holds must read all of it \
              past a write that met the reset, still take its options as a closed socket does, \
              and then let its host socket go; read {} of {} bytes, options answered {ttl:?}",
-            got.len(),
+            bytes.len(),
             data.len()
         );
     }
@@ -1969,7 +1970,7 @@ mod tests {
         let shut = sock.shutdown(Shutdown::Both);
         let errored = sock.poll(None).contains(PollMask::ERR);
         let (first, second) = (sock.take_connect_outcome(), sock.take_connect_outcome());
-        let (marked, placed) = {
+        let (shutdowns, has_charge) = {
             let state = sock.state();
             (
                 (state.inet.rcv_shutdown, state.inet.send_shutdown),
@@ -1977,7 +1978,7 @@ mod tests {
             )
         };
         assert_eq!(
-            (shut, errored, first, second, marked, placed),
+            (shut, errored, first, second, shutdowns, has_charge),
             (
                 Ok(()),
                 true,
@@ -2065,8 +2066,8 @@ mod tests {
         let total = fill(&mut file);
         // Nothing but the socket itself holds it once its file is gone.
         drop((sock, file));
-        let mut got = Vec::new();
-        let read = peer.read_to_end(&mut got).map(|_| got.len());
+        let mut buf = Vec::new();
+        let read = peer.read_to_end(&mut buf).map(|_| buf.len());
         assert_eq!(
             read.ok(),
             Some(total),
@@ -2078,12 +2079,12 @@ mod tests {
     /// Read `peer` until its stream ends, answering how much came and the
     /// failure that ended it, none for a FIN.
     fn read_out(peer: &mut std::net::TcpStream) -> (usize, Option<io::ErrorKind>) {
-        let (mut got, mut chunk) = (0, vec![0; 64 * 1024]);
+        let (mut total, mut chunk) = (0, vec![0; 64 * 1024]);
         loop {
             match peer.read(&mut chunk) {
-                Ok(0) => return (got, None),
-                Ok(n) => got += n,
-                Err(err) => return (got, Some(err.kind())),
+                Ok(0) => return (total, None),
+                Ok(n) => total += n,
+                Err(err) => return (total, Some(err.kind())),
             }
         }
     }
@@ -2099,17 +2100,17 @@ mod tests {
     fn read_reset(peer: &mut std::net::TcpStream) -> (usize, Option<io::ErrorKind>) {
         let _ = peer.set_read_timeout(Some(Duration::from_millis(20)));
         let start = Instant::now();
-        let mut got = 0;
+        let mut total = 0;
         loop {
             let (more, kind) = read_out(peer);
-            got += more;
+            total += more;
             match kind {
                 Some(io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut)
                     if start.elapsed() < crate::sched::testing::MAX_WAIT =>
                 {
                     let _ = peer.write(b"?");
                 }
-                kind => return (got, kind),
+                kind => return (total, kind),
             }
         }
     }
@@ -2186,8 +2187,8 @@ mod tests {
         drop(state);
         // The first room the peer makes may let the host take all the rest at
         // once, which ends the stream whole; short of that it reads a reset.
-        let (got, kind) = read_reset(&mut peer);
-        let missing = kind.is_none().then(|| total - got);
+        let (read, kind) = read_reset(&mut peer);
+        let missing = kind.is_none().then(|| total - read);
         let given_back = crate::sched::testing::holds_within_max_wait(|| {
             try_charge_each(vec![orphans.clone()]).is_some()
         });
@@ -2387,11 +2388,11 @@ mod tests {
             .expect("a connected socket shuts down");
         peer.set_read_timeout(Some(Duration::from_secs(10)))
             .unwrap();
-        let mut got = Vec::new();
-        peer.read_to_end(&mut got)
+        let mut bytes = Vec::new();
+        peer.read_to_end(&mut bytes)
             .expect("the peer reads until the end");
         assert_eq!(
-            got,
+            bytes,
             b"ping".to_vec(),
             "a peer of a socket written then shut down for writing must read the bytes, then \
              the end"

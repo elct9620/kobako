@@ -556,15 +556,15 @@ mod tests {
     #[test]
     fn a_guest_that_already_trapped_is_handed_nothing_more() {
         crate::sched::testing::run_task(None, || {
-            let trapped = || Some("unreachable".to_string());
+            let trap_message = || Some("unreachable".to_string());
             let mut guest = Answers {
                 calls: Calls::default(),
                 answer: Some(Ok(b"block answer".to_vec())),
             };
-            guest.calls.reentry_trap = trapped();
+            guest.calls.reentry_trap = trap_message();
             let result = super::hand_preamble(&mut guest, b"setup");
 
-            guest.calls.reentry_trap = trapped();
+            guest.calls.reentry_trap = trap_message();
             let yield_result = FrameYielder {
                 guest: &mut guest,
                 frame: 0,
@@ -587,11 +587,11 @@ mod tests {
 
     #[test]
     fn a_yield_whose_block_answers_nothing_readable_fails_naming_the_step() {
-        let trapped = || "unreachable".to_string();
+        let trap_message = || "unreachable".to_string();
         let failures = [
             yield_failing_with(None),
             yield_of_failing_with(&vec![0; MAX_MESSAGE_LEN], Some(Ok(b"never asked".to_vec()))),
-            yield_failing_with(Some(Err(DowncallError::Trapped(trapped())))),
+            yield_failing_with(Some(Err(DowncallError::Trapped(trap_message())))),
             yield_failing_with(Some(Err(DowncallError::Unread(TooLarge)))),
             yield_failing_with(Some(Ok(Vec::new()))),
         ];

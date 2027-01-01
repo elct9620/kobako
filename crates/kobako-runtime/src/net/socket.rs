@@ -933,7 +933,7 @@ mod tests {
                 panic!("a connected socket's pending error is left for its next read")
             }),
         ]
-        .map(|outcome| outcome.map(|settled| settled.map_err(|err| err.kind())));
+        .map(|outcome| outcome.map(|result| result.map_err(|err| err.kind())));
         assert_eq!(
             kinds,
             [

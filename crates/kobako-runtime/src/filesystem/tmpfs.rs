@@ -1049,10 +1049,10 @@ mod tests {
     fn a_tmpfs_keeps_no_name_nothing_holds() {
         let counts = Arc::new(CountsLookups::default());
         let tmpfs: Tmpfs = [("file", "f")].into_iter().collect();
-        let wrapped = crate::filesystem::wrap::Wrap::new(Arc::new(tmpfs), counts.clone());
+        let filesystem = crate::filesystem::wrap::Wrap::new(Arc::new(tmpfs), counts.clone());
         let mount = crate::mount::Mount::new(
             "/data",
-            Filesystem::new(wrapped).expect("the instance must stand"),
+            Filesystem::new(filesystem).expect("the instance must stand"),
             crate::mount::Access::ReadWrite,
         )
         .expect("/data is a guest path");
@@ -1137,7 +1137,7 @@ mod tests {
             .expect("the file must fill");
         data.resize(16).expect("the file must shrink");
         assert_eq!(
-            data.pages.allocated(),
+            data.pages.capacity(),
             16,
             "a file of 1 MiB cut to 16 bytes through Content::resize must let go of the memory \
              the rest took"
@@ -1175,13 +1175,13 @@ mod tests {
             at = below;
         }
         drop(at);
-        let released = std::thread::Builder::new()
+        let result = std::thread::Builder::new()
             .stack_size(64 * 1024)
             .spawn(move || drop(tmpfs))
             .expect("the thread must start")
             .join();
         assert!(
-            released.is_ok(),
+            result.is_ok(),
             "a Tmpfs 200000 directories deep, dropped on a 64 KiB stack, must go without \
              overflowing it"
         );
@@ -1199,8 +1199,8 @@ mod tests {
         fs.setattr("w", &Iattr::for_times(None, Some(SetTime::At(set))))
             .expect("the whiteout's times must be set");
         let stat = fs.vfs_lstat("w").expect("the whiteout must stat");
-        let listed = fs.iterate_dir().expect("the directory must list");
-        let entry = listed
+        let entries = fs.iterate_dir().expect("the directory must list");
+        let entry = entries
             .iter()
             .find(|entry| entry.name == "w")
             .expect("the whiteout is listed");
@@ -1272,7 +1272,7 @@ mod tests {
             Tmpfs::try_from_iter([("a", "x"), ("a/b", "y")]),
             Tmpfs::try_from_iter([("a", "x"), ("/a", "y")]),
         ]
-        .map(|tried| tried.map(drop));
+        .map(|result| result.map(drop));
         assert_eq!(
             results,
             [
@@ -1615,7 +1615,7 @@ mod tests {
             assert_eq!(
                 (
                     tmpfs.tree.space.bytes.usage.load(Ordering::Relaxed),
-                    data.pages.allocated()
+                    data.pages.capacity()
                 ),
                 (data.pages.held_bytes(), data.pages.held_bytes()),
                 "a Tmpfs must count the memory its file's pages hold, at step {step}"
@@ -1684,11 +1684,11 @@ mod tests {
     #[test]
     fn a_tmpfs_holds_its_default_entries() {
         let tmpfs = at(Tmpfs::new());
-        let created: Vec<_> = (0..1025)
+        let results: Vec<_> = (0..1025)
             .map(|index| create(&tmpfs, &format!("{index}")))
             .collect();
         assert_eq!(
-            (created[..1024].iter().all(Result::is_ok), &created[1024]),
+            (results[..1024].iter().all(Result::is_ok), &results[1024]),
             (true, &Err(Errno::StorageFull)),
             "a Tmpfs given neither a size nor inodes through Tmpfs::new must hold 1024 files \
              beside its root and refuse the next as out of space"
@@ -1737,15 +1737,15 @@ mod tests {
             ("empty", "full"),
         ]
         .map(|(from, to)| tmpfs.rename(from, &tmpfs, to).err());
-        let mut standing: Vec<String> = tmpfs
+        let mut names: Vec<String> = tmpfs
             .iterate_dir()
             .expect("the root must list")
             .into_iter()
             .map(|entry| entry.name)
             .collect();
-        standing.sort();
+        names.sort();
         assert_eq!(
-            (moves, standing),
+            (moves, names),
             (
                 [
                     Some(Errno::IsADirectory),
@@ -1957,13 +1957,13 @@ mod tests {
     #[test]
     fn times_set_to_now_read_the_one_moment_the_change_lands() {
         let tmpfs = at([("file", "x")].into_iter().collect());
-        let landed = SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1);
+        let ctime = SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1);
         let now = Some(SetTime::Now);
         tmpfs
             .setattr(
                 "file",
                 &Iattr {
-                    ctime: Some(landed),
+                    ctime: Some(ctime),
                     ..Iattr::for_times(now, now)
                 },
             )
@@ -1971,7 +1971,7 @@ mod tests {
         let set = tmpfs.vfs_lstat("file").expect("the file must stand");
         assert_eq!(
             (set.atime, set.mtime, set.ctime),
-            (Some(landed), Some(landed), Some(landed)),
+            (Some(ctime), Some(ctime), Some(ctime)),
             "Tmpfs::setattr setting both times to now must set them and its changed time to the \
              moment the change lands"
         );
@@ -2100,7 +2100,7 @@ mod tests {
             tmpfs.vfs_mkdir(path).expect("a directory must be made");
         }
         let open = |path| tmpfs.open_dir(path).expect("the directory must open");
-        let (gone, replaced, moved) = (open("gone"), open("replaced"), open("moved"));
+        let (gone_dir, replaced_dir, moved_dir) = (open("gone"), open("replaced"), open("moved"));
         tmpfs.vfs_rmdir("gone").expect("the directory must go");
         tmpfs
             .rename("other", &tmpfs, "replaced")
@@ -2110,7 +2110,7 @@ mod tests {
             .expect("the move must land");
         let nlink = |dir: &KernPath| dir.vfs_getattr().expect("the directory must answer").nlink;
         assert_eq!(
-            (nlink(&gone), nlink(&replaced), nlink(&moved)),
+            (nlink(&gone_dir), nlink(&replaced_dir), nlink(&moved_dir)),
             (0, 0, 2),
             "vfs_getattr of a held Tmpfs directory removed, or replaced by a move, must count no \
              name, and of one that moved must count its two"

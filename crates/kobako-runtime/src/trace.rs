@@ -724,12 +724,12 @@ mod tests {
         let guest = buffer.enter(GUEST_SPAN, None, &[]);
         let first_call = buffer.enter("service:call", None, &[]).expect("room");
         buffer.exit(first_call, &[]);
-        let dropped = buffer.enter("service:call", None, &[]);
+        let second_call = buffer.enter("service:call", None, &[]);
         buffer.enter("service:yield", None, &[]);
         let trace = buffer.finish();
         let event = trace.events.iter().find(|e| e.name == "service:yield");
         assert_eq!(
-            (dropped, event.map(|e| e.parent)),
+            (second_call, event.map(|e| e.parent)),
             (None, Some(guest)),
             "a service:yield inside a service:call the trace dropped must name the sandbox:guest around it as its parent"
         );

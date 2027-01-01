@@ -452,11 +452,11 @@ mod tests {
     // parent's, is never handed out: the child starts its own.
     #[test]
     fn a_reactor_started_in_another_process_is_replaced() {
-        let inherited = Reactor::current().expect("a reactor starts");
+        let parents = Reactor::current().expect("a reactor starts");
         CURRENT.inherit();
         let own = Reactor::current().expect("a reactor starts");
         assert!(
-            !Arc::ptr_eq(&inherited, &own),
+            !Arc::ptr_eq(&parents, &own),
             "Reactor::current must start a reactor of its own once the one it holds was started \
              in another process"
         );
@@ -506,17 +506,17 @@ mod tests {
     fn a_reactor_that_stops_aborts_every_socket_and_timer_it_watches() {
         let reactor = Reactor::start().expect("a reactor starts");
         let (tx, rx) = mpsc::channel();
-        let waiting: Arc<dyn Ready> = Arc::new(TellsAbort(Mutex::new(tx.clone())));
+        let teller: Arc<dyn Ready> = Arc::new(TellsAbort(Mutex::new(tx.clone())));
         let panics = Arc::new(PanicsOnceArmed(AtomicBool::new(false)));
-        let failing: Arc<dyn Ready> = panics.clone();
+        let panicker: Arc<dyn Ready> = panics.clone();
         let addr = "127.0.0.1:0".parse().unwrap();
-        let mut watched = mio::net::UdpSocket::bind(addr).expect("a UDP socket binds");
-        let mut failed = mio::net::UdpSocket::bind(addr).expect("a UDP socket binds");
-        let _watching = reactor
-            .register(&mut watched, Arc::downgrade(&waiting), false)
+        let mut teller_socket = mio::net::UdpSocket::bind(addr).expect("a UDP socket binds");
+        let mut panicker_socket = mio::net::UdpSocket::bind(addr).expect("a UDP socket binds");
+        let _teller_registration = reactor
+            .register(&mut teller_socket, Arc::downgrade(&teller), false)
             .expect("the socket registers");
-        let _failing = reactor
-            .register(&mut failed, Arc::downgrade(&failing), false)
+        let _panicker_registration = reactor
+            .register(&mut panicker_socket, Arc::downgrade(&panicker), false)
             .expect("the socket registers");
         let _timer = reactor.wake_at(
             Instant::now() + Duration::from_secs(30),
@@ -525,14 +525,14 @@ mod tests {
         panics.0.store(true, Ordering::Release);
         std::net::UdpSocket::bind(addr)
             .expect("a UDP socket binds")
-            .send_to(b"x", failed.local_addr().unwrap())
+            .send_to(b"x", panicker_socket.local_addr().unwrap())
             .expect("the datagram goes");
-        let mut told: Vec<_> = (0..2)
+        let mut messages: Vec<_> = (0..2)
             .filter_map(|_| rx.recv_timeout(Duration::from_secs(5)).ok())
             .collect();
-        told.sort_unstable();
+        messages.sort_unstable();
         assert_eq!(
-            (told, reactor.stopped.load(Ordering::Acquire)),
+            (messages, reactor.stopped.load(Ordering::Acquire)),
             (vec!["the socket", "the timer"], true),
             "a reactor whose thread stops must abort each socket registered on it, wake each \
              timer at once, and mark itself stopped so no later socket registers on it"
@@ -630,13 +630,13 @@ mod tests {
         let reactor = Reactor::current().expect("a reactor starts");
         let waker = Waker::noop().clone();
         let later = Instant::now() + Duration::from_secs(30);
-        let armed: Vec<Timer> = (0..3)
+        let timers: Vec<Timer> = (0..3)
             .map(|_| reactor.wake_at(later, waker.clone()))
             .collect();
-        let timers = timers_of(&reactor, &waker);
-        drop(armed);
+        let count = timers_of(&reactor, &waker);
+        drop(timers);
         assert_eq!(
-            (timers, timers_of(&reactor, &waker)),
+            (count, timers_of(&reactor, &waker)),
             (1, 0),
             "a waker asked to be woken three times must hold one timer, the newest, and none \
              once its timers drop"
@@ -650,7 +650,7 @@ mod tests {
             .lock()
             .unwrap()
             .iter()
-            .filter(|(_, armed)| armed.will_wake(waker))
+            .filter(|(_, timer_waker)| timer_waker.will_wake(waker))
             .count()
     }
 }

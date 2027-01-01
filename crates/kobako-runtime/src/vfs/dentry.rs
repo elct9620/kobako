@@ -1203,9 +1203,9 @@ mod tests {
         let waited = !reader.is_finished();
         release_tx.send(()).ok();
         crate::sched::testing::join("the move", writer);
-        let begun = crate::sched::testing::join("the walk", reader);
+        let seq = crate::sched::testing::join("the walk", reader);
         assert_eq!(
-            (waited, begun, lock.read_seqretry(begun)),
+            (waited, seq, lock.read_seqretry(seq)),
             (true, 2, false),
             "a walk begun while a move is under way must wait for the move to land and begin \
              where the moves stand after it, which no later walk finds changed"
@@ -1226,9 +1226,9 @@ mod tests {
                 .is_err()
         };
         let reader = thread::spawn(move || lock.read_seqbegin());
-        let begun = crate::sched::testing::join("the read", reader);
+        let seq = crate::sched::testing::join("the read", reader);
         assert_eq!(
-            (panicked, begun),
+            (panicked, seq),
             (true, 2),
             "a walk beginning after a move that panicked must go on at once, the move \
              counted as ended"
@@ -1327,13 +1327,13 @@ mod tests {
                 .alloc_parallel(&leaf, "a")
                 .expect("no other walk holds the name");
         }
-        let released = std::thread::Builder::new()
+        let result = std::thread::Builder::new()
             .stack_size(64 * 1024)
             .spawn(move || drop(leaf))
             .expect("the thread must start")
             .join();
         assert!(
-            released.is_ok(),
+            result.is_ok(),
             "a dentry 200000 directories deep, dropped on a 64 KiB stack, must go without \
              overflowing it"
         );
@@ -1436,15 +1436,15 @@ mod tests {
         let b = negative(&dentries, &mid, "b");
         let leaf = negative(&dentries, &b, "leaf");
         let before = Arc::strong_count(&mid);
-        let reading = mid.state();
-        let asking = thread::spawn(move || leaf.path_raw());
+        let mid_state = mid.state();
+        let asker = thread::spawn(move || leaf.path_raw());
         wait_until("the path's read reaching the directory above b", || {
             Arc::strong_count(&mid) > before
         });
         dentries.move_dentry(&b, &target(&dentries, &y, "b"));
         dentries.move_dentry(&x, &target(&dentries, &root, "z"));
-        drop(reading);
-        let path = join("the path asked", asking);
+        drop(mid_state);
+        let path = join("the path asked", asker);
         assert!(
             ["/x/mid/b/leaf", "/y/b/leaf"].contains(&path.as_str()),
             "Dentry::path_raw while Dentries::move_dentry moves the directories above it must \
@@ -1466,29 +1466,29 @@ mod tests {
         let gate = negative(&dentries, &parent, "gate");
         dentries.retain(&negative(&dentries, &gate, "leaf"));
         let before = Arc::strong_count(&gate);
-        let asking = gate.state();
-        let shrinking = {
+        let gate_state = gate.state();
+        let shrinker = {
             let dentries = dentries.clone();
             thread::spawn(move || dentries.shrink_dcache_parent(&dir))
         };
         wait_until("the shrink asking what stands above the leaf", || {
             Arc::strong_count(&gate) > before
         });
-        let keeping = {
+        let retainer = {
             let parent = parent.clone();
             thread::spawn(move || dentries.retain(&parent))
         };
         wait_until("the name kept, or held to be kept", || {
-            keeping.is_finished() || locked_elsewhere(&parent)
+            retainer.is_finished() || locked_elsewhere(&parent)
         });
-        drop(asking);
+        drop(gate_state);
         join(
             "Dentries::retain racing Dentries::shrink_dcache_parent",
-            keeping,
+            retainer,
         );
         join(
             "Dentries::shrink_dcache_parent racing Dentries::retain",
-            shrinking,
+            shrinker,
         );
     }
 
@@ -1507,7 +1507,7 @@ mod tests {
         let dentry = negative(&dentries, &x, "a");
         let (entered_tx, entered_rx) = mpsc::channel();
         let (release_tx, release_rx) = mpsc::channel::<()>();
-        let moving = {
+        let mover = {
             let (dentries, dentry) = (dentries.clone(), dentry.clone());
             thread::spawn(move || {
                 super::testing::on_move(move || {
@@ -1522,7 +1522,7 @@ mod tests {
             .expect("the move must leave the old name");
         let midway = !locked_elsewhere(&dentry) && dentries.unlinked(&dentry);
         release_tx.send(()).ok();
-        join("the move", moving);
+        join("the move", mover);
         assert_eq!(
             (midway, dentries.unlinked(&dentry)),
             (false, false),

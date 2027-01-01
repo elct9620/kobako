@@ -844,7 +844,7 @@ mod tests {
         ])
         .expect("`*` leading to public addresses and a CIDR stands");
         let own: IpAddr = "93.184.216.40".parse().unwrap();
-        let led = |ip: &str| {
+        let leads = |ip: &str| {
             let real = [ip.parse().unwrap()];
             let tcp = Protocol::Tcp;
             !rules
@@ -854,8 +854,8 @@ mod tests {
         assert_eq!(
             (
                 rules.admits_name("localhost"),
-                ["93.184.216.34", "10.1.2.3"].map(led),
-                ["10.2.0.1", "127.0.0.1", "93.184.216.40", "169.254.169.254"].map(led),
+                ["93.184.216.34", "10.1.2.3"].map(leads),
+                ["10.2.0.1", "127.0.0.1", "93.184.216.40", "169.254.169.254"].map(leads),
                 rules
                     .admit_literal("93.184.216.34:443".parse().unwrap(), Protocol::Tcp)
                     .is_ok(),
@@ -882,9 +882,9 @@ mod tests {
             "*.127.0.0.1",
         ];
         let stands = ["*", "*.example.com", "*.com"];
-        let built = |host: &str| Ruleset::new([Endpoint::new(host, 443).unwrap()]).is_ok();
+        let builds = |host: &str| Ruleset::new([Endpoint::new(host, 443).unwrap()]).is_ok();
         assert_eq!(
-            (invalid.map(built), stands.map(built)),
+            (invalid.map(builds), stands.map(builds)),
             ([false; 8], [true; 3]),
             "an endpoint's host must be refused with a `*` anywhere but alone or as the first \
              label of a name"
@@ -915,7 +915,7 @@ mod tests {
                 )
                 .len()
         };
-        let built = |host: &str| Ruleset::new([Endpoint::new(host, 80).unwrap()]).is_ok();
+        let builds = |host: &str| Ruleset::new([Endpoint::new(host, 80).unwrap()]).is_ok();
         assert_eq!(
             (
                 [
@@ -926,8 +926,8 @@ mod tests {
                 .map(admits),
                 admits("::ffff:128.0.0.0/104"),
                 leads("::ffff:127.0.0.0", 104),
-                ["64:ff9b::7f00:1", "64:ff9b::/96", "::1", "2001:db8::/96"].map(built),
-                ["64:ff9b::/64", "::ffff:0:0/90", "::/0"].map(built),
+                ["64:ff9b::7f00:1", "64:ff9b::/96", "::1", "2001:db8::/96"].map(builds),
+                ["64:ff9b::/64", "::ffff:0:0/90", "::/0"].map(builds),
             ),
             (
                 [true; 3],
@@ -1105,7 +1105,7 @@ mod tests {
                 ])])
             .unwrap();
         let host = Host::parse("api.example.com").unwrap();
-        let admitted = |paths: &[&'static str]| -> Vec<&'static str> {
+        let admitted_paths = |paths: &[&'static str]| -> Vec<&'static str> {
             let admits = |path: &&&str| admits_request(&rules, &host, 443, "GET", path);
             paths.iter().filter(admits).copied().collect()
         };
@@ -1134,7 +1134,10 @@ mod tests {
             "/ab",
         ];
         assert_eq!(
-            (admitted(&denied_paths), admitted(&allowed_paths)),
+            (
+                admitted_paths(&denied_paths),
+                admitted_paths(&allowed_paths)
+            ),
             (vec![], allowed_paths.to_vec()),
             "a denial on /admin*, /files/*.key, /a*b*c, and /keys/* must refuse each path whose \
              segment holds those texts in turn, an empty last one too, and no other nor any a \

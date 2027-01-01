@@ -424,7 +424,7 @@ mod testing {
     /// Where a copy up of this thread named its copy in the upper, or a move
     /// took its place there, holding none of the upper's locks, before what
     /// follows it.
-    pub(super) fn landed() {
+    pub(super) fn landed_in_upper() {
         ON_LANDED.with(PausePoint::reach);
     }
 }
@@ -595,11 +595,11 @@ mod tests {
     }
 
     fn names(fs: &KernPath, path: &str) -> Vec<String> {
-        let listed = match path {
+        let entries = match path {
             "" => fs.iterate_dir(),
             path => fs.open_dir(path).and_then(|dir| dir.iterate_dir()),
         };
-        let mut names: Vec<String> = listed
+        let mut names: Vec<String> = entries
             .expect("the directory must list")
             .into_iter()
             .map(|entry| entry.name)
@@ -810,12 +810,12 @@ mod tests {
             overlay.vfs_unlink("dirlink"),
             overlay.vfs_unlink("dangling"),
         );
-        let gone = |path| overlay.vfs_lstat(path).err();
+        let lstat_error = |path| overlay.vfs_lstat(path).err();
         assert_eq!(
             (
                 results,
-                gone("dirlink"),
-                gone("dangling"),
+                lstat_error("dirlink"),
+                lstat_error("dangling"),
                 host.0.join("dirlink").is_symlink()
             ),
             (
@@ -1360,12 +1360,12 @@ mod tests {
             .fs
             .clear_empty(&upper_root, "dir")
             .expect("the directory must be exchanged");
-        let walked = lookup_one_unlocked(&Default::default(), &filesystem, &root, "dir")
+        let dentry = lookup_one_unlocked(&Default::default(), &filesystem, &root, "dir")
             .expect("the directory must be found again");
         let names = overlay.fs.dir_read_merged(
             &overlay
                 .fs
-                .dir(&walked)
+                .dir(&dentry)
                 .expect("the directory must stand")
                 .level(),
         );
@@ -1385,9 +1385,9 @@ mod tests {
         overlay
             .vfs_unlink("dir/file")
             .expect("the file must be removed");
-        let rebuilt = at(over(lower, upper));
+        let new_overlay = at(over(lower, upper));
         assert_eq!(
-            rebuilt.vfs_lstat("dir/file"),
+            new_overlay.vfs_lstat("dir/file"),
             Err(Errno::NotFound),
             "a lower file removed through an Overlay over a Tmpfs must stay gone from a new Overlay over the same Layers"
         );
@@ -1679,11 +1679,11 @@ mod tests {
     #[test]
     fn an_overlay_refuses_one_instance_as_two_layers() {
         let instance = || Filesystem::new(Tmpfs::new()).expect("the instance must stand");
-        let (shared, doubled) = (instance(), instance());
+        let (upper, lower) = (instance(), instance());
         assert_eq!(
             (
-                Overlay::new(vec![shared.clone()], Some(shared)).err(),
-                Overlay::new(vec![doubled.clone(), doubled, instance()], None).err(),
+                Overlay::new(vec![upper.clone()], Some(upper)).err(),
+                Overlay::new(vec![lower.clone(), lower, instance()], None).err(),
             ),
             (Some(Errno::InvalidInput), Some(Errno::InvalidInput),),
             "Overlay::new with one instance as its upper and a lower Layer, or as two lower \
@@ -1881,8 +1881,8 @@ mod tests {
                 inner: &dyn InodeOperations,
                 dentry: &Dentry,
             ) -> Result<Kstat, Errno> {
-                let reentering = self.overlay.lock().unwrap().take();
-                if let Some(overlay) = reentering {
+                let overlay = self.overlay.lock().unwrap().take();
+                if let Some(overlay) = overlay {
                     *self.answer.lock().unwrap() = Some((
                         crate::vfs::vfs_fstatat(&Arc::default(), &overlay, &dentry.name(), false)
                             .is_ok(),
@@ -1925,10 +1925,10 @@ mod tests {
     /// `inodes` more than its root, `upper`, and `work` take, over a lower
     /// Tmpfs holding `dir/file` = "lower".
     fn full_over_lower(files: &[(&str, &str)], inodes: usize) -> (KernPath, Arc<Tmpfs>) {
-        let seeded = files
+        let files = files
             .iter()
             .map(|(path, contents)| (format!("upper/{path}"), *contents));
-        let upper = Tmpfs::from_iter(seeded).with_nr_inodes(Some(inodes + 3));
+        let upper = Tmpfs::from_iter(files).with_nr_inodes(Some(inodes + 3));
         let upper = Arc::new(upper);
         (
             at(over(tmpfs_with("dir/file", "lower"), upper.clone())),
@@ -2196,7 +2196,7 @@ mod tests {
                 .collect(),
         );
         let moved = Arc::new(AtomicBool::new(false));
-        let removing = {
+        let remover = {
             let moved = moved.clone();
             thread::spawn(move || {
                 while !moved.load(Ordering::SeqCst) {
@@ -2217,7 +2217,7 @@ mod tests {
         let returned = rx.recv_timeout(crate::sched::testing::MAX_WAIT).is_ok();
         moved.store(true, Ordering::SeqCst);
         if returned {
-            crate::sched::testing::join("the removal", removing);
+            crate::sched::testing::join("the removal", remover);
         }
         assert!(
             returned,
@@ -2319,9 +2319,9 @@ mod tests {
         let answers: Vec<_> = listed_kinds(&host)
             .iter()
             .map(|(kind, dir)| {
-                let listed =
+                let result =
                     crate::sched::testing::run_task(Some(Instant::now()), || dir.iterate_dir());
-                (*kind, listed.err())
+                (*kind, result.err())
             })
             .collect();
         assert_eq!(
@@ -2562,10 +2562,10 @@ mod tests {
 
         fn lookup(&self, dentry: &Dentry) -> Result<Lookup, Errno> {
             let name = dentry.name();
-            let folded = fold(&name);
+            let folded_name = fold(&name);
             match self.root.vfs_lstat(&folded_path_of(dentry)) {
-                Ok(stat) if folded != name => Ok(Lookup::Spelled {
-                    name: folded,
+                Ok(stat) if folded_name != name => Ok(Lookup::Spelled {
+                    name: folded_name,
                     inode: Inode::new(&stat, Arc::new(self.clone())),
                 }),
                 Ok(stat) => Ok(Lookup::Found(Inode::new(&stat, Arc::new(self.clone())))),
@@ -2856,15 +2856,15 @@ mod tests {
 
     impl Hook for HoldsDirectory {
         fn getattr(&self, inner: &dyn InodeOperations, dentry: &Dentry) -> Result<Kstat, Errno> {
-            let armed = if dentry.name() == "e" {
+            let lock = if dentry.name() == "e" {
                 self.lock.lock().unwrap().take()
             } else {
                 None
             };
-            if let Some(lock) = armed {
+            if let Some(lock) = lock {
                 crate::sched::testing::wait_until(
                     "the other open waiting for the directory this one copies up, or ending",
-                    || lock.queued() > 0 || self.end_count.load(Ordering::SeqCst) > 0,
+                    || lock.waiter_count() > 0 || self.end_count.load(Ordering::SeqCst) > 0,
                 );
             }
             inner.getattr(dentry)
@@ -2975,19 +2975,19 @@ mod tests {
     #[derive(Default)]
     struct MakesInside {
         /// The upper's Mount, and the view's `a/b`.
-        armed: Mutex<Option<(crate::vfs::Path, Arc<Dentry>)>>,
+        target: Mutex<Option<(crate::vfs::Path, Arc<Dentry>)>>,
         result: Mutex<Option<Result<(), Errno>>>,
     }
 
     impl Hook for MakesInside {
         fn lookup(&self, inner: &dyn InodeOperations, dentry: &Dentry) -> Result<Lookup, Errno> {
-            let mut armed = self.armed.lock().unwrap();
+            let mut target = self.target.lock().unwrap();
             let removing = dentry.name() == "b"
-                && armed
+                && target
                     .as_ref()
                     .is_some_and(|(_, dir)| dir.inode_lock().err() == Some(Errno::Deadlock));
-            let upper = armed.take_if(|_| removing);
-            drop(armed);
+            let upper = target.take_if(|_| removing);
+            drop(target);
             if let Some((upper, _)) = upper {
                 let result =
                     crate::vfs::filename_mkdirat(&Arc::default(), &upper, "upper/a/b/made");
@@ -3033,7 +3033,7 @@ mod tests {
         let Ok(file) = vfs::kern_path::filp_open(&cred, &overlay, "a/b", &read_dir) else {
             panic!("the directory must open");
         };
-        *hook.armed.lock().unwrap() = Some((upper.clone(), file.path().dentry().clone()));
+        *hook.target.lock().unwrap() = Some((upper.clone(), file.path().dentry().clone()));
         drop(file);
         let _ = vfs::filename_rmdir(&cred, &overlay, "a/b");
         let result = hook.result.lock().unwrap().take();
@@ -3069,17 +3069,17 @@ mod tests {
         };
         let (tx, rx) = std::sync::mpsc::channel();
         let (open_result, unlink_result) = thread::scope(|scope| {
-            let removing = scope.spawn(|| {
+            let remover = scope.spawn(|| {
                 tx.send(count_waits()).expect("the test takes the count");
                 within_max_wait(|| vfs::filename_unlinkat(&cred, &root, "d/f"))
             });
             let waits = rx.recv().expect("the removal counts its waits");
             wait_until("the removal waiting for the workdir, or ending", || {
-                waits.load(Ordering::SeqCst) > 0 || removing.is_finished()
+                waits.load(Ordering::SeqCst) > 0 || remover.is_finished()
             });
             let open_result = vfs::kern_path::filp_open(&cred, &root, "d/f", &write).map(drop);
             drop(guard);
-            (open_result, join_scoped("the removal", removing))
+            (open_result, join_scoped("the removal", remover))
         });
         assert_eq!(
             (open_result.is_ok(), unlink_result),
@@ -3107,10 +3107,10 @@ mod tests {
         super::testing::on_landed({
             let (root, unlink_result) = (root.clone(), unlink_result.clone());
             move || {
-                let removing = thread::spawn(move || {
+                let remover = thread::spawn(move || {
                     within_max_wait(|| vfs::filename_unlinkat(&Arc::default(), &root, "d/f"))
                 });
-                *unlink_result.lock().unwrap() = Some(join("the removal", removing));
+                *unlink_result.lock().unwrap() = Some(join("the removal", remover));
             }
         });
         let open_result = vfs::kern_path::filp_open(&cred, &root, "d/f", &write)
@@ -3374,9 +3374,9 @@ mod tests {
         vfs::vfs_fstatat(&cred, &root, &vec!["d"; 100].join("/"), false)
             .unwrap_or_else(|_| panic!("the deep directory must stand"));
         std::fs::rename(host.join("held"), host.join("moved")).expect("the host must move it");
-        let reached = vfs::vfs_fstatat(&cred, dir.path(), "f", false);
+        let result = vfs::vfs_fstatat(&cred, dir.path(), "f", false);
         assert!(
-            reached.is_ok(),
+            result.is_ok(),
             "vfs::vfs_fstatat through an Overlay directory held open over a Bind Layer, once a \
              walk passed the bound and the host moved it, must still reach the directory it opened"
         );
@@ -3469,13 +3469,13 @@ mod tests {
             at(Overlay::new(vec![layers.0.clone()], Some(layers.1.clone()))
                 .expect("an upper over a lower Layer must make a view"))
         };
-        let changed = view();
-        changed.vfs_unlink("removed").expect("a file is removed");
-        write(&changed, "Written", b"new").expect("a file is written");
-        changed
-            .rename("moved", &changed, "elsewhere")
+        let overlay = view();
+        overlay.vfs_unlink("removed").expect("a file is removed");
+        write(&overlay, "Written", b"new").expect("a file is written");
+        overlay
+            .rename("moved", &overlay, "elsewhere")
             .expect("a file is moved");
-        changed
+        overlay
             .vfs_unlink("dir/removed")
             .expect("a file in a directory is removed");
         let fresh = view();
@@ -3503,18 +3503,18 @@ mod tests {
             at(Overlay::new(vec![layers.0.clone()], Some(layers.1.clone()))
                 .expect("an upper over a lower Layer must make a view"))
         };
-        let changed = view();
-        changed.vfs_unlink("dir/secret").expect("a file is removed");
-        changed
+        let overlay = view();
+        overlay.vfs_unlink("dir/secret").expect("a file is removed");
+        overlay
             .vfs_rmdir("dir")
             .expect("an empty directory is removed");
-        changed.vfs_mkdir("DIR").expect("a directory is made");
-        for (made, overlay) in [("the same", changed), ("another", view())] {
+        overlay.vfs_mkdir("DIR").expect("a directory is made");
+        for (which, overlay) in [("the same", overlay), ("another", view())] {
             assert_eq!(
                 (names(&overlay, "DIR"), kind(&overlay, "DIR/secret")),
                 (Vec::<String>::new(), Err(Errno::NotFound)),
                 "a directory removed through an Overlay whose lower Layer folds case, then made \
-                 in another case, must be empty through {made} Overlay on the same Layers"
+                 in another case, must be empty through {which} Overlay on the same Layers"
             );
         }
     }
@@ -3522,17 +3522,17 @@ mod tests {
     // @behavior FS-253
     #[test]
     fn an_overlay_lists_a_name_held_in_two_spellings_as_it_opens_it() {
-        for (stored, beneath) in [("file", "File"), ("s", "ſ")] {
+        for (above, beneath) in [("file", "File"), ("s", "ſ")] {
             let overlay = at(over_two(
-                Arc::new(FoldsCase::new([(stored, "folding")].into_iter().collect())),
+                Arc::new(FoldsCase::new([(above, "folding")].into_iter().collect())),
                 tmpfs_with(beneath, "beneath"),
             ));
-            let shown = (names(&overlay, ""), read(&overlay, beneath));
-            overlay.vfs_unlink(stored).expect("a file is removed");
+            let before = (names(&overlay, ""), read(&overlay, beneath));
+            overlay.vfs_unlink(above).expect("a file is removed");
             assert_eq!(
-                (shown, names(&overlay, "")),
-                ((vec![stored.to_string()], b"folding".to_vec()), Vec::new()),
-                "an Overlay whose first lower Layer folds names and holds {stored:?}, above one \
+                (before, names(&overlay, "")),
+                ((vec![above.to_string()], b"folding".to_vec()), Vec::new()),
+                "an Overlay whose first lower Layer folds names and holds {above:?}, above one \
                  holding {beneath:?}, must list only the name it opens, and none once that is removed"
             );
         }
@@ -3765,7 +3765,7 @@ mod tests {
         let overlay = over(Arc::new(lower), Arc::new(Tmpfs::new()));
         let first = at(overlay);
         let second = first.clone();
-        let copying = thread::spawn(move || write_over(&first, "note", b"first"));
+        let copier = thread::spawn(move || write_over(&first, "note", b"first"));
         crate::sched::testing::wait_until("the first copy up opening its lower file", || {
             holds.opening.load(Ordering::SeqCst)
         });
@@ -3773,7 +3773,7 @@ mod tests {
             crate::sched::testing::within_max_wait(|| write_over(&second, "note", b"later"));
         assert_eq!(
             (
-                crate::sched::testing::join("the first copy up", copying),
+                crate::sched::testing::join("the first copy up", copier),
                 result,
                 counts.load(Ordering::SeqCst) > 0
             ),
@@ -3816,15 +3816,15 @@ mod tests {
         let upper: Arc<Tmpfs> = Arc::new(Tmpfs::new());
         let overlay = at(over(lower.clone(), upper.clone()));
         write(&overlay, "dir/b.txt", b"b").expect("the upper must take a write");
-        let merged = overlay.vfs_lstat("dir").expect("the directory must stand");
-        let modified = |layer: &Arc<Tmpfs>, path: &str| {
+        let stat = overlay.vfs_lstat("dir").expect("the directory must stand");
+        let mtime_of = |layer: &Arc<Tmpfs>, path: &str| {
             on(layer).vfs_lstat(path).expect("a Layer holds it").mtime
         };
         assert_eq!(
             (
-                merged.nlink,
-                merged.mtime == modified(&upper, "upper/dir"),
-                merged.mtime == modified(&lower, "dir"),
+                stat.nlink,
+                stat.mtime == mtime_of(&upper, "upper/dir"),
+                stat.mtime == mtime_of(&lower, "dir"),
             ),
             (1, true, false),
             "Overlay::getattr of a directory two Layers hold, written last in the upper, must \

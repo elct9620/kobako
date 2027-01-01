@@ -19,7 +19,7 @@ thread_local! {
     static LEFT: Cell<Option<usize>> = const { Cell::new(None) };
 }
 
-struct Failing;
+struct FailingAllocator;
 
 /// Whether this thread is given one more allocation.
 fn may_allocate() -> bool {
@@ -34,7 +34,7 @@ fn may_allocate() -> bool {
 }
 
 // SAFETY: every call goes on to `System` as it came, or answers the null a failure is.
-unsafe impl GlobalAlloc for Failing {
+unsafe impl GlobalAlloc for FailingAllocator {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         if may_allocate() {
             unsafe { System.alloc(layout) }
@@ -57,7 +57,7 @@ unsafe impl GlobalAlloc for Failing {
 }
 
 #[global_allocator]
-static ALLOCATOR: Failing = Failing;
+static ALLOCATOR: FailingAllocator = FailingAllocator;
 
 /// Run `call` with `count` allocations left to it.
 fn with_allocations<T>(count: usize, call: impl FnOnce() -> T) -> T {
@@ -112,10 +112,10 @@ fn a_write_the_host_has_no_memory_for_is_refused() {
              allocations by the host, must answer ENOSPC and leave the file as it was"
         );
     }
-    let filled = [b"held".to_vec(), vec![0; 4092], vec![b'x'; 4 * 4096]].concat();
+    let expected = [b"held".to_vec(), vec![0; 4092], vec![b'x'; 4 * 4096]].concat();
     assert_eq!(
         write_with(64),
-        (Ok(4 * 4096), filled),
+        (Ok(4 * 4096), expected),
         "a write a Tmpfs has just the room for must land once the host has the memory, however \
          often it was refused before"
     );
