@@ -70,7 +70,7 @@ class TestE2ENetworkHttpRequest < Minitest::Test
 
       assert_equal [[["Net::HTTPOK", "ok"], nil, "ok"],
                     [["PATCH /s HTTP/1.1", "ss"], ["HEAD /sh HTTP/1.1", nil], ["PURGE /q HTTP/1.1", nil]]],
-                   [value, recorded(requests, 3)],
+                   [value, take_requests(requests, 3)],
                    "Net::HTTP#send_request must send the method it names with its data, reading no body for a " \
                    "HEAD, as CRuby's does"
     end
@@ -84,7 +84,7 @@ class TestE2ENetworkHttpRequest < Minitest::Test
       assert_equal [[["Net::HTTPOK", "ok"], nil, "ok", "ok"],
                     [["GET /g HTTP/1.1", nil], ["HEAD /h HTTP/1.1", nil], ["POST /p HTTP/1.1", "pp"],
                      ["PUT /u HTTP/1.1", "uu"]]],
-                   [value, recorded(requests, 4)],
+                   [value, take_requests(requests, 4)],
                    "Net::HTTP#request_get, #request_head, #request_post, and #request_put must send their method, " \
                    "path, and data and answer the response, as CRuby's do"
     end

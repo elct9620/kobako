@@ -15,9 +15,9 @@ class TestTransportArgumentWrap < Minitest::Test
   def test_wire_representable_value_passes_through_unchanged
     value = { key: [1, :sym, "x"] }
 
-    wrapped = ArgumentWrap.wrap(value, @table)
+    result = ArgumentWrap.wrap(value, @table)
 
-    assert_equal value, wrapped
+    assert_equal value, result
     assert_equal 0, @table.size, "no Handle should be allocated for wire-representable input"
   end
 
@@ -25,11 +25,11 @@ class TestTransportArgumentWrap < Minitest::Test
   def test_non_wire_leaf_is_wrapped_as_a_handle
     body = StringIO.new("hello")
 
-    wrapped = ArgumentWrap.wrap(body, @table)
+    result = ArgumentWrap.wrap(body, @table)
 
-    assert_kind_of Kobako::Handle, wrapped
+    assert_kind_of Kobako::Handle, result
     assert_equal 1, @table.size
-    assert_same body, @table.fetch(wrapped.id),
+    assert_same body, @table.fetch(result.id),
                 "the allocated entry must point back at the original Ruby object"
   end
 
@@ -37,11 +37,11 @@ class TestTransportArgumentWrap < Minitest::Test
   def test_array_with_mixed_leaves_only_wraps_non_wire_elements
     body = StringIO.new("payload")
 
-    wrapped = ArgumentWrap.wrap([1, body, :sym], @table)
+    result = ArgumentWrap.wrap([1, body, :sym], @table)
 
-    assert_equal 1, wrapped[0]
-    assert_kind_of Kobako::Handle, wrapped[1]
-    assert_equal :sym, wrapped[2]
+    assert_equal 1, result[0]
+    assert_kind_of Kobako::Handle, result[1]
+    assert_equal :sym, result[2]
     assert_equal 1, @table.size
   end
 
@@ -49,10 +49,10 @@ class TestTransportArgumentWrap < Minitest::Test
   def test_hash_values_are_walked_keys_pass_through
     env = Object.new
 
-    wrapped = ArgumentWrap.wrap({ env:, name: "App" }, @table)
+    result = ArgumentWrap.wrap({ env:, name: "App" }, @table)
 
-    assert_kind_of Kobako::Handle, wrapped[:env]
-    assert_equal "App", wrapped[:name]
+    assert_kind_of Kobako::Handle, result[:env]
+    assert_equal "App", result[:name]
     assert_equal 1, @table.size
   end
 
@@ -73,9 +73,9 @@ class TestTransportArgumentWrap < Minitest::Test
     original = @table.alloc(:bound)
     pre_size = @table.size
 
-    wrapped = ArgumentWrap.wrap(original, @table)
+    result = ArgumentWrap.wrap(original, @table)
 
-    assert_same original, wrapped, "an existing Handle is wire-representable and must pass through identity"
+    assert_same original, result, "an existing Handle is wire-representable and must pass through identity"
     assert_equal pre_size, @table.size, "no extra Handle should be allocated for an existing one"
   end
 
@@ -83,9 +83,9 @@ class TestTransportArgumentWrap < Minitest::Test
   def test_nested_container_is_walked_one_level_at_a_time
     body = StringIO.new("nested")
 
-    wrapped = ArgumentWrap.wrap({ payload: [body, { inner: body }] }, @table)
+    result = ArgumentWrap.wrap({ payload: [body, { inner: body }] }, @table)
 
-    inner_array = wrapped[:payload]
+    inner_array = result[:payload]
     assert_kind_of Kobako::Handle, inner_array[0]
     assert_kind_of Kobako::Handle, inner_array[1][:inner]
     assert_equal 2, @table.size,

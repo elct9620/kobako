@@ -47,12 +47,12 @@ class KobakoRosterTest < Minitest::Test
   # tracked file — directory paths match by prefix, file paths (the
   # README.md shape) exactly.
   def test_stale_categories_name_only_tiers_with_no_tracked_file
-    tracked = ["lib/kobako.rb", "README.md"]
+    files = ["lib/kobako.rb", "README.md"]
     roster = { "Ruby API (lib/)" => { paths: %w[lib], kind: :code },
                "Docs (docs/ + README.md)" => { paths: %w[docs README.md], kind: :other },
                "Examples (examples/)" => { paths: %w[examples], kind: :other } }
 
-    assert_equal ["Examples (examples/)"], Roster.stale_categories(tracked, categories: roster),
+    assert_equal ["Examples (examples/)"], Roster.stale_categories(files, categories: roster),
                  "a roster tier none of whose paths matches a tracked file must surface as stale"
   end
 
@@ -61,10 +61,10 @@ class KobakoRosterTest < Minitest::Test
   # dot-directories are repo meta and root files ride their explicit
   # category entries.
   def test_uncategorized_dirs_list_only_unplaced_top_level_trees
-    tracked = ["lib/kobako.rb", "scripts/new_tool.rb", ".github/ci.yml", "Rakefile"]
+    files = ["lib/kobako.rb", "scripts/new_tool.rb", ".github/ci.yml", "Rakefile"]
     roster = { "Ruby API (lib/)" => { paths: %w[lib], kind: :code } }
 
-    assert_equal ["scripts"], Roster.uncategorized_dirs(tracked, categories: roster),
+    assert_equal ["scripts"], Roster.uncategorized_dirs(files, categories: roster),
                  "a tracked top-level tree outside every category must surface as drift"
   end
 

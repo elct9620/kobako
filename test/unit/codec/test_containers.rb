@@ -28,8 +28,8 @@ class TestCodecContainers < Minitest::Test
   # @behavior WP-028
   def test_array_crosses_array16_boundary
     [Array.new(15, 0), Array.new(16, 0), Array.new(0xffff, 0), Array.new(0x1_0000, 0)].each do |a|
-      _, decoded = roundtrip(a)
-      assert_equal a, decoded,
+      _, result = roundtrip(a)
+      assert_equal a, result,
                    "a #{a.length}-element Array across the fixarray/array16/array32 tag boundaries " \
                    "must round-trip unchanged"
     end
@@ -68,8 +68,8 @@ class TestCodecContainers < Minitest::Test
       { "handles" => [h, h], "names" => [:missing] },
       [{ "deep" => [{ "deeper" => [h] }] }]
     ]
-    _, decoded = roundtrip(value)
-    assert_equal value, decoded,
+    _, result = roundtrip(value)
+    assert_equal value, result,
                  "a mixed tree of Handles and Symbols nested in Arrays and Hashes must round-trip unchanged"
   end
 
@@ -112,9 +112,9 @@ class TestCodecContainers < Minitest::Test
   def test_the_bound_the_decoder_enforces_is_the_wire_bound
     at_bound = (1..Kobako::Codec::MAX_NESTING_DEPTH).reduce([]) { |inner, _| [inner] }
 
-    _, decoded = roundtrip(at_bound)
+    _, result = roundtrip(at_bound)
 
-    assert_equal at_bound, decoded,
+    assert_equal at_bound, result,
                  "a value nesting exactly to the wire bound must round-trip through this host's " \
                  "codec, so the depth this host refuses at is the documented one"
   end

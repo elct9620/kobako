@@ -111,16 +111,16 @@ class TestDispatchGuestNarrowing < Minitest::Test
 
   # @behavior T-126 T-197
   def test_a_subset_predicate_exposes_only_the_permitted_names
-    permitted = dispatch("Cfg::Report", "headers")
-    assert_equal true, permitted.ok?,
+    headers = dispatch("Cfg::Report", "headers")
+    assert_equal true, headers.ok?,
                  "a permitted method through guest dispatch must stay reachable"
-    assert_equal({ authorization: "Bearer x" }, permitted.payload,
+    assert_equal({ authorization: "Bearer x" }, headers.payload,
                  "the permitted method through guest dispatch must return its value across the boundary")
 
-    denied = dispatch("Cfg::Report", "body")
-    assert_equal false, denied.ok?,
+    body = dispatch("Cfg::Report", "body")
+    assert_equal false, body.ok?,
                  "a method outside the object's Exposure through guest dispatch must be rejected"
-    assert_equal "undefined", denied.payload.type,
+    assert_equal "undefined", body.payload.type,
                  "the non-permitted method rejection must surface as the undefined fault"
   end
 
@@ -145,10 +145,10 @@ class TestDispatchGuestNarrowing < Minitest::Test
   # failed dispatch as a narrowing rejection.
   # @behavior T-128 T-198
   def test_permitted_dynamic_name_runs_rather_than_being_narrowed
-    handled = dispatch("Cfg::Dyn", "known")
-    assert_equal true, handled.ok?,
+    answer = dispatch("Cfg::Dyn", "known")
+    assert_equal true, answer.ok?,
                  "a permitted name the dynamic Service satisfies must run and return its value"
-    assert_equal "dynamic:known", handled.payload,
+    assert_equal "dynamic:known", answer.payload,
                  "the dynamic dispatch result must cross the boundary as the Service value"
 
     boom = dispatch("Cfg::Dyn", "missing")

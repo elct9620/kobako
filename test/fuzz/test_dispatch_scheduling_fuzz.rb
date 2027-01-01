@@ -62,10 +62,10 @@ class TestDispatchSchedulingFuzz < Minitest::Test
   # shared-Sandbox shape.
   # @behavior RT-031
   def test_release_shared_sandbox_isolates_across_threads
-    shared = shared_sandbox
+    sandbox = shared_sandbox
     assert_isolation_across_batches("each :release Thread sharing one Sandbox must resolve only its own " \
                                     "ctx.bind identity") do |specs|
-      run_shared_batch(shared, specs)
+      run_shared_batch(sandbox, specs)
     end
   end
 
@@ -109,13 +109,13 @@ class TestDispatchSchedulingFuzz < Minitest::Test
     end.map(&:value)
   end
 
-  # Run one program per Thread against the one +shared+ Sandbox, each Thread
+  # Run one program per Thread against the one +sandbox+, each Thread
   # filling Vault::Mint with its own tag through the per-invocation ctx.bind
   # override, and return +[tid, kinds, value]+ per Thread.
-  def run_shared_batch(shared, specs)
+  def run_shared_batch(sandbox, specs)
     specs.map do |tid, program, kinds|
       Thread.new do
-        value = shared.eval(program) { |ctx| ctx.bind("Vault::Mint", -> { OwnedToken.new(tid) }) }.value
+        value = sandbox.eval(program) { |ctx| ctx.bind("Vault::Mint", -> { OwnedToken.new(tid) }) }.value
         [tid, kinds, value]
       end
     end.map(&:value)

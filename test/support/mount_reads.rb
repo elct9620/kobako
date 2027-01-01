@@ -17,6 +17,6 @@ module MountReads
   def bind_with(host, layout)
     sandbox = Kobako::Sandbox.new(wasm_path: E2eGuestHelper::REAL_WASM)
                              .mount("/data", Kobako::Filesystem::Bind.new(host), access: :read)
-    layout.reduce(sandbox) { |placed, (at, files)| placed.mount(at, Kobako::Filesystem::Tmpfs.new(files), access: :read) }
+    layout.reduce(sandbox) { |box, (at, files)| box.mount(at, Kobako::Filesystem::Tmpfs.new(files), access: :read) }
   end
 end

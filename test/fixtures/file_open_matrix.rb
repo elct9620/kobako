@@ -55,8 +55,8 @@ def matrix_io(descriptor, *mode)
 end
 
 def matrix_wrap(path, mode)
-  File.open(path) do |wrapped|
-    matrix_attempt { matrix_io(wrapped.fileno, mode) && "built" }
+  File.open(path) do |file|
+    matrix_attempt { matrix_io(file.fileno, mode) && "built" }
   end
 end
 

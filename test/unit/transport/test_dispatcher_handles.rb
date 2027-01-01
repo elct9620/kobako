@@ -21,8 +21,8 @@ class TestTransportDispatchHandles < Minitest::Test
 
     assert_predicate answer, :ok?
     assert_kind_of Kobako::Handle, answer.payload
-    bound = @handles.fetch(answer.payload.id)
-    assert_equal "hi,Alice", bound.greet
+    object = @handles.fetch(answer.payload.id)
+    assert_equal "hi,Alice", object.greet
   end
 
   # A BasicObject has no #is_a? to answer, so measuring an answer's nesting

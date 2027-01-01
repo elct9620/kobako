@@ -87,7 +87,7 @@ class TestSandboxOptions < Minitest::Test
 
   private
 
-  def options(**given)
-    Kobako::SandboxOptions.new(**REQUIRED_OPTIONS, **given)
+  def options(**overrides)
+    Kobako::SandboxOptions.new(**REQUIRED_OPTIONS, **overrides)
   end
 end

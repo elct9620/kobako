@@ -146,7 +146,7 @@ class TestTransportDispatchUnit < Minitest::Test
 
     assert_predicate answer, :ok?
     assert_equal "ok", answer.payload
-    assert_equal({ a: 1, b: 2 }, obj.captured)
+    assert_equal({ a: 1, b: 2 }, obj.opts)
   end
 
   private
@@ -163,13 +163,13 @@ class TestTransportDispatchUnit < Minitest::Test
   end
 
   # Fixture: service member with `capture(**opts)` keyrest, stashing
-  # opts into the returned object's `captured` reader.
+  # opts into the returned object's `opts` reader.
   def keyrest_recorder
     Class.new do
-      attr_reader :captured
+      attr_reader :opts
 
       def capture(**opts)
-        @captured = opts
+        @opts = opts
         "ok"
       end
     end.new

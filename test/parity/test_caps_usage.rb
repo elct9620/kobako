@@ -25,11 +25,11 @@ class TestParityCapsUsage < Parity::Case
   def test_only_the_ruby_frontend_counts_the_gvl_delay
     require_cargo_oracle(rust_executor.oracle)
     scenario = Parity::Scenario.new(name: "delay-names", invocations: [{ verb: "eval", source: "1 + 1" }])
-    named = [Parity::RubyExecutor.new(REAL_WASM), rust_executor].map do |side|
+    names = [Parity::RubyExecutor.new(REAL_WASM), rust_executor].map do |side|
       side.execute(scenario).first["usage"]["delays"].keys
     end
 
-    assert_equal [%w[io lock gvl], %w[io lock]], named,
+    assert_equal [%w[io lock gvl], %w[io lock]], names,
                  "Kobako::Sandbox must name the io, lock, and gvl delays, and the kobako SDK the io and lock ones"
   end
 

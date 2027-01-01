@@ -11,15 +11,15 @@ class KobakoBenchRowTest < Minitest::Test
 
   def build(**fields) = ROW.build(id: "test/row", title: "Row", unit: "per step", step: ->(_) {}, **fields)
 
-  def reporting = { size: { reading: :median, unit: :bytes } }
+  def quantities = { size: { reading: :median, unit: :bytes } }
 
   def test_a_row_reporting_quantities_is_not_counted
-    refute build(quantities: reporting).instructions,
+    refute build(quantities:).instructions,
            "a row whose step reports its own quantities must not be gated on counts"
   end
 
   def test_a_row_reporting_quantities_refuses_to_be_counted
-    error = assert_raises(ArgumentError) { build(quantities: reporting, instructions: true) }
+    error = assert_raises(ArgumentError) { build(quantities:, instructions: true) }
 
     assert_match(/cannot be counted/, error.message, "a reporting row asked to be counted must be refused")
   end
@@ -45,7 +45,7 @@ class KobakoBenchRowTest < Minitest::Test
   end
 
   def test_a_row_reporting_quantities_refuses_a_minus_step
-    error = assert_raises(ArgumentError) { build(quantities: reporting, minus: { step: ->(_) {} }) }
+    error = assert_raises(ArgumentError) { build(quantities:, minus: { step: ->(_) {} }) }
 
     assert_match(/has no minus/, error.message, "a reporting row given a minus step must be refused")
   end

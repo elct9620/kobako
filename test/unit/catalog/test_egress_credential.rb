@@ -33,11 +33,11 @@ module Kobako
       end
     end
 
-    UNCARRIED = [[:bearer, ""], ["Host", "token"], ["x api key", "token"], ["", "token"]].freeze
+    INVALID_PLACEMENTS = [[:bearer, ""], ["Host", "token"], ["x api key", "token"], ["", "token"]].freeze
 
     # @behavior NW-322
     def test_a_credential_no_request_could_carry_is_refused
-      UNCARRIED.each do |placement, placeholder|
+      INVALID_PLACEMENTS.each do |placement, placeholder|
         assert_raises(ArgumentError,
                       "Kobako::Egress::Credential::Replace.new(#{placement.inspect}, placeholder: " \
                       "#{placeholder.inspect}) must be refused, since no request could carry it") do

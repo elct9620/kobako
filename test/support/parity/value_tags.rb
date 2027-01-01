@@ -39,24 +39,24 @@ module Parity
 
     # Inverse of +tag+ for the scenario constants a +"value"+ stub
     # behavior returns.
-    def untag(tagged)
-      tagged = tagged.transform_keys(&:to_s)
-      case tagged.fetch("t")
-      when "array" then tagged.fetch("v").map { |item| untag(item) }
-      when "map" then tagged.fetch("v").to_h { |k, v| [untag(k), untag(v)] }
-      else untag_scalar(tagged)
+    def untag(form)
+      form = form.transform_keys(&:to_s)
+      case form.fetch("t")
+      when "array" then form.fetch("v").map { |item| untag(item) }
+      when "map" then form.fetch("v").to_h { |k, v| [untag(k), untag(v)] }
+      else untag_scalar(form)
       end
     end
 
-    def untag_scalar(tagged)
-      case tagged.fetch("t")
+    def untag_scalar(form)
+      case form.fetch("t")
       when "nil" then nil
-      when "bool", "float", "str" then tagged.fetch("v")
-      when "int" then Integer(tagged.fetch("v"))
-      when "sym" then tagged.fetch("v").to_sym
-      when "bin" then [tagged.fetch("hex")].pack("H*")
-      when "opaque" then AnswersLabel.new(tagged.fetch("label"))
-      else raise ArgumentError, "malformed tagged value: #{tagged.inspect}"
+      when "bool", "float", "str" then form.fetch("v")
+      when "int" then Integer(form.fetch("v"))
+      when "sym" then form.fetch("v").to_sym
+      when "bin" then [form.fetch("hex")].pack("H*")
+      when "opaque" then AnswersLabel.new(form.fetch("label"))
+      else raise ArgumentError, "malformed tagged value: #{form.inspect}"
       end
     end
   end

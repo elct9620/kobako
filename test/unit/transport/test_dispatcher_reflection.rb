@@ -102,10 +102,10 @@ class TestDispatchReflectionRefusal < Minitest::Test
                  "a Service's own `tap` (owner = the Service) must stay reachable, not be rejected by name"
     assert_equal "tapped", own.payload
 
-    inherited = dispatch("Cfg::Theme", "tap", [])
-    assert_equal false, inherited.ok?,
+    kernel = dispatch("Cfg::Theme", "tap", [])
+    assert_equal false, kernel.ok?,
                  "`tap` owned by Kernel must be rejected as ambient reflection surface"
-    assert_equal "undefined", inherited.payload.type,
+    assert_equal "undefined", kernel.payload.type,
                  "the Kernel-owned `tap` rejection must surface as the undefined Service-method fault"
   end
 
