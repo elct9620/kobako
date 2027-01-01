@@ -594,9 +594,9 @@ where
     W: Fn(Box<dyn FileOperations>) -> F + Send + Sync + 'static,
     F: FileOperations + 'static,
 {
-    /// `found` with the entry it names handing its files through `wrap` too.
-    fn wrap_found(&self, found: Lookup) -> Lookup {
-        match found {
+    /// `lookup` with the entry it names handing its files through `wrap` too.
+    fn wrap_found(&self, lookup: Lookup) -> Lookup {
+        match lookup {
             Lookup::Found(inode) => Lookup::Found(inode.with_ops(Arc::new(Self {
                 inner: inode.ops().clone(),
                 wrap: self.wrap.clone(),
@@ -655,7 +655,7 @@ where
         let (file, created) = match self.inner.atomic_open(dentry, how)? {
             Finish::Open { file, created } => (file, created),
             Finish::NoOpen { created } => (self.inner.open(dentry, how)?, created),
-            Finish::Lookup(found) => return Ok(Finish::Lookup(self.wrap_found(found))),
+            Finish::Lookup(lookup) => return Ok(Finish::Lookup(self.wrap_found(lookup))),
             Finish::Spelled { file, name, inode } => {
                 let Lookup::Found(inode) = self.wrap_found(Lookup::Found(inode)) else {
                     unreachable!("a found entry stays found once wrapped");

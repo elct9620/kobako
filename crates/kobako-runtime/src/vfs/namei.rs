@@ -2796,8 +2796,8 @@ mod tests {
         }
 
         fn atomic_open(&self, dentry: &Dentry, _how: &OpenHow) -> Result<Finish, Errno> {
-            let found = Kstat::new(FileType::RegFile, 0);
-            dentry.add(Some(Inode::new(&found, Arc::new(self.clone()))));
+            let stat = Kstat::new(FileType::RegFile, 0);
+            dentry.add(Some(Inode::new(&stat, Arc::new(self.clone()))));
             Ok(Finish::Open {
                 file: Box::new(LacksOperations),
                 created: false,
@@ -2864,8 +2864,8 @@ mod tests {
                 self.0.2.store(true, Ordering::SeqCst);
                 return Err(Errno::NotADirectory);
             }
-            let found = Kstat::new(FileType::RegFile, 0);
-            dentry.add(Some(Inode::new(&found, Arc::new(self.clone()))));
+            let stat = Kstat::new(FileType::RegFile, 0);
+            dentry.add(Some(Inode::new(&stat, Arc::new(self.clone()))));
             Ok(Finish::Open {
                 file: Box::new(LacksOperations),
                 created: false,
@@ -2904,9 +2904,9 @@ mod tests {
 
         fn atomic_open(&self, dentry: &Dentry, how: &OpenHow) -> Result<Finish, Errno> {
             *self.0.lock().expect("unpoisoned") = Some(how.truncate);
-            let found = self.lookup(dentry)?;
-            if !how.create || !matches!(found, Lookup::Absent) {
-                return Ok(Finish::Lookup(found));
+            let lookup = self.lookup(dentry)?;
+            if !how.create || !matches!(lookup, Lookup::Absent) {
+                return Ok(Finish::Lookup(lookup));
             }
             let file = Kstat::new(FileType::RegFile, 0);
             dentry.add(Some(Inode::new(&file, Arc::new(self.clone()))));
@@ -3799,7 +3799,7 @@ mod tests {
                         Kstat::new(inode.file_type(), 0).with_identity(u64::MAX, u64::MAX);
                     Ok(Lookup::Found(Inode::new(&replaced, inode.ops().clone())))
                 }
-                found => Ok(found),
+                lookup => Ok(lookup),
             }
         }
 
@@ -3899,11 +3899,11 @@ mod tests {
             let name = dentry.name();
             let upper = name.to_uppercase();
             match self.root.vfs_lstat(&folded_path_of(dentry)) {
-                Ok(found) if upper != name => Ok(Lookup::Spelled {
+                Ok(stat) if upper != name => Ok(Lookup::Spelled {
                     name: upper,
-                    inode: Inode::new(&found, Arc::new(self.clone())),
+                    inode: Inode::new(&stat, Arc::new(self.clone())),
                 }),
-                Ok(found) => Ok(Lookup::Found(Inode::new(&found, Arc::new(self.clone())))),
+                Ok(stat) => Ok(Lookup::Found(Inode::new(&stat, Arc::new(self.clone())))),
                 Err(Errno::NotFound) => Ok(Lookup::Absent),
                 Err(err) => Err(err),
             }
@@ -3918,9 +3918,9 @@ mod tests {
 
         fn atomic_open(&self, dentry: &Dentry, how: &OpenHow) -> Result<Finish, Errno> {
             if dentry.in_lookup() {
-                let found = self.lookup(dentry)?;
-                if !how.create || !matches!(found, Lookup::Absent) {
-                    return Ok(Finish::Lookup(found));
+                let lookup = self.lookup(dentry)?;
+                if !how.create || !matches!(lookup, Lookup::Absent) {
+                    return Ok(Finish::Lookup(lookup));
                 }
             }
             if !how.create {
@@ -4719,12 +4719,12 @@ mod tests {
         let filesystem = MadeByItsHost::default();
         let made = filesystem.0.clone();
         let root = root_of(Filesystem::new(filesystem).expect("the instance must stand"));
-        let absent = super::filename_lookup(&Arc::default(), &root, "F", false).map(drop);
+        let before = super::filename_lookup(&Arc::default(), &root, "F", false).map(drop);
         made.store(true, Ordering::SeqCst);
-        let found = super::filename_lookup(&Arc::default(), &root, "f", false)
+        let after = super::filename_lookup(&Arc::default(), &root, "f", false)
             .and_then(|nd| Ok((nd.path()?.name(), nd.file_type()?)));
         assert_eq!(
-            (absent, found),
+            (before, after),
             (
                 Err(Errno::NotFound),
                 Ok(("F".to_string(), FileType::RegFile))
@@ -4939,9 +4939,9 @@ mod tests {
 
         fn atomic_open(&self, dentry: &Dentry, how: &OpenHow) -> Result<Finish, Errno> {
             if dentry.in_lookup() {
-                let found = self.lookup(dentry)?;
-                if !how.create || !matches!(found, Lookup::Absent) {
-                    return Ok(Finish::Lookup(found));
+                let lookup = self.lookup(dentry)?;
+                if !how.create || !matches!(lookup, Lookup::Absent) {
+                    return Ok(Finish::Lookup(lookup));
                 }
             }
             if !how.create {
@@ -5002,7 +5002,7 @@ mod tests {
         .expect("/data is a guest path");
         let root = Path::root(mount.mnt());
         let cred = Arc::default();
-        let found = vfs::vfs_fstatat(&cred, &root, "missing", false).err();
+        let stat_result = vfs::vfs_fstatat(&cred, &root, "missing", false).map(drop);
         let create = OpenHow {
             read: true,
             create: true,
@@ -5010,9 +5010,13 @@ mod tests {
         };
         let err = vfs::kern_path::filp_open(&cred, &root, "missing", &create).err();
         assert_eq!(
-            (found, err, calls.0.lock().map(|calls| calls.clone()).ok()),
             (
-                Some(Errno::NotFound),
+                stat_result,
+                err,
+                calls.0.lock().map(|calls| calls.clone()).ok()
+            ),
+            (
+                Err(Errno::NotFound),
                 Some(Errno::ReadOnlyFilesystem),
                 Some(Vec::new())
             ),
@@ -5173,8 +5177,8 @@ mod tests {
             if dentry.name() != "f" {
                 return Ok(Lookup::Absent);
             }
-            let found = Kstat::new(self.kind, 0);
-            Ok(Lookup::Found(Inode::new(&found, Arc::new(self.clone()))))
+            let stat = Kstat::new(self.kind, 0);
+            Ok(Lookup::Found(Inode::new(&stat, Arc::new(self.clone()))))
         }
 
         fn permission(&self, dentry: &Dentry, mask: Mask) -> Result<(), Errno> {
@@ -5195,9 +5199,9 @@ mod tests {
 
         fn atomic_open(&self, dentry: &Dentry, how: &OpenHow) -> Result<Finish, Errno> {
             if dentry.in_lookup() {
-                let found = self.lookup(dentry)?;
-                if !how.create || !matches!(found, Lookup::Absent) {
-                    return Ok(Finish::Lookup(found));
+                let lookup = self.lookup(dentry)?;
+                if !how.create || !matches!(lookup, Lookup::Absent) {
+                    return Ok(Finish::Lookup(lookup));
                 }
             }
             if !how.create {
@@ -5434,7 +5438,7 @@ mod tests {
         let root = root_of(Filesystem::new(filesystem.clone()).expect("the instance must stand"));
         filesystem.root.set(root.clone()).ok();
         let answer = crate::sched::testing::within_max_wait(|| {
-            vfs::vfs_fstatat(&Arc::default(), &root, "x", false).map(|found| found.file_type)
+            vfs::vfs_fstatat(&Arc::default(), &root, "x", false).map(|stat| stat.file_type)
         });
         assert_eq!(
             (answer, filesystem.lookups.load(Ordering::SeqCst)),
@@ -5653,8 +5657,8 @@ mod tests {
                 "f" => FileType::RegFile,
                 _ => return Ok(Lookup::Absent),
             };
-            let found = Kstat::new(kind, 0);
-            Ok(Lookup::Found(Inode::new(&found, Arc::new(Self(kind)))))
+            let stat = Kstat::new(kind, 0);
+            Ok(Lookup::Found(Inode::new(&stat, Arc::new(Self(kind)))))
         }
 
         fn get_link(&self, _dentry: &Dentry) -> Result<String, Errno> {
@@ -5721,7 +5725,7 @@ mod tests {
             Filesystem::new(GoesStaleBehindLinks::default()).expect("the instance must stand"),
         );
         assert_eq!(
-            vfs::vfs_fstatat(&Arc::default(), &root, "l0", true).map(|found| found.file_type),
+            vfs::vfs_fstatat(&Arc::default(), &root, "l0", true).map(|stat| stat.file_type),
             Ok(FileType::RegFile),
             "vfs::vfs_fstatat following thirty links to a name that answers ESTALE once must \
              count only the walk made again toward the budget of forty and reach the file, as \
@@ -5739,7 +5743,7 @@ mod tests {
             Filesystem::new(PointsNowhere(FileType::Dir)).expect("the instance must stand"),
         );
         let kind = |path: &str| {
-            vfs::vfs_fstatat(&Arc::default(), &root, path, true).map(|found| found.file_type)
+            vfs::vfs_fstatat(&Arc::default(), &root, path, true).map(|stat| stat.file_type)
         };
         assert_eq!(
             (kind("e"), kind("e/f")),

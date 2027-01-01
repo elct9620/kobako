@@ -216,9 +216,9 @@ fn broken_rules<S: Side>(sides: &mut [S], events: &[Event]) -> BTreeSet<String> 
         }
     }
     let tree = sides[0].snapshot();
-    for (path, seen) in &tree {
-        if seen.starts_with('E') || seen.contains("unreadable") {
-            broken.insert(format!("{path} is listed but answers {seen}"));
+    for (path, description) in &tree {
+        if description.starts_with('E') || description.contains("unreadable") {
+            broken.insert(format!("{path} is listed but answers {description}"));
         }
     }
     for removal in events {

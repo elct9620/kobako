@@ -47,7 +47,7 @@ impl OverlayFs {
         level: &Level,
         name: &str,
     ) -> Result<Option<(usize, LayerEntry)>, Errno> {
-        let mut found = None;
+        let mut result = None;
         let mut name = name.to_string();
         let mut layers = level.as_slice();
         while let Some((index, presence)) = topmost_presence(layers, &name)? {
@@ -55,14 +55,14 @@ impl OverlayFs {
                 return Ok(None);
             };
             let stored_name = entry.stored_name().to_string();
-            found = Some((index, entry));
+            result = Some((index, entry));
             if stored_name == name {
                 break;
             }
             name = stored_name;
             layers = &layers[..index];
         }
-        Ok(found)
+        Ok(result)
     }
 
     /// The directory `name` in `level`, from the directory `top` a Layer at `at`

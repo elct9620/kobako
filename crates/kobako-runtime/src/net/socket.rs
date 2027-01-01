@@ -882,9 +882,9 @@ pub(crate) mod testing {
     /// Wait on `poll`, a socket's or its file's, until it finds `mask`; past
     /// the longest a test waits, the test fails.
     pub(crate) fn wait_for(poll: impl Fn(Option<&mut PollTable>) -> PollMask, mask: PollMask) {
-        let found =
+        let result =
             within_max_wait(|| do_poll(|| None, |table| poll(table).contains(mask).then_some(())));
-        assert_eq!(found, Ok(Some(())), "the socket's poll must find {mask:?}");
+        assert_eq!(result, Ok(Some(())), "the socket's poll must find {mask:?}");
     }
 
     /// How many times a wait on `poll` to read woke over `quiet`, and whether
@@ -896,7 +896,7 @@ pub(crate) mod testing {
     ) -> (usize, bool) {
         let end = std::time::Instant::now() + quiet;
         let mut looks = 0;
-        let found = within_max_wait(|| {
+        let result = within_max_wait(|| {
             do_poll(
                 || Some(end),
                 |table| {
@@ -905,7 +905,7 @@ pub(crate) mod testing {
                 },
             )
         });
-        (looks, found == Ok(Some(())))
+        (looks, result == Ok(Some(())))
     }
 }
 

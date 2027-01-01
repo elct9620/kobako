@@ -430,7 +430,7 @@ mod tests {
         let waited = resolving.as_mut().poll(&mut cx).is_pending();
         drop(outer);
         let count = match resolving.as_mut().poll(&mut cx) {
-            Poll::Ready(found) => found.ok().map(|found| found.len()),
+            Poll::Ready(result) => result.ok().map(|addresses| addresses.len()),
             Poll::Pending => None,
         };
         assert_eq!(

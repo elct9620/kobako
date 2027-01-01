@@ -2031,7 +2031,7 @@ mod tests {
         assert_eq!(
             (
                 crate::vfs::filename_renameat2(&cred, &root(&from), "file", &root(&to), "file"),
-                crate::vfs::vfs_fstatat(&cred, &root(&from), "file", false).map(|found| found.size),
+                crate::vfs::vfs_fstatat(&cred, &root(&from), "file", false).map(|stat| stat.size),
             ),
             (Err(Errno::CrossesDevices), Ok(1)),
             "vfs::filename_renameat2 into a directory of another Tmpfs must answer EXDEV and \
@@ -2182,7 +2182,7 @@ mod tests {
         let names = std::rc::Rc::new(std::cell::Cell::new(None));
         super::testing::on_leave({
             let names = names.clone();
-            move || names.set(Some(file.getattr().map(|found| found.nlink)))
+            move || names.set(Some(file.getattr().map(|stat| stat.nlink)))
         });
         crate::vfs::filename_renameat2(&Arc::default(), &root, "a", &root, "b")
             .expect("the move must land");

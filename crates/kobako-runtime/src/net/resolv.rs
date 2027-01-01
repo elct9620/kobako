@@ -199,10 +199,10 @@ mod tests {
             "2001:db8::2".parse().unwrap(),
         ];
         let sorted = |local: &[IpAddr]| {
-            let mut found: Vec<IpAddr> =
+            let mut addresses: Vec<IpAddr> =
                 vec!["192.0.2.1".parse().unwrap(), "2001:db8::1".parse().unwrap()];
-            super::sort_destinations(&mut found, local);
-            found
+            super::sort_destinations(&mut addresses, local);
+            addresses
         };
         assert_eq!(
             (sorted(&v4_only), sorted(&dual)),
@@ -217,11 +217,12 @@ mod tests {
 
     #[test]
     fn localhost_resolves_to_a_loopback_address() {
-        let answer = answer_of("localhost.").map(|found| found.ok());
-        let is_loopback_only =
-            |found: &Vec<IpAddr>| !found.is_empty() && found.iter().all(IpAddr::is_loopback);
+        let answer = answer_of("localhost.").map(|result| result.ok());
+        let is_loopback_only = |addresses: &Vec<IpAddr>| {
+            !addresses.is_empty() && addresses.iter().all(IpAddr::is_loopback)
+        };
         assert!(
-            matches!(&answer, Some(Some(found)) if is_loopback_only(found)),
+            matches!(&answer, Some(Some(addresses)) if is_loopback_only(addresses)),
             "the host's resolver must answer localhost with loopback addresses only, got {answer:?}"
         );
     }
@@ -230,7 +231,7 @@ mod tests {
     fn a_name_under_invalid_answers_no_address() {
         let answer = answer_of("kobako.invalid.");
         assert!(
-            matches!(&answer, Some(Ok(found)) if found.is_empty())
+            matches!(&answer, Some(Ok(addresses)) if addresses.is_empty())
                 || matches!(answer, Some(Err(_))),
             "the host's resolver must answer a name under .invalid with no address, and answer \
              at all, got {answer:?}"

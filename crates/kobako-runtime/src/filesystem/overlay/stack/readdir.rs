@@ -73,8 +73,9 @@ impl OverlayFs {
 
     /// Whether the view shows at `name` what the Layer at `index` stores there.
     fn shows(&self, level: &Level, index: usize, name: &str) -> Result<bool, Errno> {
-        let found = self.lookup_layer(level, name)?;
-        Ok(found.is_some_and(|(at, entry)| at == index && entry.stored_name() == name))
+        Ok(self
+            .lookup_layer(level, name)?
+            .is_some_and(|(at, entry)| at == index && entry.stored_name() == name))
     }
 
     /// Each Layer's entries topmost first, a name a Layer above shows or

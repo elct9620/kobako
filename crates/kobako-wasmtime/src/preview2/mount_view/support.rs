@@ -430,32 +430,32 @@ impl InodeOperations for ChangesNothing {
 /// removed.
 #[derive(Default)]
 pub(super) struct ReusesInodes {
-    found: Mutex<Vec<Weak<dyn InodeOperations>>>,
+    dirs: Mutex<Vec<Weak<dyn InodeOperations>>>,
     removed_while_open: AtomicUsize,
 }
 
 impl ReusesInodes {
-    fn dir_kstat(&self, found: Kstat) -> Kstat {
+    fn dir_kstat(&self, stat: Kstat) -> Kstat {
         let ino = 100 + self.removed_while_open.load(Ordering::SeqCst) as u64;
-        found.with_identity(1, ino)
+        stat.with_identity(1, ino)
     }
 }
 
 impl Hook for ReusesInodes {
     fn getattr(&self, inner: &dyn InodeOperations, dentry: &Dentry) -> Result<Kstat, Errno> {
-        let found = inner.getattr(dentry)?;
+        let stat = inner.getattr(dentry)?;
         Ok(match dentry.name().as_str() {
-            "dir" => self.dir_kstat(found),
-            _ => found,
+            "dir" => self.dir_kstat(stat),
+            _ => stat,
         })
     }
 
     fn lookup(&self, inner: &dyn InodeOperations, dentry: &Dentry) -> Result<Lookup, Errno> {
         Ok(match inner.lookup(dentry)? {
             Lookup::Found(inode) if dentry.name() == "dir" => {
-                self.found.lock().unwrap().push(Arc::downgrade(inode.ops()));
-                let found = self.dir_kstat(inode.ops().getattr(dentry)?);
-                Lookup::Found(Inode::new(&found, inode.ops().clone()))
+                self.dirs.lock().unwrap().push(Arc::downgrade(inode.ops()));
+                let stat = self.dir_kstat(inode.ops().getattr(dentry)?);
+                Lookup::Found(Inode::new(&stat, inode.ops().clone()))
             }
             other => other,
         })
@@ -480,7 +480,7 @@ impl Hook for ReusesInodes {
     fn rmdir(&self, inner: &dyn InodeOperations, dentry: &Dentry) -> Result<(), Errno> {
         let result = inner.rmdir(dentry);
         let open_dirs = self
-            .found
+            .dirs
             .lock()
             .unwrap()
             .iter()
@@ -501,8 +501,8 @@ impl Hook for NamesNoIdentity {
     fn lookup(&self, inner: &dyn InodeOperations, dentry: &Dentry) -> Result<Lookup, Errno> {
         Ok(match inner.lookup(dentry)? {
             Lookup::Found(inode) => {
-                let found = inode.ops().getattr(dentry)?;
-                let bare = Kstat::new(found.file_type, found.size);
+                let stat = inode.ops().getattr(dentry)?;
+                let bare = Kstat::new(stat.file_type, stat.size);
                 Lookup::Found(Inode::new(&bare, inode.ops().clone()))
             }
             other => other,

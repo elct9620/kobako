@@ -233,14 +233,14 @@ fn is_nan(key: Value) -> bool {
 /// The value of the last pair a NaN keys, as the last member of one name is
 /// the one kept; `None` when there is none.
 fn nan_value(mrb: &Mrb, hash: RHash) -> Result<Option<Value>, Error> {
-    let mut found = None;
+    let mut result = None;
     hash.foreach(mrb, |key: Value, value: Value| {
         if is_nan(key) {
-            found = Some(value);
+            result = Some(value);
         }
         Ok(ForEach::Continue)
     })?;
-    Ok(found)
+    Ok(result)
 }
 
 /// A `String`, `Symbol`, or JSON-native scalar renders to text, as in CRuby;

@@ -361,8 +361,13 @@ fn class(call: &Call, kobako: &str, linux: &str) -> String {
     )
 }
 
-fn note(found: &mut BTreeMap<String, Difference>, class: String, calls: &[Call], detail: String) {
-    let difference = found.entry(class).or_insert_with(|| Difference {
+fn note(
+    differences: &mut BTreeMap<String, Difference>,
+    class: String,
+    calls: &[Call],
+    detail: String,
+) {
+    let difference = differences.entry(class).or_insert_with(|| Difference {
         calls: calls.to_vec(),
         detail: detail.clone(),
     });
@@ -372,8 +377,8 @@ fn note(found: &mut BTreeMap<String, Difference>, class: String, calls: &[Call],
     }
 }
 
-/// Fail unless what `found` holds is what the expected file names for `name`.
-fn assert_named(name: &str, found: &BTreeMap<String, Difference>) {
+/// Fail unless what `differences` holds is what the expected file names for `name`.
+fn assert_named(name: &str, differences: &BTreeMap<String, Difference>) {
     let expected: BTreeSet<String> = KNOWN_DIFFERENCES
         .lines()
         .filter_map(|line| line.split('#').next())
@@ -381,7 +386,7 @@ fn assert_named(name: &str, found: &BTreeMap<String, Difference>) {
         .filter_map(|line| line.strip_prefix(' '))
         .map(|line| line.trim().to_string())
         .collect();
-    let new: Vec<String> = found
+    let new: Vec<String> = differences
         .iter()
         .filter(|(class, _)| !expected.contains(*class))
         .map(|(class, difference)| {
@@ -399,7 +404,7 @@ fn assert_named(name: &str, found: &BTreeMap<String, Difference>) {
         .collect();
     let gone: Vec<&String> = expected
         .iter()
-        .filter(|class| !found.contains_key(*class))
+        .filter(|class| !differences.contains_key(*class))
         .collect();
     assert!(
         new.is_empty() && gone.is_empty(),
@@ -409,10 +414,14 @@ fn assert_named(name: &str, found: &BTreeMap<String, Difference>) {
     );
 }
 
-/// Fail unless what `found` holds is what the expected file names for `setup`,
+/// Fail unless what `differences` holds is what the expected file names for `setup`,
 /// and unless every kind of call this setup can answer ever succeeded.
-fn assert_holds(setup: Setup, found: &BTreeMap<String, Difference>, succeeded: &BTreeSet<String>) {
-    assert_named(setup.name(), found);
+fn assert_holds(
+    setup: Setup,
+    differences: &BTreeMap<String, Difference>,
+    succeeded: &BTreeSet<String>,
+) {
+    assert_named(setup.name(), differences);
     let mut owed = vec![
         "Open", "Close", "Read", "Pread", "Seek", "Fstat", "Fsync", "Readdir", "Stat",
     ];
@@ -435,21 +444,21 @@ fn assert_holds(setup: Setup, found: &BTreeMap<String, Difference>, succeeded: &
 /// Hold `setup` to Linux over `runs` sequences of at most `longest` calls.
 fn holds(setup: Setup, runs: u64, longest: u64) {
     let paths = setup.paths();
-    let Some((found, succeeded)) = compare(setup, runs, |rng| {
+    let Some((differences, succeeded)) = compare(setup, runs, |rng| {
         let length = 1 + rng.random_below(longest);
         (0..length).map(|_| rng.call(&paths)).collect()
     }) else {
         return;
     };
-    assert_holds(setup, &found, &succeeded);
+    assert_holds(setup, &differences, &succeeded);
 }
 
 /// Hold one file of `setup`, holes and all, to Linux.
 fn holds_sparse(setup: Setup) {
-    let Some((found, _)) = compare(setup, 8_000, |rng| rng.sparse_sequence("a", 12)) else {
+    let Some((differences, _)) = compare(setup, 8_000, |rng| rng.sparse_sequence("a", 12)) else {
         return;
     };
-    assert_named(&format!("{}-sparse", setup.name()), &found);
+    assert_named(&format!("{}-sparse", setup.name()), &differences);
 }
 
 /// Run `runs` sequences `draw` makes through `setup` and through Linux, answering
@@ -467,7 +476,7 @@ fn compare(
          crates:linux_baseline`"
     );
     setup.prepare();
-    let mut found = BTreeMap::new();
+    let mut differences = BTreeMap::new();
     let mut succeeded = BTreeSet::new();
     for seed in 1..=runs {
         let mut rng = Rng::new(seed);
@@ -479,7 +488,7 @@ fn compare(
             if ours != theirs {
                 let detail = format!("kobako={ours} linux={theirs}");
                 note(
-                    &mut found,
+                    &mut differences,
                     class(call, &ours, &theirs),
                     &sequence[..=at],
                     detail,
@@ -503,13 +512,13 @@ fn compare(
                     ours.get(path),
                     theirs.get(path)
                 );
-                note(&mut found, "Tree".to_string(), &sequence, detail);
+                note(&mut differences, "Tree".to_string(), &sequence, detail);
             }
         }
         drop((kobako, linux));
         setup.finish();
     }
-    Some((found, succeeded))
+    Some((differences, succeeded))
 }
 
 /// Hold `setup` to Linux over `rounds` of racing sequences of at most `longest`

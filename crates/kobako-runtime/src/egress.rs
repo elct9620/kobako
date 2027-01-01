@@ -526,8 +526,8 @@ fn holds_in_turn(first: &[u8], others: &[Cow<'_, [u8]>], segment: &[u8]) -> bool
         return false;
     };
     between.iter().all(|text| {
-        let found = (0..=rest.len()).find(|&at| rest[at..].starts_with(text));
-        found.is_some_and(|at| {
+        let position = (0..=rest.len()).find(|&at| rest[at..].starts_with(text));
+        position.is_some_and(|at| {
             rest = &rest[at + text.len()..];
             true
         })

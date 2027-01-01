@@ -1940,11 +1940,11 @@ mod tests {
         peer.shutdown(Shutdown::Write).unwrap();
         wait_for(|table| file.poll(table), PollMask::IN);
         sock.on_event(PollMask::HUP);
-        let found = file.poll(None);
+        let mask = file.poll(None);
         let mut buf = [0; 8];
         let (read, write) = (file.read(&mut buf), file.write(b"x"));
         assert_eq!(
-            (found.contains(PollMask::ERR), read, write),
+            (mask.contains(PollMask::ERR), read, write),
             (true, Ok(0), Err(Errno::BrokenPipe)),
             "a socket whose peer's FIN was read, then an event reported a hang-up its host \
              socket holds no error for, must poll ERR, read zero, and answer File::write EPIPE, \

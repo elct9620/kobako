@@ -223,7 +223,7 @@ mod linux {
             std::fs::write(path.join(stored), "x").expect("the host file must be written");
             let dir = Dir::open_ambient_dir(&path, ambient_authority())
                 .expect("the host directory must open");
-            let found = dir
+            let metadata = dir
                 .symlink_metadata(stored)
                 .expect("the host file must stand");
             let names = dir
@@ -231,7 +231,7 @@ mod linux {
                 .expect("the host directory must list")
                 .collect::<Result<Vec<_>, _>>()
                 .expect("each listed name must be read");
-            let result = stored_by_inode(&dir, names, &found);
+            let result = stored_by_inode(&dir, names, &metadata);
             assert_eq!(
                 result,
                 Err(Errno::IllegalSequence),
@@ -247,11 +247,11 @@ mod linux {
             std::fs::write(path.join("a"), "x").expect("the host file must be written");
             let dir = Dir::open_ambient_dir(&path, ambient_authority())
                 .expect("the host directory must open");
-            let found = crate::sched::testing::run_task(Some(std::time::Instant::now()), || {
+            let result = crate::sched::testing::run_task(Some(std::time::Instant::now()), || {
                 lookup_by_listing(&dir, "a")
             });
             assert_eq!(
-                found,
+                result,
                 Err(Errno::Interrupted),
                 "a Bind listing a host directory for how it spells a in a run past its deadline \
                  must answer EINTR before its next entry"

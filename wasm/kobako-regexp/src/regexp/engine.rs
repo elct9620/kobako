@@ -44,27 +44,27 @@ impl Engine {
         subject: &'t str,
         pos: usize,
     ) -> Result<Option<Captures<'t, str>>, Error> {
-        let found = self.regex.captures_from_pos(subject, pos)?;
-        let whole = found.as_ref().and_then(|captures| captures.get(0));
+        let captures = self.regex.captures_from_pos(subject, pos)?;
+        let whole = captures.as_ref().and_then(|captures| captures.get(0));
         let Some(span) = whole.map(|whole| whole.range()) else {
             return Ok(None);
         };
         match self.exact_for(subject, &span)? {
             Some(exact) => match exact.captures_from_pos(subject, span.start) {
-                Err(Error::RuntimeError(_)) => Ok(found),
+                Err(Error::RuntimeError(_)) => Ok(captures),
                 settled => settled,
             },
-            None => Ok(found),
+            None => Ok(captures),
         }
     }
 
     /// Whether `subject` has a match from `pos`.
     pub(super) fn is_match(&self, subject: &str, pos: usize) -> Result<bool, Error> {
-        let Some(found) = self.regex.find_from_pos(subject, pos)? else {
+        let Some(mat) = self.regex.find_from_pos(subject, pos)? else {
             return Ok(false);
         };
-        match self.exact_for(subject, &found.range())? {
-            Some(exact) => match exact.find_from_pos(subject, found.start()) {
+        match self.exact_for(subject, &mat.range())? {
+            Some(exact) => match exact.find_from_pos(subject, mat.start()) {
                 Err(Error::RuntimeError(_)) => Ok(true),
                 settled => Ok(settled?.is_some()),
             },

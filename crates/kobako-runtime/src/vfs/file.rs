@@ -815,8 +815,8 @@ mod tests {
         }
 
         fn lookup(&self, _dentry: &Dentry) -> Result<Lookup, Errno> {
-            let found = Kstat::new(FileType::RegFile, 0);
-            Ok(Lookup::Found(Inode::new(&found, Arc::new(Self(self.0)))))
+            let stat = Kstat::new(FileType::RegFile, 0);
+            Ok(Lookup::Found(Inode::new(&stat, Arc::new(Self(self.0)))))
         }
 
         fn open(
@@ -1035,8 +1035,8 @@ mod tests {
         }
 
         fn lookup(&self, _dentry: &Dentry) -> Result<Lookup, Errno> {
-            let found = Kstat::new(FileType::RegFile, 0);
-            Ok(Lookup::Found(Inode::new(&found, Arc::new(Self))))
+            let stat = Kstat::new(FileType::RegFile, 0);
+            Ok(Lookup::Found(Inode::new(&stat, Arc::new(Self))))
         }
     }
 
@@ -1656,8 +1656,8 @@ mod tests {
         }
 
         fn lookup(&self, _dentry: &Dentry) -> Result<Lookup, Errno> {
-            let found = Kstat::new(FileType::RegFile, 0);
-            Ok(Lookup::Found(Inode::new(&found, Arc::new(self.clone()))))
+            let stat = Kstat::new(FileType::RegFile, 0);
+            Ok(Lookup::Found(Inode::new(&stat, Arc::new(self.clone()))))
         }
 
         fn open(
@@ -1757,9 +1757,9 @@ mod tests {
         }
 
         fn lookup(&self, _dentry: &Dentry) -> Result<Lookup, Errno> {
-            let found = Kstat::new(FileType::RegFile, 0);
+            let stat = Kstat::new(FileType::RegFile, 0);
             let ops = Arc::new(Self(self.0.clone()));
-            Ok(Lookup::Found(Inode::new(&found, ops)))
+            Ok(Lookup::Found(Inode::new(&stat, ops)))
         }
 
         fn open(

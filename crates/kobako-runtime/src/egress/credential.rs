@@ -86,7 +86,7 @@ where
             .iter()
             .filter(|(name, _)| name.eq_ignore_ascii_case(header))
             .map(|(_, value)| (occurrences_of(placeholder, value), *value))
-            .filter(|(found, _)| *found > 0);
+            .filter(|(count, _)| *count > 0);
         let value = match (carrying.next(), carrying.next()) {
             (None, _) => return Ok(None),
             (Some((1, value)), None) => value,
@@ -153,10 +153,10 @@ fn position_of(part: &[u8], value: &[u8]) -> Option<usize> {
 /// How many times `part` stands in `value`, each after the last one's end.
 fn count_of(part: &[u8], value: &[u8]) -> usize {
     let mut rest = value;
-    let mut found = 0;
+    let mut count = 0;
     while let Some(at) = position_of(part, rest) {
-        found += 1;
+        count += 1;
         rest = &rest[at + part.len()..];
     }
-    found
+    count
 }

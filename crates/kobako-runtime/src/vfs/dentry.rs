@@ -681,12 +681,12 @@ impl Hashtables {
         // Declared before the lock, so an inode passed over is let go of once
         // the lock is free, as `iput` runs outside `inode_hash_lock`: the last
         // reference to one runs the Filesystem's own code.
-        let found;
+        let old;
         let mut table = self.inode_hashtable();
-        found = table.get(&identity);
+        old = table.get(&identity);
         #[cfg(test)]
         testing::found_in_use();
-        match &found {
+        match &old {
             Some(live) if live.file_type() == FileType::Dir && !live.is_deaddir() => live.clone(),
             _ => {
                 table.insert(identity, &inode);
@@ -1072,8 +1072,8 @@ mod tests {
 
         fn lookup(&self, dentry: &Dentry) -> Result<Lookup, Errno> {
             match self.root.vfs_lstat(&at(dentry)) {
-                Ok(found) => Ok(Lookup::Found(Inode::new(
-                    &found,
+                Ok(stat) => Ok(Lookup::Found(Inode::new(
+                    &stat,
                     Arc::new(Self {
                         root: self.root.clone(),
                     }),
@@ -1092,9 +1092,9 @@ mod tests {
 
         fn atomic_open(&self, dentry: &Dentry, how: &OpenHow) -> Result<Finish, Errno> {
             if dentry.in_lookup() {
-                let found = self.lookup(dentry)?;
-                if !how.create || !matches!(found, Lookup::Absent) {
-                    return Ok(Finish::Lookup(found));
+                let lookup = self.lookup(dentry)?;
+                if !how.create || !matches!(lookup, Lookup::Absent) {
+                    return Ok(Finish::Lookup(lookup));
                 }
             }
             if !how.create {
@@ -1410,7 +1410,7 @@ mod tests {
                 b.path_raw(),
                 dentries
                     .lookup(&root, "a")
-                    .is_some_and(|found| Arc::ptr_eq(&found, &b))
+                    .is_some_and(|dentry| Arc::ptr_eq(&dentry, &b))
             ),
             ("/d/b".to_string(), "/a".to_string(), true),
             "Dentries::exchange must hand each dentry the other's name, and find each by its new \
@@ -1568,9 +1568,9 @@ mod tests {
         old.mark_dead();
         super::testing::on_found(move || drop(old));
         let inode = Inode::new(&stat, Arc::new(Tmpfs::new()));
-        let found = dentries.hashtables.iget5_locked(inode.clone());
+        let result = dentries.hashtables.iget5_locked(inode.clone());
         assert_eq!(
-            (Arc::ptr_eq(&found, &inode), rx.try_recv()),
+            (Arc::ptr_eq(&result, &inode), rx.try_recv()),
             (true, Ok(true)),
             "a lookup reaching a directory made where one was removed must answer the new one, \
              and let go of the removed one only once other lookups may go on, as a Filesystem's \
