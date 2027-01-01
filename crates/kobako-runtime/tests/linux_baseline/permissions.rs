@@ -104,13 +104,18 @@ fn compare(
     mut kobako: Kobako,
     mut linux: Linux,
     differs: impl Fn(&str, &str) -> bool,
-    found: &mut BTreeMap<String, Difference>,
+    differences: &mut BTreeMap<String, Difference>,
 ) {
     for (at, call) in sequence.iter().enumerate() {
         let (theirs, ours) = (linux.run(call), kobako.run(call));
         if differs(&ours, &theirs) {
             let detail = format!("kobako={ours} linux={theirs}");
-            note(found, class(call, &ours, &theirs), &sequence[..=at], detail);
+            note(
+                differences,
+                class(call, &ours, &theirs),
+                &sequence[..=at],
+                detail,
+            );
             return;
         }
     }
@@ -128,7 +133,7 @@ fn a_policy_answers_as_the_same_rules_under_landlock() {
     let setup = Setup::Bind;
     setup.prepare();
     let paths = setup.paths();
-    let mut found = BTreeMap::new();
+    let mut differences = BTreeMap::new();
     for seed in 1..=15_000 {
         let (root, kobako_dir) = (setup.dir("linux"), setup.dir("kobako"));
         seed_directory(&kobako_dir);
@@ -137,18 +142,24 @@ fn a_policy_answers_as_the_same_rules_under_landlock() {
         let kobako = Kobako::with_policy(filesystem, Arc::new(WritesBeneathD));
         let linux = Linux::new(&root, false);
         let calls = sequence(seed, 30, &paths);
-        let found = &mut found;
+        let differences = &mut differences;
         thread::scope(|scope| {
             scope
                 .spawn(|| {
                     restrict_as_writes_beneath_d(&root, &kobako_dir);
-                    compare(&calls, kobako, linux, |ours, theirs| ours != theirs, found);
+                    compare(
+                        &calls,
+                        kobako,
+                        linux,
+                        |ours, theirs| ours != theirs,
+                        differences,
+                    );
                 })
                 .join()
                 .expect("a sequence must not panic");
         });
     }
-    assert_named("policy", &found);
+    assert_named("policy", &differences);
 }
 
 /// A tree another user meets refused in each way a mode refuses: a directory it
@@ -200,14 +211,14 @@ fn a_bind_refuses_another_user_as_its_host_does() {
     setup.prepare();
     fs::set_permissions(BASE, fs::Permissions::from_mode(0o755)).expect("the mode must be set");
     let paths = PERMISSION_PATHS.map(str::to_string);
-    let mut found = BTreeMap::new();
+    let mut differences = BTreeMap::new();
     for seed in 1..=12_000 {
         let (root, kobako_dir) = (setup.dir("linux"), setup.dir("kobako"));
         seed_permissions(&kobako_dir);
         seed_permissions(&root);
         let filesystem = Filesystem::new(bind(&kobako_dir)).expect("the instance must stand");
         let calls = sequence(seed, 20, &paths);
-        let found = &mut found;
+        let differences = &mut differences;
         thread::scope(|scope| {
             scope
                 .spawn(|| {
@@ -223,11 +234,11 @@ fn a_bind_refuses_another_user_as_its_host_does() {
                     }
                     let kobako = Kobako::new(filesystem, Access::ReadWrite, false);
                     let linux = Linux::new(&root, false);
-                    compare(&calls, kobako, linux, one_succeeded, found);
+                    compare(&calls, kobako, linux, one_succeeded, differences);
                 })
                 .join()
                 .expect("a sequence must not panic");
         });
     }
-    assert_named("another-user", &found);
+    assert_named("another-user", &differences);
 }

@@ -997,7 +997,7 @@ mod tests {
                 let view = kern_path(Arc::new(overlay));
                 view.vfs_mkdir(&format!("{deep}/made"))?;
                 view.vfs_lstat(&format!("{deep}/made"))
-                    .map(|found| found.file_type)
+                    .map(|stat| stat.file_type)
             })
             .expect("the thread must start")
             .join()
@@ -1468,7 +1468,7 @@ mod tests {
         assert_eq!(
             (
                 names(&overlay, ""),
-                overlay.vfs_lstat("device").map(|found| found.file_type)
+                overlay.vfs_lstat("device").map(|stat| stat.file_type)
             ),
             (vec!["device".to_string()], Ok(FileType::Chrdev)),
             "a character device in a lower Layer that is no Tmpfs, listed and stated through an \
@@ -1549,7 +1549,7 @@ mod tests {
                 overlay.vfs_mkdir("long"),
                 on(&upper)
                     .vfs_lstat("upper/long")
-                    .map(|found| found.file_type)
+                    .map(|stat| stat.file_type)
             ),
             (Ok(()), Ok(FileType::Dir)),
             "a directory made through an Overlay at a name a lower Layer answers ENAMETOOLONG for \
@@ -1587,12 +1587,12 @@ mod tests {
         overlay
             .vfs_mkdir("dir/made")
             .expect("the directory must be made");
-        let found = overlay.vfs_lstat("dir").expect("the directory must stand");
+        let stat = overlay.vfs_lstat("dir").expect("the directory must stand");
         let below = on(&lower)
             .vfs_lstat("dir")
             .expect("the directory must stand");
         assert_eq!(
-            (found.ino, found.dev, found.nlink, found.size),
+            (stat.ino, stat.dev, stat.nlink, stat.size),
             (below.ino, below.dev, 1, 3 * 20),
             "a directory two Layers show, stated through an Overlay, must report the lower \
              Layer's identity, one name, and the size of the upper's directory holding one entry"
@@ -2564,11 +2564,11 @@ mod tests {
             let name = dentry.name();
             let folded = fold(&name);
             match self.root.vfs_lstat(&folded_path_of(dentry)) {
-                Ok(found) if folded != name => Ok(Lookup::Spelled {
+                Ok(stat) if folded != name => Ok(Lookup::Spelled {
                     name: folded,
-                    inode: Inode::new(&found, Arc::new(self.clone())),
+                    inode: Inode::new(&stat, Arc::new(self.clone())),
                 }),
-                Ok(found) => Ok(Lookup::Found(Inode::new(&found, Arc::new(self.clone())))),
+                Ok(stat) => Ok(Lookup::Found(Inode::new(&stat, Arc::new(self.clone())))),
                 Err(Errno::NotFound) => Ok(Lookup::Absent),
                 Err(err) => Err(err),
             }
@@ -2583,9 +2583,9 @@ mod tests {
 
         fn atomic_open(&self, dentry: &Dentry, how: &OpenHow) -> Result<Finish, Errno> {
             if dentry.in_lookup() {
-                let found = self.lookup(dentry)?;
-                if !how.create || !matches!(found, Lookup::Absent) {
-                    return Ok(Finish::Lookup(found));
+                let lookup = self.lookup(dentry)?;
+                if !how.create || !matches!(lookup, Lookup::Absent) {
+                    return Ok(Finish::Lookup(lookup));
                 }
             }
             if !how.create {

@@ -138,7 +138,7 @@ impl Bind {
             identity.is_none()
                 || dir
                     .dir_metadata()
-                    .is_ok_and(|found| Identity::of(&to_kstat(&found)) == identity)
+                    .is_ok_and(|metadata| Identity::of(&to_kstat(&metadata)) == identity)
         };
         FIDS.make_room();
         let dir = walk::walk(&above, &names)?;
@@ -1047,7 +1047,9 @@ mod tests {
 
         /// When the host last changed what `path` holds.
         fn host_modified(path: &std::path::Path) -> Option<std::time::SystemTime> {
-            fs::metadata(path).and_then(|found| found.modified()).ok()
+            fs::metadata(path)
+                .and_then(|metadata| metadata.modified())
+                .ok()
         }
 
         /// A host directory holding `dir/file.txt`.
@@ -1747,7 +1749,7 @@ mod tests {
             let mut buf = [0; 5];
             assert_eq!(
                 (
-                    file.getattr().map(|found| found.size).ok(),
+                    file.getattr().map(|stat| stat.size).ok(),
                     file.pread(&mut buf, 0),
                     &buf
                 ),
@@ -1774,10 +1776,7 @@ mod tests {
             };
             vfs::filename_unlinkat(&Arc::default(), &root, "f").expect("the name must go");
             assert_eq!(
-                (
-                    file.truncate(2),
-                    file.getattr().map(|found| found.size).ok()
-                ),
+                (file.truncate(2), file.getattr().map(|stat| stat.size).ok()),
                 (Ok(()), Some(2)),
                 "a truncate of an open file on a {name} whose name was removed must size what it \
                  holds"
@@ -1805,9 +1804,9 @@ mod tests {
         assert_eq!(
             (
                 vfs::vfs_fstatat(&Arc::default(), &root, "f", true)
-                    .map(|found| found.size)
+                    .map(|stat| stat.size)
                     .ok(),
-                file.getattr().map(|found| found.size).ok()
+                file.getattr().map(|stat| stat.size).ok()
             ),
             (Some(7), Some(5)),
             "a stat of a path the host replaced under an open file must answer the new file, and \
@@ -2512,11 +2511,11 @@ mod tests {
         )
         .expect("/data is a guest path");
         let root = crate::vfs::Path::root(mount.mnt());
-        let found = crate::vfs::vfs_fstatat(&Arc::default(), &root, "searched", false);
+        let result = crate::vfs::vfs_fstatat(&Arc::default(), &root, "searched", false);
         fs::set_permissions(host.0.join("searched"), mode(0o755))
             .expect("the host directory's mode must be restored");
         assert_eq!(
-            found.map(|metadata| metadata.file_type),
+            result.map(|metadata| metadata.file_type),
             Ok(FileType::Dir),
             "vfs::vfs_fstatat of a host directory only searchable must report it, as Linux's stat \
              needs no read permission on it"
@@ -2579,12 +2578,12 @@ mod tests {
         )
         .expect("/data is a guest path");
         let root = crate::vfs::Path::root(mount.mnt());
-        let found = crate::vfs::vfs_fstatat(&Arc::default(), &root, "searched/x", false);
+        let result = crate::vfs::vfs_fstatat(&Arc::default(), &root, "searched/x", false);
         fs::set_permissions(host.0.join("searched"), mode(0o755))
             .expect("the host directory's mode must be restored");
         if enforced {
             assert_eq!(
-                found.err(),
+                result.err(),
                 Some(Errno::PermissionDenied),
                 "vfs::vfs_fstatat of a file beneath a host directory only searchable must \
                  answer EACCES, as the Bind reads the directory to spell the name"
@@ -2883,8 +2882,8 @@ mod tests {
     #[cfg(unix)]
     fn host_identity(path: &Path) -> (u64, u64) {
         use std::os::unix::fs::MetadataExt;
-        let found = fs::metadata(path).expect("the host must stat it");
-        (found.dev(), found.ino())
+        let metadata = fs::metadata(path).expect("the host must stat it");
+        (metadata.dev(), metadata.ino())
     }
 
     /// The volume serial number and file index the host gives `path`, which
@@ -2898,10 +2897,10 @@ mod tests {
             cap_std::ambient_authority(),
         )
         .expect("the host directory must open");
-        let found = parent
+        let metadata = parent
             .metadata(path.file_name().expect("the path names an entry"))
             .expect("the host must stat it");
-        (found.dev(), found.ino())
+        (metadata.dev(), metadata.ino())
     }
 
     // @behavior FS-071

@@ -338,8 +338,8 @@ impl InodeOperations for HoldsOneNote {
     fn lookup(&self, dentry: &Dentry) -> Result<Lookup, Errno> {
         Ok(match dentry.name().as_str() {
             "note.txt" => {
-                let found = Kstat::new(FileType::RegFile, self.0.len() as u64);
-                Lookup::Found(Inode::new(&found, Arc::new(OpensNote(self.0))))
+                let stat = Kstat::new(FileType::RegFile, self.0.len() as u64);
+                Lookup::Found(Inode::new(&stat, Arc::new(OpensNote(self.0))))
             }
             _ => Lookup::Absent,
         })

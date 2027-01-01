@@ -48,10 +48,10 @@ impl Receiver for Session {
         match method {
             "get" => {
                 let request = GetRequest::decode(payload).map_err(malformed)?;
-                let found = self.store.get(&self.scoped(&request.key));
+                let value = self.store.get(&self.scoped(&request.key));
                 reply(&GetResponse {
-                    found: found.is_some(),
-                    value: found.unwrap_or_default(),
+                    found: value.is_some(),
+                    value: value.unwrap_or_default(),
                 })
             }
             "put" => {

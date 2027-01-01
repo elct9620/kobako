@@ -318,7 +318,7 @@ fn a_server_answers_both_questions() {
         ))
     });
     assert_eq!(
-        wait_for(ask(conf_of(vec![server]), "app.test".into())).map(|found| found.ok()),
+        wait_for(ask(conf_of(vec![server]), "app.test".into())).map(|result| result.ok()),
         Some(Some(vec![
             "2606:2800::1".parse().unwrap(),
             "93.184.216.34".parse().unwrap()
@@ -340,7 +340,7 @@ fn a_server_answering_one_question_gives_that_answer() {
             _ if failing == RCODE::NoError => None,
             _ => Some(reply_to(query, &[], failing, false)),
         });
-        wait_for(ask(conf_of_silent(vec![server]), "app.test".into())).map(|found| found.ok())
+        wait_for(ask(conf_of_silent(vec![server]), "app.test".into())).map(|result| result.ok())
     };
     let a_only = Some(Some(vec!["93.184.216.34".parse().unwrap()]));
     assert_eq!(
@@ -365,7 +365,7 @@ fn a_question_lost_once_is_asked_again_alone() {
         _ => Some(reply_to(query, &[], RCODE::NoError, false)),
     });
     assert_eq!(
-        wait_for(ask(conf_of_silent(vec![server]), "app.test".into())).map(|found| found.ok()),
+        wait_for(ask(conf_of_silent(vec![server]), "app.test".into())).map(|result| result.ok()),
         Some(Some(vec!["93.184.216.34".parse().unwrap()])),
         "a server whose A reply is lost once must be asked for A again alone, as glibc's \
          send_dg resends in single-request mode, and its answer taken"
@@ -387,7 +387,7 @@ fn a_silent_server_gives_way_to_the_next() {
             conf_of_silent(vec![silent, answering]),
             "app.test".into()
         ))
-        .map(|found| found.ok()),
+        .map(|result| result.ok()),
         Some(Some(vec!["93.184.216.34".parse().unwrap()])),
         "a server silent past the timeout must give way to the next one in resolv.conf"
     );
@@ -471,7 +471,7 @@ fn a_truncated_reply_is_asked_again_over_tcp() {
         }
     });
     assert_eq!(
-        wait_for(ask(conf_of(vec![addr]), "app.test".into())).map(|found| found.ok()),
+        wait_for(ask(conf_of(vec![addr]), "app.test".into())).map(|result| result.ok()),
         Some(Some(vec!["93.184.216.34".parse().unwrap()])),
         "a reply truncated over UDP must be asked again over TCP, and its answer taken"
     );
