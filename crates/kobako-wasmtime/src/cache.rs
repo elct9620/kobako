@@ -184,13 +184,13 @@ impl Drop for TickedStore {
 /// `SetupError::GuestBinaryNotFound`, the common state of a fresh clone
 /// before `rake compile`.
 pub(crate) fn load_compiled(path: &Path) -> Result<Component, SetupError> {
-    if let Some(compiled) = COMPILED_CACHE
+    if let Some(component) = COMPILED_CACHE
         .lock()
         .expect("compiled cache mutex poisoned")
         .get(path)
         .cloned()
     {
-        return Ok(compiled);
+        return Ok(component);
     }
 
     if !path.exists() {
@@ -216,21 +216,22 @@ pub(crate) fn load_compiled(path: &Path) -> Result<Component, SetupError> {
     let binary = componentize(binary.into_owned())?;
     ensure_no_post_return(&binary)?;
     let artifact = artifact_path(engine, &binary);
-    let compiled = match artifact.as_deref().and_then(|p| load_artifact(engine, p)) {
-        Some(compiled) => compiled,
+    let component = match artifact.as_deref().and_then(|p| load_artifact(engine, p)) {
+        Some(component) => component,
         None => {
-            let compiled = Component::from_binary(engine, &binary).map_err(|e| not_compiled(&e))?;
+            let component =
+                Component::from_binary(engine, &binary).map_err(|e| not_compiled(&e))?;
             if let Some(p) = artifact.as_deref() {
-                store_artifact(&compiled, p);
+                store_artifact(&component, p);
             }
-            compiled
+            component
         }
     };
     COMPILED_CACHE
         .lock()
         .expect("compiled cache mutex poisoned")
-        .insert(path.to_path_buf(), compiled.clone());
-    Ok(compiled)
+        .insert(path.to_path_buf(), component.clone());
+    Ok(component)
 }
 
 /// Retention window for unused cache entries. A hit refreshes the
@@ -313,12 +314,12 @@ fn load_artifact(engine: &WtEngine, artifact: &Path) -> Option<Component> {
 /// cache is only an optimisation, and one leaves no temp file behind, so a
 /// full disk is not filled further. Pruning on write keeps the directory
 /// bounded across rebuilds.
-fn store_artifact(compiled: &Component, artifact: &Path) {
+fn store_artifact(component: &Component, artifact: &Path) {
     use std::io::Write as _;
     let (Some(dir), Some(name)) = (artifact.parent(), artifact.file_name()) else {
         return;
     };
-    let Ok(bytes) = compiled.serialize() else {
+    let Ok(bytes) = component.serialize() else {
         return;
     };
     if PrivateDir::create(dir).is_err() {
@@ -442,9 +443,9 @@ mod tests {
             .expect("a private directory");
         std::fs::create_dir(&artifact).expect("a directory at the artifact's name");
         let engine = load_engine().expect("an engine");
-        let compiled =
+        let component =
             Component::from_binary(engine, b"\0asm\x0d\0\x01\0").expect("an empty component");
-        store_artifact(&compiled, &artifact);
+        store_artifact(&component, &artifact);
         let left: Vec<_> = std::fs::read_dir(root.join("kobako"))
             .expect("the cache directory")
             .map(|entry| entry.expect("an entry").file_name())
@@ -464,9 +465,9 @@ mod tests {
         let root = HostDir::new("reread");
         let artifact = root.join("kobako").join("entry.cwasm");
         let engine = load_engine().expect("an engine");
-        let compiled =
+        let component =
             Component::from_binary(engine, b"\0asm\x0d\0\x01\0").expect("an empty component");
-        store_artifact(&compiled, &artifact);
+        store_artifact(&component, &artifact);
         assert_eq!(
             (
                 artifact.exists(),

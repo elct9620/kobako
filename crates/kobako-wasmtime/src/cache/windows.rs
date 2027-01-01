@@ -321,12 +321,14 @@ fn current_user() -> io::Result<User> {
     unsafe { GetTokenInformation(token, TokenUser, ptr::null_mut(), 0, &mut len) };
     let mut buf = vec![0u8; len as usize];
     // SAFETY: `buf` holds `len` bytes.
-    let filled =
-        unsafe { GetTokenInformation(token, TokenUser, buf.as_mut_ptr().cast(), len, &mut len) };
-    let result = match filled {
-        0 => Err(io::Error::last_os_error()),
-        _ => Ok(User(buf)),
-    };
+    let result =
+        if unsafe { GetTokenInformation(token, TokenUser, buf.as_mut_ptr().cast(), len, &mut len) }
+            == 0
+        {
+            Err(io::Error::last_os_error())
+        } else {
+            Ok(User(buf))
+        };
     unsafe { CloseHandle(token) };
     result
 }

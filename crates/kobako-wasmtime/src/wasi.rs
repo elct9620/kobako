@@ -133,11 +133,11 @@ pub(crate) struct Wasi {
     /// What every call through a descriptor asks first, so a Policy judges
     /// the path it stands at.
     walk_guard: WalkGuard,
-    inherited: InheritedFiles,
+    inherited_files: InheritedFiles,
     table: preview2::Table,
     /// The entry a listing handed the guest last, until a metadata hash is
     /// asked or a path walked.
-    last_listed: Option<ListedEntry>,
+    last_entry: Option<ListedEntry>,
     /// The network namespace the Invocation's Grants make, as a task reaches
     /// its own through `nsproxy->net_ns`, where every socket, lookup, and
     /// request is made; none without an egress Grant.
@@ -256,11 +256,11 @@ impl Wasi {
             None => create_pipe_files(&PipeInodeInfo::from_bytes(stdin), &opener).0,
         };
         let output_file =
-            |given: Option<std::io::PipeWriter>, capture: &Arc<PipeInodeInfo>| match given {
+            |pipe: Option<std::io::PipeWriter>, capture: &Arc<PipeInodeInfo>| match pipe {
                 Some(writer) => host_pipe_writer(writer, &opener).map_err(to_trap),
                 None => Ok(create_pipe_files(capture, &opener).1),
             };
-        let inherited = InheritedFiles::new(
+        let inherited_files = InheritedFiles::new(
             stdin_file,
             output_file(pipes.stdout, &stdout)?,
             output_file(pipes.stderr, &stderr)?,
@@ -303,9 +303,9 @@ impl Wasi {
             },
             cred,
             walk_guard,
-            inherited,
+            inherited_files,
             table,
-            last_listed: None,
+            last_entry: None,
             net_ns: None,
             open_connections: OpenConnections::new(None),
             connection_budget: ConnectionBudget::new(None),
@@ -339,13 +339,13 @@ impl Wasi {
         &mut self.table
     }
 
-    pub(crate) fn set_last_listed(&mut self, listed: ListedEntry) {
-        self.last_listed = Some(listed);
+    pub(crate) fn set_last_entry(&mut self, entry: ListedEntry) {
+        self.last_entry = Some(entry);
     }
 
     /// The entry a listing handed last, given up as it is read.
-    pub(crate) fn take_last_listed(&mut self) -> Option<ListedEntry> {
-        self.last_listed.take()
+    pub(crate) fn take_last_entry(&mut self) -> Option<ListedEntry> {
+        self.last_entry.take()
     }
 
     /// The network namespace the Invocation's Grants make; none without an
@@ -402,7 +402,10 @@ impl Wasi {
     /// The Open File of the guest's root, where it has one, shared with every
     /// view of it the guest is handed.
     pub(crate) fn root(&self) -> Option<SharedFile> {
-        self.table.get(self.inherited.root.as_ref()?).ok().cloned()
+        self.table
+            .get(self.inherited_files.root.as_ref()?)
+            .ok()
+            .cloned()
     }
 
     /// The stream standard stream `fd` stands over, 0 to 2, for another view
@@ -411,17 +414,17 @@ impl Wasi {
         match fd {
             0 => self
                 .table
-                .get(&self.inherited.stdin)
+                .get(&self.inherited_files.stdin)
                 .ok()
                 .map(|input| &input.stream),
             1 => self
                 .table
-                .get(&self.inherited.stdout)
+                .get(&self.inherited_files.stdout)
                 .ok()
                 .map(|output| &output.stream),
             2 => self
                 .table
-                .get(&self.inherited.stderr)
+                .get(&self.inherited_files.stderr)
                 .ok()
                 .map(|output| &output.stream),
             _ => None,

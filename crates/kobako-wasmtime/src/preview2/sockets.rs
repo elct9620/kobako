@@ -305,7 +305,7 @@ const MAX_DATAGRAMS: usize = 16;
 
 /// Where a socket stands for a bind, as each protocol reads its own state.
 #[derive(Clone, Copy)]
-enum BindStanding {
+enum BindState {
     Unbound,
     /// A bind or a connect is under way.
     Busy,
@@ -394,7 +394,7 @@ impl Invocation {
         Ok(self.table_mut().install(fd, resource(socket)))
     }
 
-    /// Start a bind of `sock`, standing at `standing`, to `local_address`, as
+    /// Start a bind of `sock`, which stands at `state`, to `local_address`, as
     /// both sockets' `start-bind` do in wasmtime's order, the network handle
     /// checked as it was lifted: a bind or connect under way, then any other
     /// state, then the address as WASI takes it for a socket of `family` and
@@ -405,13 +405,13 @@ impl Invocation {
         sock: &dyn ProtoOps,
         family: IpAddressFamily,
         local_address: &IpSocketAddress,
-        standing: BindStanding,
+        state: BindState,
         is_valid: fn(SocketAddr) -> bool,
     ) -> Result<(), SocketError> {
-        match standing {
-            BindStanding::Unbound => {}
-            BindStanding::Busy => return Err(ErrorCode::ConcurrencyConflict.into()),
-            BindStanding::Settled => return Err(ErrorCode::InvalidState.into()),
+        match state {
+            BindState::Unbound => {}
+            BindState::Busy => return Err(ErrorCode::ConcurrencyConflict.into()),
+            BindState::Settled => return Err(ErrorCode::InvalidState.into()),
         }
         let addr = to_socket_addr(local_address, family)
             .filter(|addr| is_valid(*addr))
@@ -568,17 +568,17 @@ impl tcp::HostTcpSocket for Invocation {
         local_address: IpSocketAddress,
     ) -> Result<(), SocketError> {
         let socket = self.tcp_mut(&this)?;
-        let standing = match socket.state {
-            TcpState::Unbound => BindStanding::Unbound,
-            state if state.is_in_progress() => BindStanding::Busy,
-            _ => BindStanding::Settled,
+        let state = match socket.state {
+            TcpState::Unbound => BindState::Unbound,
+            state if state.is_in_progress() => BindState::Busy,
+            _ => BindState::Settled,
         };
         let (sock, family) = (socket.socket.sock.clone(), socket.socket.family);
         self.start_bind(
             sock.as_ref(),
             family,
             &local_address,
-            standing,
+            state,
             is_valid_unicast_address,
         )?;
         self.tcp_mut(&this)?.state = TcpState::Binding;
@@ -912,15 +912,15 @@ impl udp::HostUdpSocket for Invocation {
         local_address: IpSocketAddress,
     ) -> Result<(), SocketError> {
         let socket = self.udp_mut(&this)?;
-        let standing = match socket.state {
-            UdpState::Unbound => BindStanding::Unbound,
-            UdpState::Binding => BindStanding::Busy,
-            _ => BindStanding::Settled,
+        let state = match socket.state {
+            UdpState::Unbound => BindState::Unbound,
+            UdpState::Binding => BindState::Busy,
+            _ => BindState::Settled,
         };
         let (sock, family) = (socket.socket.sock.clone(), socket.socket.family);
         // UDP binds any address WASI takes, as wasmtime asks UDP of its family
         // alone; the socket hooks refuse all but the implicit one.
-        self.start_bind(sock.as_ref(), family, &local_address, standing, |_| true)?;
+        self.start_bind(sock.as_ref(), family, &local_address, state, |_| true)?;
         self.udp_mut(&this)?.state = UdpState::Binding;
         Ok(())
     }
@@ -1122,13 +1122,13 @@ impl udp::HostOutgoingDatagramStream for Invocation {
     fn check_send(&mut self, this: Resource<OutgoingDatagramStream>) -> Result<u64, SocketError> {
         let socket_file = self.table_mut().get(&this)?.socket.clone();
         let events = socket_file.file().poll(None);
-        let permitted = if events.is_ready_for(PollMask::OUT) {
+        let permit = if events.is_ready_for(PollMask::OUT) {
             MAX_DATAGRAMS as u64
         } else {
             0
         };
-        *self.permit_mut(&this)? = permitted;
-        Ok(permitted)
+        *self.permit_mut(&this)? = permit;
+        Ok(permit)
     }
 
     /// The datagrams sent in order, until the queue is full; one addressed to
