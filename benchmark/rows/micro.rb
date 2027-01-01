@@ -46,15 +46,15 @@ Kobako::Bench.row(
 # preloaded entry point, each less the same step with an empty String.
 sizes = { "64b" => [64, "64 B"], "1kib" => [1024, "1 KiB"], "64kib" => [64 * 1024, "64 KiB"],
           "1mib-less-1kib" => [(1024 * 1024) - 1024, "1 MiB less 1 KiB"] }
-sizes.each do |size, (bytes, shown)|
+sizes.each do |size, (bytes, label)|
   Kobako::Bench.row(
-    id: "micro/result-#{size}", title: "A #{shown} String as the result", unit: "time added to a step",
+    id: "micro/result-#{size}", title: "A #{label} String as the result", unit: "time added to a step",
     sandbox: workloads.method(:code_mode_sandbox), step: code_mode.call("\"x\" * #{bytes}"),
     minus: { step: code_mode.call('""') }
   )
   payload = "x" * bytes
   Kobako::Bench.row(
-    id: "micro/argument-#{size}", title: "A #{shown} String as the argument", unit: "time added to a step",
+    id: "micro/argument-#{size}", title: "A #{label} String as the argument", unit: "time added to a step",
     sandbox: lambda { |rate|
       Kobako::Sandbox.new(sample_rate: rate).preload(code: "Size = ->(text) { text.bytesize }", name: :Size)
     },
@@ -68,15 +68,15 @@ end
 elements = { "integers" => ["Integers", "i", (0...1000).to_a],
              "strings" => ["8 B Strings", '"abcdefgh"', ["abcdefgh"] * 1000],
              "symbols" => ["Symbols", ":abcdefgh", [:abcdefgh] * 1000] }
-elements.each do |element, (shown, written, array)|
-  built = "list = Array.new(1000) { |i| #{written} }"
+elements.each do |element, (label, literal, array)|
+  setup = "list = Array.new(1000) { |i| #{literal} }"
   Kobako::Bench.row(
-    id: "micro/result-#{element}-1000", title: "An Array of 1000 #{shown} as the result", unit: "time added to a step",
-    sandbox: workloads.method(:code_mode_sandbox), step: code_mode.call("#{built}; list"),
-    minus: { step: code_mode.call("#{built}; nil") }
+    id: "micro/result-#{element}-1000", title: "An Array of 1000 #{label} as the result", unit: "time added to a step",
+    sandbox: workloads.method(:code_mode_sandbox), step: code_mode.call("#{setup}; list"),
+    minus: { step: code_mode.call("#{setup}; nil") }
   )
   Kobako::Bench.row(
-    id: "micro/argument-#{element}-1000", title: "An Array of 1000 #{shown} as the argument",
+    id: "micro/argument-#{element}-1000", title: "An Array of 1000 #{label} as the argument",
     unit: "time added to a step",
     sandbox: lambda { |rate|
       Kobako::Sandbox.new(sample_rate: rate).preload(code: "Size = ->(list) { list.size }", name: :Size)
@@ -104,14 +104,14 @@ Kobako::Bench.row(
 # Reading a file through a mount, again and again: after the first read
 # the path is warm.
 page = nil
-written = lambda {
+page_path = lambda {
   page ||= File.join(Dir.mktmpdir("kobako-bench-mount").tap { |dir| at_exit { FileUtils.remove_entry(dir) } },
                      "page.txt").tap { |path| File.write(path, workloads::WebFetch::PAGE) }
 }
 Kobako::Bench.row(
   id: "micro/file-read-k20", title: "Reading a mounted 4 KiB file again", unit: "time per read",
   sandbox: lambda { |rate|
-    workloads.code_mode_sandbox(rate).mount("/data", Kobako::Filesystem::Bind.new(File.dirname(written.call)))
+    workloads.code_mode_sandbox(rate).mount("/data", Kobako::Filesystem::Bind.new(File.dirname(page_path.call)))
   },
   step: code_mode.call('20.times { File.read("/data/page.txt") }'), minus: empty, per: 20
 )
@@ -120,7 +120,7 @@ Kobako::Bench.row(
 Kobako::Bench.row(
   id: "micro/file-read-policy-k20", title: "Reading a mounted 4 KiB file its policy allows", unit: "time per read",
   sandbox: lambda { |rate|
-    workloads.code_mode_sandbox(rate).mount("/data", Kobako::Filesystem::Bind.new(File.dirname(written.call))) do
+    workloads.code_mode_sandbox(rate).mount("/data", Kobako::Filesystem::Bind.new(File.dirname(page_path.call))) do
       |path, _access| path.start_with?("/data/")
     end
   },
@@ -136,12 +136,12 @@ connect = lambda { |server|
 Kobako::Bench.row(
   id: "micro/connect-k40", title: "A TCP connection through an egress entry", unit: "time per connection",
   sandbox: lambda { |rate|
-    server = loopback.shared
+    server = loopback.instance
     workloads.code_mode_sandbox(rate).egress(:loopback) do |net|
       net.endpoint(server.address, port: server.port, protocol: :tcp, addresses: [:local])
     end
   },
-  step: ->(sandbox) { workloads.code_mode_eval(sandbox, connect.call(loopback.shared)) }, minus: empty, per: 40
+  step: ->(sandbox) { workloads.code_mode_eval(sandbox, connect.call(loopback.instance)) }, minus: empty, per: 40
 )
 
 Kobako::Bench.row(

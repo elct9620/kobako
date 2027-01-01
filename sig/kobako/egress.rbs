@@ -2,9 +2,9 @@ module Kobako
   module Egress
     type protocol = :http | :tcp | :udp
 
-    UNWRITTEN: Object
+    NOT_GIVEN: Object
 
-    def self.normalize_endpoint: (untyped host, untyped port, Hash[Symbol, untyped] written) ->
+    def self.normalize_endpoint: (untyped host, untyped port, Hash[Symbol, untyped] options) ->
       [String, Integer, protocol, Array[Symbol | String | IPAddr], Array[HttpRule]]
 
     def self.normalize_rule: (bool allow, untyped method, untyped path) -> [bool, String?, String]

@@ -27,19 +27,19 @@ module Kobako
       # +call+ does it once and answers its value, +time+ answers the mean
       # seconds of its calls, warmed and sampled as a reference is.
       Work = Data.define(:target, :name, :arguments) do
-        def call = Parent.shared.ask("call" => [target, name, *arguments])
+        def call = Parent.instance.ask("call" => [target, name, *arguments])
 
         def time(steps)
-          Parent.shared.ask("call" => [target, name, *arguments], "steps" => steps,
-                            "warmup" => Measure::WARMUP, "duration" => Timing.run_duration)
+          Parent.instance.ask("call" => [target, name, *arguments], "steps" => steps,
+                              "warmup" => Measure::WARMUP, "duration" => Timing.run_duration)
         end
 
         def to_proc = ->(*) { call }
       end
 
       # The Parent this process started, starting it on first use.
-      def self.shared
-        @shared ||= new.tap { |parent| at_exit { parent.stop } }
+      def self.instance
+        @instance ||= new.tap { |parent| at_exit { parent.stop } }
       end
 
       # The reference work running Kobako::Bench::+target+.+name+ with
@@ -62,13 +62,13 @@ module Kobako
       def self.answer(request)
         target, name, *arguments = request["call"]
         work = ->(*) { Bench.const_get(target).public_send(name, *arguments) }
-        { "value" => request["steps"] ? sampled(request, &work) : work.call }
+        { "value" => request["steps"] ? mean_time(request, &work) : work.call }
       rescue StandardError => e
         { "error" => "#{e.class}: #{e.message}" }
       end
 
       # The mean seconds of +work+'s calls, warmed and sampled as +request+ asks.
-      def self.sampled(request, &work)
+      def self.mean_time(request, &work)
         Timing.run_duration = request["duration"]
         request["warmup"].times(&work)
         Timing.mean(Timing.sample(request["steps"], &work))

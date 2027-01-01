@@ -12,8 +12,8 @@ require_relative "support/soak/container"
 SOAK_LOGS = ENV.fetch("SOAK_LOGS", File.join(Soak::ROOT, "tmp", "soak", "host")).freeze
 
 def soak_paths(args)
-  named = [args[:files], *args.extras].compact.flat_map(&:split)
-  named.empty? ? Soak.changed(ENV.fetch("SOAK_BASE", "origin/main")) : named
+  paths = [args[:files], *args.extras].compact.flat_map(&:split)
+  paths.empty? ? Soak.changed_files(ENV.fetch("SOAK_BASE", "origin/main")) : paths
 end
 
 def soak_report(outcome)
@@ -56,7 +56,7 @@ namespace :test do
     # short by default, as the remote closes a push's connection left idle.
     desc "Soak what a push changed on this host for SOAK_BUDGET seconds, holding only for a failure"
     task :push do
-      paths = Soak.changed(ENV.fetch("SOAK_BASE", "origin/main"))
+      paths = Soak.changed_files(ENV.fetch("SOAK_BASE", "origin/main"))
       outcome = soak_here(paths, Float(ENV.fetch("SOAK_BUDGET", "30")))
       abort "[soak] a test failed under load" unless outcome.nil? || outcome.failures.empty?
     end

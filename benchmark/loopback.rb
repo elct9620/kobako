@@ -83,8 +83,8 @@ module Kobako
       attr_reader :address, :port
 
       # The server of +kind+ this process started, starting it on first use.
-      def self.shared(kind = :reply)
-        (@shared ||= {})[kind] ||= new(kind).tap { |server| at_exit { server.stop } }
+      def self.instance(kind = :reply)
+        (@instances ||= {})[kind] ||= new(kind).tap { |server| at_exit { server.stop } }
       end
 
       def initialize(kind = :reply)

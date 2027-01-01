@@ -7,6 +7,6 @@ set -euo pipefail
 
 cd "$(git rev-parse --show-toplevel)"
 
-ruby -r ./tasks/support/soak -e 'exit(Soak.tests_among?(Soak.changed("origin/main")) ? 1 : 0)' && exit 0
+ruby -r ./tasks/support/soak -e 'exit(Soak.tests_among?(Soak.changed_files("origin/main")) ? 1 : 0)' && exit 0
 
 exec bundle exec rake test:soak:push

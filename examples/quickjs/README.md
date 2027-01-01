@@ -52,7 +52,7 @@ A bound path becomes nested objects, as mini_racer's `attach("math.adder", ...)`
 | `bind("Shop::Catalog", obj)` | `Shop.Catalog.find("apple")` |
 | a returned object (a Handle) | a proxy: `product.price()` |
 | a Service taking `&blk` | a trailing function: `each((name, price) => ...)` |
-| a Service taking keywords | `priced.callKwargs({ over: 40 })` |
+| a Service taking keywords | `names.callKwargs({ price_over: 40 })` |
 | Symbol, Hash key | string |
 | Symbol, sent from JavaScript | `Symbol("asc")` |
 | Integer, Float | number; an integral number returns as an Integer |

@@ -20,7 +20,7 @@ module Kobako
       # +quantities+ are the row's declared Row::Quantity values by name,
       # none for a timed row.
       def of(samples, quantities = {})
-        return reported(samples, quantities) unless quantities.empty?
+        return quantity_summary(samples, quantities) unless quantities.empty?
 
         values = [*QUANTITIES, *PERCENTILES].to_h { |key| [key, samples.map { |sample| sample[key] }] }
         {
@@ -32,7 +32,7 @@ module Kobako
         }
       end
 
-      def reported(samples, quantities)
+      def quantity_summary(samples, quantities)
         values = samples.map { |sample| sample["quantities"] }
         {
           "quantities" => read(values, quantities),
@@ -60,16 +60,16 @@ module Kobako
       # The counts' spread when they were read, the time's otherwise: the
       # interquartile range over the median.
       def spread(values)
-        counted = values.values_at("instructions", "allocations")
-        judged = counted.all? { |series| series.none?(&:nil?) } ? counted : [values["time"]]
-        judged.map { |series| dispersion(series) }.max
+        counts = values.values_at("instructions", "allocations")
+        basis = counts.all? { |series| series.none?(&:nil?) } ? counts : [values["time"]]
+        basis.map { |series| dispersion(series) }.max
       end
 
       def segments(samples)
-        recorded = samples.filter_map { |sample| sample["segments"] }
-        return if recorded.empty?
+        entries = samples.filter_map { |sample| sample["segments"] }
+        return if entries.empty?
 
-        recorded.first.keys.to_h { |key| [key, median(recorded.map { |segments| segments[key] })] }
+        entries.first.keys.to_h { |key| [key, median(entries.map { |segments| segments[key] })] }
       end
 
       def median(series) = series.none?(&:nil?) ? quantile(series, 0.5) : nil
@@ -86,10 +86,10 @@ module Kobako
 
       # The +fraction+ quantile of +series+, interpolated between ranks.
       def quantile(series, fraction)
-        sorted = series.sort
-        rank = fraction * (sorted.size - 1)
-        low = sorted[rank.floor]
-        low + ((sorted[rank.ceil] - low) * (rank - rank.floor))
+        sorted_series = series.sort
+        rank = fraction * (sorted_series.size - 1)
+        low = sorted_series[rank.floor]
+        low + ((sorted_series[rank.ceil] - low) * (rank - rank.floor))
       end
     end
   end

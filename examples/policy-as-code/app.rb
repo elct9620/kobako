@@ -142,16 +142,16 @@ module PolicyAsCode
       @network = Kobako::Network::Mock.new
       @network.resolve("api.example.com", to: ADDRESS)
       @requests = Queue.new
-      @served = []
+      @threads = []
       spare
     end
 
     # Keep one pair waiting for the next dial, once the last one was taken.
     def spare
-      return if @served.size > @network.dialed_addresses.size
+      return if @threads.size > @network.dialed_addresses.size
 
       peer = @network.pair(ADDRESS, 80)
-      @served << Thread.new { answer(peer) }
+      @threads << Thread.new { answer(peer) }
     end
 
     private

@@ -32,7 +32,7 @@ impl Session {
         self.store.count_under(&self.prefix)
     }
 
-    fn scoped(&self, key: &[u8]) -> Vec<u8> {
+    fn prefixed_key(&self, key: &[u8]) -> Vec<u8> {
         [self.prefix.as_slice(), key].concat()
     }
 }
@@ -47,16 +47,18 @@ impl Receiver for Session {
     ) -> Result<OkMessage, Fault> {
         match method {
             "get" => {
-                let request = GetRequest::decode(payload).map_err(malformed)?;
-                let value = self.store.get(&self.scoped(&request.key));
+                let request = GetRequest::decode(payload).map_err(to_fault)?;
+                let value = self.store.get(&self.prefixed_key(&request.key));
                 reply(&GetResponse {
                     found: value.is_some(),
                     value: value.unwrap_or_default(),
                 })
             }
             "put" => {
-                let request = PutRequest::decode(payload).map_err(malformed)?;
-                let replaced = self.store.put(self.scoped(&request.key), request.value);
+                let request = PutRequest::decode(payload).map_err(to_fault)?;
+                let replaced = self
+                    .store
+                    .put(self.prefixed_key(&request.key), request.value);
                 reply(&PutResponse { replaced })
             }
             _ => Err(Fault::new(
@@ -82,7 +84,7 @@ pub fn resolve(handles: &Handles<'_>, id: u32) -> Result<Arc<Session>, Fault> {
 }
 
 /// Bytes the schema cannot read, reported as the caller's error.
-fn malformed(err: impl std::fmt::Display) -> Fault {
+fn to_fault(err: impl std::fmt::Display) -> Fault {
     Fault::new(
         FaultKind::Runtime,
         format!("a KV session received a malformed request: {err}"),

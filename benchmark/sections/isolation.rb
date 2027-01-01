@@ -67,13 +67,13 @@ module Kobako
           text: "Each session runs one step and then waits for an answer, as an agent waits for an LLM. " \
                 "Each forked child does the same. " \
                 "The value is the memory that each session does not share while all sessions wait.",
-          entries: COUNTS.map { |count| waited(count, "footprint") }, notes: []
+          entries: COUNTS.map { |count| waiting_overhead(count, "footprint") }, notes: []
         ),
         Comparison.new(
           heading: "CPU of Waiting Sessions", corner: "Sessions waiting",
           text: "The same sessions and forked children wait. " \
                 "The value is the CPU time that all of them use together in each second that they wait.",
-          entries: COUNTS.map { |count| waited(count, "cpu") },
+          entries: COUNTS.map { |count| waiting_overhead(count, "cpu") },
           notes: ["The benchmark reads the CPU time of each forked child from outside, so the child stays asleep."]
         )
       ].freeze

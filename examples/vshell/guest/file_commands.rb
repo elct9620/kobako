@@ -58,11 +58,11 @@ module Vshell
     def self.cat(args, io)
       flags, paths = Options.parse(args)
       io.each_source("cat", paths) do |_name, text|
-        io.out << (flags["n"] ? numbered(text) : text)
+        io.out << (flags["n"] ? number_lines(text) : text)
       end
     end
 
-    def self.numbered(text)
+    def self.number_lines(text)
       number = 0
       text.lines.map { |line| "#{(number += 1).to_s.rjust(6)}\t#{line}" }.join
     end

@@ -11,7 +11,7 @@ module Kobako
   # +nil+.
   class Subscribers # :nodoc:
     # A subscriber with the context it captured as a run started.
-    class Captured < Data.define(:subscriber, :context)
+    class WithContext < Data.define(:subscriber, :context)
       def emit(execution, error) = subscriber.emit(execution, error, context:)
     end
 
@@ -55,7 +55,7 @@ module Kobako
         subscribers.map do |subscriber|
           next subscriber unless subscriber.respond_to?(:capture_context)
 
-          Captured.new(subscriber, subscriber.capture_context)
+          WithContext.new(subscriber, subscriber.capture_context)
         end
       end
 

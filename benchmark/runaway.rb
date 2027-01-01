@@ -23,13 +23,14 @@ module Kobako
       # stopped, less what a run that does nothing takes.
       def overshoot(sandbox)
         empty = elapsed { sandbox.eval("nil") }
-        { "overshoot" => elapsed { stopped(Kobako::TimeoutError) { sandbox.eval("loop {}") } } - TIMEOUT - empty }
+        { "overshoot" => elapsed { assert_raises(Kobako::TimeoutError) { sandbox.eval("loop {}") } } - TIMEOUT - empty }
       end
 
       # How long a script growing without end on +sandbox+ ran before its
       # memory cap stopped it.
       def bomb(sandbox)
-        { "stop" => elapsed { stopped(Kobako::MemoryLimitError) { sandbox.eval('a = []; loop { a << "x" * 65_536 }') } } }
+        script = 'a = []; loop { a << "x" * 65_536 }'
+        { "stop" => elapsed { assert_raises(Kobako::MemoryLimitError) { sandbox.eval(script) } } }
       end
 
       # A plain-Ruby child spinning forever, killed: the time from the
@@ -46,7 +47,7 @@ module Kobako
       # The median time of a Code Mode step on +neighbour+, while a loop
       # runs on +sandbox+ when one is given.
       def neighbour(neighbour, sandbox = nil)
-        runaway = sandbox && Thread.new { stopped(Kobako::TimeoutError) { sandbox.eval("loop {}") } }
+        runaway = sandbox && Thread.new { assert_raises(Kobako::TimeoutError) { sandbox.eval("loop {}") } }
         sleep(0.01) if runaway
         steps = Array.new(NEIGHBOUR_STEPS) { elapsed { Workloads.code_mode_step(neighbour) } }
         { "step" => Summary.median(steps) }
@@ -56,7 +57,7 @@ module Kobako
 
       # Run +block+, which must raise +error+: a script that kept running
       # fails the row instead of reading as fast.
-      def stopped(error)
+      def assert_raises(error)
         yield
         raise "the runaway script was never stopped"
       rescue error

@@ -86,8 +86,8 @@ module Kobako
         fields.to_h { |name, reference| [name.to_s, Reference.new(**reference)] }
       end
 
-      def self.one_of(value, allowed, what)
-        raise ArgumentError, "unknown #{what} #{value.inspect}" unless allowed.include?(value)
+      def self.one_of(value, choices, what)
+        raise ArgumentError, "unknown #{what} #{value.inspect}" unless choices.include?(value)
       end
 
       def initialize(**fields)

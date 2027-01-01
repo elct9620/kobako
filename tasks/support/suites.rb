@@ -35,10 +35,10 @@ module Suites
   end
 
   # The rake tasks of the extra suites a change to +files+ affects.
-  def affected(files) = EXTRA.select { |suite| suite.affected_by?(files) }.map(&:task)
+  def affected_tasks(files) = EXTRA.select { |suite| suite.affected_by?(files) }.map(&:task)
 
   # The rake tasks of the extra suites with a test of their own among +files+.
-  def changed(files) = EXTRA.select { |suite| suite.changed_by?(files) }.map(&:task)
+  def changed_tasks(files) = EXTRA.select { |suite| suite.changed_by?(files) }.map(&:task)
 
   # Run every test file in +directories+, one process per available CPU. The
   # tests share process-wide state no Thread can split, as a run's GVL turns,
@@ -52,9 +52,9 @@ module Suites
   def run(directories, env: {})
     rubyopt = [ENV.fetch("RUBYOPT", nil), "-w -Ilib -Itest -I."].compact.join(" ")
     command = ["parallel_test", *directories, "--type", "test", "--suffix", '/test_\w+\.rb$']
-    selected = IO.popen({ "RUBYOPT" => rubyopt, **env }, command, err: %i[child out]) { |output| echo(output) }
+    file_count = IO.popen({ "RUBYOPT" => rubyopt, **env }, command, err: %i[child out]) { |output| echo(output) }
     raise "parallel_test exited with #{Process.last_status.exitstatus}" unless Process.last_status.success?
-    raise "parallel_test selected no test file" if selected.zero?
+    raise "parallel_test selected no test file" if file_count.zero?
   end
 
   # Print +output+ as it comes, and answer how many test files it names.

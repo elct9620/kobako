@@ -10,11 +10,11 @@ namespace :locking do
     jar = KobakoTlc.jar
     configs = Dir.glob("docs/locking/tla/*.cfg")
     outcomes = KobakoTlc.outcomes(jar, configs.to_h { |config| [config, config.sub(/\.cfg\z/, ".tla")] })
-    failed = configs.reject do |config|
+    failed_configs = configs.reject do |config|
       expected = KobakoTlc.expectation(config, %w[ok deadlock violated])
       puts "#{File.basename(config, ".cfg")}: #{outcomes[config]} (expected #{expected})"
       outcomes[config] == expected
     end
-    abort "Lock models off their expected outcome: #{failed.join(", ")}" unless failed.empty?
+    abort "Lock models off their expected outcome: #{failed_configs.join(", ")}" unless failed_configs.empty?
   end
 end

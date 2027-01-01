@@ -29,17 +29,17 @@ module Vshell
     # total after more than one.
     def self.wc(args, io)
       flags, paths = Options.parse(args)
-      shown = shown_counts(flags)
+      names = count_flags(flags)
       totals = Hash.new(0)
-      status = io.each_source("wc", paths) { |name, text| io.out.puts(count_line(counts(text, totals), shown, name)) }
-      io.out.puts(count_line(totals, shown, "total")) if paths.size > 1
+      status = io.each_source("wc", paths) { |name, text| io.out.puts(count_line(counts(text, totals), names, name)) }
+      io.out.puts(count_line(totals, names, "total")) if paths.size > 1
       status
     end
 
-    # The counts asked for, or all three when none is.
-    def self.shown_counts(flags)
-      shown = %w[l w c].select { |flag| flags[flag] }
-      shown.empty? ? %w[l w c] : shown
+    # The flags of the counts asked for, or all three when none is.
+    def self.count_flags(flags)
+      names = %w[l w c].select { |flag| flags[flag] }
+      names.empty? ? %w[l w c] : names
     end
 
     def self.counts(text, totals)
@@ -48,8 +48,8 @@ module Vshell
       counts
     end
 
-    def self.count_line(counts, shown, name)
-      (shown.map { |flag| counts[flag].to_s.rjust(7) } + [name].compact).join(" ")
+    def self.count_line(counts, count_flags, name)
+      (count_flags.map { |flag| counts[flag].to_s.rjust(7) } + [name].compact).join(" ")
     end
   end
 

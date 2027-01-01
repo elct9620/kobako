@@ -201,7 +201,7 @@ card = sandbox.eval(Dsl::CARD_SCRIPT).value
 
 # Exercise the vocabulary bound so running the example proves it: a verb no
 # host dialect defines must be refused, surfacing as a capability failure.
-unknown =
+unknown_verb_result =
   begin
     sandbox.eval(Dsl::UNKNOWN_VERB_SCRIPT)
     "NOT rejected — the host vocabulary bound is broken!"
@@ -228,4 +228,4 @@ puts "host-assembled card (one Sandbox invocation, built entirely host-side):"
 puts JSON.pretty_generate(card).gsub(/^/, "  ")
 puts
 puts "unknown verb — a method no host dialect defines:"
-puts "  marquee \"...\" : #{unknown}   # bounded by the host method set"
+puts "  marquee \"...\" : #{unknown_verb_result}   # bounded by the host method set"

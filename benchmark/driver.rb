@@ -31,7 +31,7 @@ module Kobako
 
       # What one version's workers reported over a session: the build each
       # start loaded, and each row's samples by id.
-      Collected = Struct.new(:builds, :rows) do
+      Side = Struct.new(:builds, :rows) do
         def add(output)
           builds << output["build"]
           output["rows"].each { |id, sample| (rows[id] ||= []) << sample }
@@ -55,10 +55,10 @@ module Kobako
 
       def call
         loads = [Fingerprint.load_average]
-        collected = Dir.mktmpdir("kobako-bench") { |dir| alternate(dir) }
+        sides = Dir.mktmpdir("kobako-bench") { |dir| alternate(dir) }
         loads << Fingerprint.load_average
         sources = @roots.transform_values { |root| Build.source(root) }
-        Result.build(rows, collected, loads, { "starts" => @starts, "run_duration" => @pace[:run_duration] }, sources)
+        Result.build(rows, sides, loads, { "starts" => @starts, "run_duration" => @pace[:run_duration] }, sources)
       end
 
       private
@@ -68,36 +68,36 @@ module Kobako
       def alternate(dir)
         @dir = dir
         labels = @roots.keys
-        collected = labels.to_h { |label| [label, Collected.new([], {})] }
-        @caches = @roots.to_h { |label, root| [label, primed_cache(root, label, collected[label])] }
-        @starts.times { |start| run_start(start.even? ? labels : labels.reverse, collected) }
-        collected
+        sides = labels.to_h { |label| [label, Side.new([], {})] }
+        @caches = @roots.to_h { |label, root| [label, primed_cache(root, label, sides[label])] }
+        @starts.times { |start| run_start(start.even? ? labels : labels.reverse, sides) }
+        sides
       end
 
       # One start of every worker, the versions taken in +order+.
-      def run_start(order, collected)
-        order.each { |label| run_shared(@roots[label], collected[label]) }
+      def run_start(order, sides)
+        order.each { |label| run_shared(@roots[label], sides[label]) }
         rows.select(&:alone?).product(order).each do |row, label|
-          run_alone(row, @roots[label], @caches[label], collected[label])
+          run_alone(row, @roots[label], @caches[label], sides[label])
         end
       end
 
-      def run_shared(root, collected)
-        shared = rows.reject(&:alone?).map(&:id)
-        collected.add(spawn(root, "shared", rows: shared)) unless shared.empty?
+      def run_shared(root, side)
+        ids = rows.reject(&:alone?).map(&:id)
+        side.add(spawn(root, "shared", rows: ids)) unless ids.empty?
       end
 
-      def run_alone(row, root, primed, collected)
-        cache = row.cache == :primed ? primed : Dir.mktmpdir("cache", @dir)
-        collected.add(spawn(root, "alone", rows: [row.id], cache:))
+      def run_alone(row, root, primed_cache, side)
+        cache = row.cache == :primed ? primed_cache : Dir.mktmpdir("cache", @dir)
+        side.add(spawn(root, "alone", rows: [row.id], cache:))
       end
 
       # A cache directory one worker of +label+'s version filled; that
       # worker's build is recorded too, so a session with no row still
       # names what it loaded.
-      def primed_cache(root, label, collected)
+      def primed_cache(root, label, side)
         cache = File.join(@dir, "#{label}-primed")
-        collected.add(spawn(root, "prime", cache:))
+        side.add(spawn(root, "prime", cache:))
         cache
       end
 

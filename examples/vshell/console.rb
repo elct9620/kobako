@@ -33,8 +33,8 @@ module VshellHost
     def call(text, **)
       expect_command = true
       text.scan(TOKEN).map do |token|
-        painted, expect_command = paint(token, expect_command)
-        painted
+        output, expect_command = paint(token, expect_command)
+        output
       end.join
     end
 

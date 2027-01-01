@@ -35,7 +35,7 @@ use std::collections::HashMap;
 use std::env;
 use std::path::PathBuf;
 use std::process::ExitCode;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use kobako_codec::msgpack::from_slice;
@@ -220,9 +220,7 @@ impl KvHandler {
     /// itself is still usable, and the never-fail dispatch contract
     /// outranks poisoning hygiene here.
     fn lock_store(&self) -> std::sync::MutexGuard<'_, HashMap<String, Raw>> {
-        self.store
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+        self.store.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
@@ -312,12 +310,12 @@ fn report_capture(name: &str, capture: &Capture) {
     if capture.bytes.is_empty() {
         return;
     }
-    let clipped = if capture.truncated {
+    let suffix = if capture.truncated {
         " (truncated)"
     } else {
         ""
     };
-    println!("{name}{clipped}:");
+    println!("{name}{suffix}:");
     print!("{}", String::from_utf8_lossy(&capture.bytes));
 }
 

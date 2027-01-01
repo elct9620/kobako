@@ -17,15 +17,15 @@ module Kobako
 
         spans = spans(execution.events)
         {
-          "setup" => named(spans, "sandbox:instantiate"),
-          "guest" => named(spans, "sandbox:guest"),
+          "setup" => duration_of(spans, "sandbox:instantiate"),
+          "guest" => duration_of(spans, "sandbox:guest"),
           "service" => total(spans) { |span| top_level_service?(span, spans) },
           "wait" => waits(execution.usage),
           "callback" => total(spans) { |span| CALLBACKS.include?(span[:name]) }
         }
       end
 
-      def named(spans, name) = total(spans) { |span| span[:name] == name }
+      def duration_of(spans, name) = total(spans) { |span| span[:name] == name }
 
       # Each closed span by id, with its name, parent, and duration.
       def spans(events)

@@ -13,12 +13,12 @@ module Kobako
     module Result
       module_function
 
-      # +collected+ maps each version's label to what its workers reported,
+      # +sides+ maps each version's label to what its workers reported,
       # and +method+ records how the session sampled: its starts and the
       # seconds a sample ran at least. +sources+ maps each label to the
       # digest of what its build was made from.
-      def build(rows, collected, loads, method = {}, sources = {})
-        builds = collected.transform_values { |side| one_build(side.builds) }
+      def build(rows, sides, loads, method = {}, sources = {})
+        builds = sides.transform_values { |side| one_build(side.builds) }
         refuse_one_bundle(builds)
         gated = gated?
         {
@@ -26,7 +26,7 @@ module Kobako
           "method" => method,
           "versions" => versions(builds, sources),
           "gated" => gated,
-          "rows" => rows.map { |row| merged(row, collected, gated) }
+          "rows" => rows.map { |row| merge_row(row, sides, gated) }
         }
       end
 
@@ -57,12 +57,12 @@ module Kobako
         builds.first
       end
 
-      def merged(row, collected, gated)
-        current = current_side(row, collected["current"])
-        previous = previous_side(row, collected["previous"])
+      def merge_row(row, sides, gated)
+        current = current_side(row, sides["current"])
+        previous = previous_side(row, sides["previous"])
         {
           "id" => row.id, "previous" => previous, "current" => current,
-          "references" => references(row, collected["current"].rows[row.id]),
+          "references" => references(row, sides["current"].rows[row.id]),
           "gate" => Gate.verdict(previous, current, gated:),
           "note" => Gate.note(previous, current)
         }

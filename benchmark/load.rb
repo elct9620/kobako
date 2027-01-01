@@ -43,10 +43,10 @@ module Kobako
 
       # Wait, up to +wait+ seconds, until the load is low enough.
       def settle(read, pause)
-        waited = 0
-        until quiet?(read.call) || waited >= wait
+        wait_time = 0
+        until quiet?(read.call) || wait_time >= wait
           pause.call(POLL)
-          waited += POLL
+          wait_time += POLL
         end
       end
 

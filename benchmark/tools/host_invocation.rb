@@ -29,7 +29,7 @@ Kobako::Bench.row(
   id: "host_invocation/bound-service-k64", title: "A bound Service the script never calls",
   unit: "time per Service",
   sandbox: lambda { |rate|
-    null.call(rate).tap { |bound| 64.times { |i| bound.bind("Bench::S#{i}", -> {}) } }
+    null.call(rate).tap { |sandbox| 64.times { |i| sandbox.bind("Bench::S#{i}", -> {}) } }
   },
   step: ->(sandbox) { sandbox.eval("nil") }, minus: { sandbox: null }, per: 64
 )

@@ -93,12 +93,12 @@ module Kobako
       end
 
       # +count+ waiting sessions' +quantity+ beside as many forked children.
-      def waited(count, quantity)
+      def waiting_overhead(count, quantity)
         overhead(count.to_s, "headline/h3-waiting-#{count}", "fork", quantity, against: "Forked child")
       end
 
       # The ids the readings place, so a row no reading shows can be found.
-      def placed
+      def row_ids
         READINGS.flat_map(&:tables).flat_map { |table| table.rows.values.flat_map(&:values) }.map(&:row).uniq
       end
     end

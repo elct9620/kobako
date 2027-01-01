@@ -28,7 +28,7 @@ module Kobako
       # The page for +result+. Every row in +result+ must have a place in
       # Sections.
       def render(result)
-        placed!(result["rows"])
+        ensure_placed(result["rows"])
         rows = rows(result)
         lead = ("## Summary\n\n#{summary(rows)}" if summary(rows))
         [INTRO, *lead, Environment.section(result), format(METHOD, **sampling(result)), STEP,
@@ -42,8 +42,8 @@ module Kobako
       # as the project's README quotes it.
       def quote(result, path)
         begins, ends = SUMMARY_MARKS
-        quoted = [begins, summary(rows(result)), "", conditions(result), ends].join("\n")
-        File.write(path, File.read(path).sub(/#{Regexp.escape(begins)}.*?#{Regexp.escape(ends)}/m) { quoted })
+        text = [begins, summary(rows(result)), "", conditions(result), ends].join("\n")
+        File.write(path, File.read(path).sub(/#{Regexp.escape(begins)}.*?#{Regexp.escape(ends)}/m) { text })
       end
 
       def rows(result) = result["rows"].to_h { |row| [row["id"], row] }
@@ -54,9 +54,11 @@ module Kobako
 
       def summary(rows) = TableView.summary(Sections::SUMMARY, rows)
 
-      def placed!(rows)
-        unplaced = rows.map { |row| row["id"] } - Sections.placed
-        raise ArgumentError, "no reading in benchmark/sections/ shows #{unplaced.join(", ")}" unless unplaced.empty?
+      def ensure_placed(rows)
+        unplaced_ids = rows.map { |row| row["id"] } - Sections.row_ids
+        return if unplaced_ids.empty?
+
+        raise ArgumentError, "no reading in benchmark/sections/ shows #{unplaced_ids.join(", ")}"
       end
 
       # Where the figures hold, in one sentence.

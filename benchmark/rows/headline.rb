@@ -48,18 +48,18 @@ end
 # guest thread while it waits, so the process carries as many as wait, as
 # a host expecting that many raises its limit.
 sessions = Kobako::Bench::Sessions
-waiting = { footprint: { reading: :median, unit: :bytes }, cpu: { reading: :median, unit: :seconds } }
+quantities = { footprint: { reading: :median, unit: :bytes }, cpu: { reading: :median, unit: :seconds } }
 [10, 100, 1000].each do |callers|
   Kobako::Bench.row(
     id: "headline/h3-waiting-#{callers}", title: "#{callers} sessions waiting on a model",
-    unit: "memory per session, CPU per second waited", quantities: waiting, iterations: 1,
+    unit: "memory per session, CPU per second waited", quantities:, iterations: 1,
     sandbox: lambda { |_rate|
       model = Kobako::Bench::Workloads::Model.new
       [model, sessions.model_sandbox(model)]
     },
     step: lambda { |(model, sandbox)|
-      sessions.carrying(callers) do
-        sessions.waiting(model, callers) { sandbox.eval('LLM::Model.complete("next step")') }
+      sessions.with_guest_threads(callers) do
+        sessions.waiting_cost(model, callers) { sandbox.eval('LLM::Model.complete("next step")') }
       end
     },
     references: {

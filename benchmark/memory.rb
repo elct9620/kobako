@@ -45,7 +45,7 @@ module Kobako
         Workloads.code_mode_eval(sandbox, "nil")
         GC.start
         before = Host.footprint
-        value = Workloads.code_mode_eval(sandbox, varied(bytes)).value
+        value = Workloads.code_mode_eval(sandbox, varied_string(bytes)).value
         raise "the result held #{value.bytesize} bytes, not #{bytes}" unless value.bytesize == bytes
 
         { "footprint" => Host.footprint - before }
@@ -54,7 +54,7 @@ module Kobako
       # A guest script answering +bytes+ printable bytes from a linear
       # congruential generator, written in place into a String made at its
       # full size, so it stays within the guest's 1 MiB String limit.
-      def varied(bytes)
+      def varied_string(bytes)
         "n = #{bytes}; out = \"a\" * n; x = 1; i = 0\n" \
           "while i < n\n  x = (x * 1103515245 + 12345) & 0x7fffffff\n  " \
           "out.setbyte(i, ((x >> 16) % 94) + 33)\n  i += 1\nend\n" \

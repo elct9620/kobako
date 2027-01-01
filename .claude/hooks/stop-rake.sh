@@ -47,7 +47,7 @@ stuck() {
 cd "$root"
 
 extra_suites=$(ruby -r ./tasks/support/soak -r ./tasks/support/suites \
-  -e 'puts Suites.changed(Soak.changed("origin/main"))')
+  -e 'puts Suites.changed_tasks(Soak.changed_files("origin/main"))')
 
 # A process group of its own, so the watch below reaches every process the
 # run spawns.

@@ -78,7 +78,7 @@ impl Receiver for ProtoKv {
     ) -> Result<OkMessage, Fault> {
         match method {
             "get" => {
-                let request = GetRequest::decode(payload).map_err(malformed)?;
+                let request = GetRequest::decode(payload).map_err(to_fault)?;
                 let value = self.0.get(&request.key);
                 reply(&GetResponse {
                     found: value.is_some(),
@@ -86,7 +86,7 @@ impl Receiver for ProtoKv {
                 })
             }
             "put" => {
-                let request = PutRequest::decode(payload).map_err(malformed)?;
+                let request = PutRequest::decode(payload).map_err(to_fault)?;
                 let replaced = self.0.put(request.key, request.value);
                 reply(&PutResponse { replaced })
             }
@@ -95,7 +95,7 @@ impl Receiver for ProtoKv {
             // the object crosses — the guest gets a name for it, and the
             // table is what turns that name back into the object.
             "open" => {
-                let request = OpenRequest::decode(payload).map_err(malformed)?;
+                let request = OpenRequest::decode(payload).map_err(to_fault)?;
                 let session = Session::new(self.0.clone(), request.prefix);
                 let handle = handles.alloc(Arc::new(session))?;
                 reply(&OpenResponse { handle })
@@ -103,7 +103,7 @@ impl Receiver for ProtoKv {
             // The same Handle arriving the other way: in an argument
             // rather than as the Call's target. One table answers both.
             "count" => {
-                let request = CountRequest::decode(payload).map_err(malformed)?;
+                let request = CountRequest::decode(payload).map_err(to_fault)?;
                 let session = session::resolve(handles, request.handle)?;
                 reply(&CountResponse {
                     keys: session.count() as u32,
@@ -141,7 +141,7 @@ impl Receiver for ProtoKv {
 
 /// Bytes the KV schema cannot read. A malformed payload is the caller's
 /// error to see, so it comes back as a fault rather than a panic.
-fn malformed(err: impl std::fmt::Display) -> Fault {
+fn to_fault(err: impl std::fmt::Display) -> Fault {
     Fault::new(
         FaultKind::Runtime,
         format!("MyService::KV received a malformed request: {err}"),

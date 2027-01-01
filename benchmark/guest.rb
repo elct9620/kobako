@@ -43,7 +43,7 @@ module Kobako
 
       # A script answering an Array nested +depth+ deep around a 1 KiB
       # String.
-      def nested(depth) = "value = \"x\" * 1024; #{depth}.times { value = [value] }; value"
+      def nested_array(depth) = "value = \"x\" * 1024; #{depth}.times { value = [value] }; value"
 
       # A Sandbox at sample rate +rate+ with a Service bound at each of
       # +paths+.

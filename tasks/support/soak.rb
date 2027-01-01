@@ -35,10 +35,10 @@ module Soak
 
   # The files that differ from +base+, committed or not, with the new ones
   # Git does not yet track.
-  def changed(base, root: ROOT)
-    differing = git(root, "diff", "--name-only", "--diff-filter=d", base)
-    untracked = git(root, "ls-files", "--others", "--exclude-standard")
-    (differing + untracked).uniq
+  def changed_files(base, root: ROOT)
+    diff_files = git(root, "diff", "--name-only", "--diff-filter=d", base)
+    untracked_files = git(root, "ls-files", "--others", "--exclude-standard")
+    (diff_files + untracked_files).uniq
   end
 
   def git(root, *arguments)
@@ -74,13 +74,13 @@ module Soak
 
   def rust_target(path, root)
     RUST_SOURCES.each do |pattern, manifest|
-      next unless (found = pattern.match(path))
+      next unless (match = pattern.match(path))
       # A crate that builds only a binary has no unit-test binary to repeat.
-      next unless File.exist?(File.join(root, found[:crate], "src/lib.rs"))
+      next unless File.exist?(File.join(root, match[:crate], "src/lib.rs"))
 
-      filter = rust_filter(found[:module])
-      binary = rust_test_binary(found[:package], File.join(root, manifest))
-      return Target.new(label: path, command: [binary, *filter], directory: File.join(root, found[:crate]))
+      filter = rust_filter(match[:module])
+      binary = rust_test_binary(match[:package], File.join(root, manifest))
+      return Target.new(label: path, command: [binary, *filter], directory: File.join(root, match[:crate]))
     end
     nil
   end

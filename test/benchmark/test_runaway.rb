@@ -16,7 +16,9 @@ class KobakoBenchRunawayTest < Minitest::Test
   end
 
   def test_a_script_that_was_never_stopped_fails_the_row
-    error = assert_raises(RuntimeError) { RUNAWAY.stopped(Kobako::TimeoutError) { Kobako::Sandbox.new.eval("nil") } }
+    error = assert_raises(RuntimeError) do
+      RUNAWAY.assert_raises(Kobako::TimeoutError) { Kobako::Sandbox.new.eval("nil") }
+    end
 
     assert_match(/never stopped/, error.message, "a runaway script that ended without being stopped must fail its row")
   end

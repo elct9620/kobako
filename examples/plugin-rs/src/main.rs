@@ -72,7 +72,7 @@ fn main() -> ExitCode {
     // The host state the plugin edits. The bound store is shared, so the
     // same store the plugin dispatches into outlives the invocation and
     // the edits are ordinary host state afterwards.
-    let store = Store::seeded().into_receiver();
+    let store = Store::with_welcome_note().into_receiver();
     if let Err(err) = sandbox.bind("Notes::Store", store.clone()) {
         eprintln!("cannot bind Notes::Store: {err}");
         return ExitCode::FAILURE;
@@ -199,7 +199,7 @@ struct Store {
 
 impl Store {
     /// A store pre-seeded with the note the default plugin opens.
-    fn seeded() -> Self {
+    fn with_welcome_note() -> Self {
         let welcome = Note::new("welcome", "Welcome", "Welcome to kobako!", &["greeting"]);
         let mut notes = HashMap::new();
         notes.insert(welcome.id.clone(), welcome.into_receiver());
@@ -314,8 +314,8 @@ fn dump_capture(name: &str, bytes: &[u8], truncated: bool) {
     if bytes.is_empty() {
         return;
     }
-    let clipped = if truncated { " (truncated)" } else { "" };
-    println!("{name}{clipped}:");
+    let suffix = if truncated { " (truncated)" } else { "" };
+    println!("{name}{suffix}:");
     print!("{}", String::from_utf8_lossy(bytes));
 }
 

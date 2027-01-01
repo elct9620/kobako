@@ -56,10 +56,10 @@ module KobakoReleaseWiring
   # version that +settings+ leaves to no +jsonpath+ rewrite of +path+, as
   # violation strings.
   def missing_bumps(path, content, settings)
-    bumped = toml_targets(settings, path)
+    targets = toml_targets(settings, path)
     BUMPED_TABLES.flat_map do |header, (label, jsonpath)|
       versioned_path_dependencies(content, header)
-        .reject { |name| bumped.include?(jsonpath.call(name)) }
+        .reject { |name| targets.include?(jsonpath.call(name)) }
         .map { |name| "#{path}: #{label} #{name} names a version no extra-file rewrites" }
     end
   end
@@ -145,11 +145,11 @@ module KobakoReleaseWiring
       next [] if expected.nil?
       next ["#{path}: declared as a generic extra-file but absent"] if content.nil?
 
-      found = annotated_versions(content)
-      next ["#{path}: no x-release-please-version annotation"] if found.empty?
+      versions = annotated_versions(content)
+      next ["#{path}: no x-release-please-version annotation"] if versions.empty?
 
-      found.reject { |version| version == expected }
-           .map { |version| "#{path}: annotates #{version}, manifest records #{package} at #{expected}" }
+      versions.reject { |version| version == expected }
+              .map { |version| "#{path}: annotates #{version}, manifest records #{package} at #{expected}" }
     end
   end
 

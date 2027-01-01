@@ -62,13 +62,13 @@ class KobakoBenchBaselineTest < Minitest::Test
   # holding +stored+, each ref read added to +asked+.
   def with_machine(fingerprint, stored:, asked: [])
     collect = Kobako::Bench::Fingerprint.method(:collect)
-    stored_at = BASELINE.method(:stored)
+    baseline = BASELINE.method(:baseline)
     Kobako::Bench::Fingerprint.define_singleton_method(:collect) { fingerprint }
-    BASELINE.define_singleton_method(:stored) { |ref| stored.tap { asked << ref } }
+    BASELINE.define_singleton_method(:baseline) { |ref| stored.tap { asked << ref } }
     yield
   ensure
     Kobako::Bench::Fingerprint.define_singleton_method(:collect, collect)
-    BASELINE.define_singleton_method(:stored, stored_at)
+    BASELINE.define_singleton_method(:baseline, baseline)
   end
 
   # Git's empty tree, which every repository holds, even a shallow clone
@@ -76,6 +76,6 @@ class KobakoBenchBaselineTest < Minitest::Test
   EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 
   def test_a_ref_with_no_committed_result_has_no_baseline
-    assert_nil BASELINE.stored(EMPTY_TREE), "a commit holding no result must give no previous side"
+    assert_nil BASELINE.baseline(EMPTY_TREE), "a commit holding no result must give no previous side"
   end
 end

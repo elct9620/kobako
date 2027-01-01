@@ -61,15 +61,15 @@ module CodeMode
     end
 
     def allow(host)
-      normalised = normalise(host)
-      added = @mutex.synchronize { @hosts.add?(normalised) }
-      { host: normalised, changed: !added.nil? }
+      host = normalise(host)
+      changed = @mutex.synchronize { !@hosts.add?(host).nil? }
+      { host:, changed: }
     end
 
     def disallow(host)
-      normalised = normalise(host)
-      removed = @mutex.synchronize { @hosts.delete?(normalised) }
-      { host: normalised, changed: !removed.nil? }
+      host = normalise(host)
+      changed = @mutex.synchronize { !@hosts.delete?(host).nil? }
+      { host:, changed: }
     end
 
     def allowed?(host)
@@ -226,8 +226,8 @@ module CodeMode
       execution = @sandbox.eval(code)
       { result: execution.value.inspect, stdout: execution.stdout, stderr: execution.stderr }
     rescue Kobako::SandboxError, Kobako::ServiceError, Kobako::TrapError => e
-      failed = e.execution
-      { error: "#{e.class}: #{e.message}", stdout: failed&.stdout, stderr: failed&.stderr }
+      execution = e.execution
+      { error: "#{e.class}: #{e.message}", stdout: execution&.stdout, stderr: execution&.stderr }
     end
   end
 
@@ -327,8 +327,8 @@ module CodeMode
 
       verb, rest = line.split(" ", 2)
       colour = COMMANDS.include?(verb.downcase) ? :cyan : :red
-      painted = Trace.paint(verb, colour)
-      rest ? "#{painted} #{rest}" : painted
+      text = Trace.paint(verb, colour)
+      rest ? "#{text} #{rest}" : text
     end
 
     def unknown_command(verb)

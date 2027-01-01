@@ -82,8 +82,9 @@ Kobako::Bench.row(
 [1, 64].each do |depth|
   Kobako::Bench.row(
     id: "micro/result-depth-#{depth}", title: "A 1 KiB String #{depth} Arrays deep as the result",
-    unit: "time per level", sandbox: workloads.method(:code_mode_sandbox), step: code_mode.call(guest.nested(depth)),
-    minus: { step: code_mode.call(guest.nested(0)) }, per: depth
+    unit: "time per level", sandbox: workloads.method(:code_mode_sandbox),
+    step: code_mode.call(guest.nested_array(depth)),
+    minus: { step: code_mode.call(guest.nested_array(0)) }, per: depth
   )
 end
 

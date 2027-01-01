@@ -35,14 +35,15 @@ class KobakoSuitesTest < Minitest::Test
     { "crates/kobako-runtime/src/lib.rs" => ["test:stress"], "lib/kobako/sandbox.rb" => ["test:stress"],
       "benchmark/driver.rb" => ["bench:test"], "docs/intent.md" => [], "test/e2e/test_dir_glob.rb" => [] }
       .each do |path, tasks|
-        assert_equal tasks, Suites.affected([path]), "a change to #{path} alone must run #{tasks} beside rake test"
+        assert_equal tasks, Suites.affected_tasks([path]),
+                     "a change to #{path} alone must run #{tasks} beside rake test"
       end
   end
 
   def test_only_a_suites_own_tests_count_as_changed
     { "test/stress/test_new.rb" => ["test:stress"], "test/benchmark/test_driver.rb" => ["bench:test"],
       "crates/kobako-runtime/src/lib.rs" => [], "benchmark/driver.rb" => [] }.each do |path, tasks|
-      assert_equal tasks, Suites.changed([path]),
+      assert_equal tasks, Suites.changed_tasks([path]),
                    "the end of a turn that changed #{path} alone must run #{tasks} beside rake test"
     end
   end

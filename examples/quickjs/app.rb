@@ -12,7 +12,7 @@
 #   sandbox.bind("Shop::Catalog", catalog)  ->  Shop.Catalog.find("apple")
 #   a returned Product (a Handle)           ->  product.price()
 #   a Service taking &blk                   ->  Shop.Catalog.each(p => ...)
-#   a Service taking keywords               ->  Shop.Catalog.priced.callKwargs({ over: 40 })
+#   a Service taking keywords               ->  Shop.Catalog.names.callKwargs({ price_over: 40 })
 #   a Service that raises                   ->  catch (e) { e instanceof Kobako.ServiceError }
 #   preload + run + ctx.bind                ->  function Quote(...) {...}, per-run Shop.Buyer
 #   a Mount                                 ->  fs.readFileSync / fs.writeFileSync
@@ -54,9 +54,9 @@ module Shop
     # return value, never as a yield argument.
     def each = @products.each_value.map { |product| yield product.name, product.price }
 
-    # The names priced above +over+, a keyword the guest passes through
-    # callKwargs.
-    def priced(over: 0) = @products.values.select { |product| product.price > over }.map(&:name)
+    # The names of the products whose price is over +price_over+, a keyword
+    # the guest passes through callKwargs.
+    def names(price_over: 0) = @products.values.select { |product| product.price > price_over }.map(&:name)
   end
 
   # Who a run acts for, filled per invocation through ctx.bind.
@@ -76,7 +76,7 @@ module Shop
     console.log("found", apple.name(), "at", apple.price());
 
     const prices = Shop.Catalog.each((name, price) => `${name}: ${price}`);
-    const pricey = Shop.Catalog.priced.callKwargs({ over: 40 });
+    const pricey = Shop.Catalog.names.callKwargs({ price_over: 40 });
 
     let missing;
     try {

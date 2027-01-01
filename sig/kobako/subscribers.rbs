@@ -24,11 +24,11 @@ module Kobako
 
     type subscriber = _Subscriber
 
-    class Captured < Data
+    class WithContext < Data
       attr_reader subscriber: _CapturingSubscriber
       attr_reader context: untyped
 
-      def self.new: (_CapturingSubscriber subscriber, untyped context) -> Captured
+      def self.new: (_CapturingSubscriber subscriber, untyped context) -> WithContext
 
       def emit: (Kobako::Execution? execution, Exception? error) -> void
     end
