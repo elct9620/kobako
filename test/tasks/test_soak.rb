@@ -64,10 +64,13 @@ class KobakoSoakTest < Minitest::Test
     assert_predicate outcome, :held?, "a soak whose every run passed must hold"
   end
 
+  # The run sits in a process group of its own, so it ends by itself when this
+  # test is stopped before the soak stops it.
   def test_a_test_no_run_of_which_ended_is_named
-    outcome = soak(command("sleep"), runs: 1, budget: 0.2)
+    script = "sleep #{BACKSTOP}"
+    outcome = soak(command(script), runs: 1, budget: 0.2)
 
-    assert_equal ["sleep"], outcome.unfinished, "a test still running when the time is up must be named as unfinished"
+    assert_equal [script], outcome.unfinished, "a test still running when the time is up must be named as unfinished"
     refute_predicate outcome, :held?, "a soak that saw no run of a test end must not hold"
   end
 
