@@ -124,11 +124,11 @@ class TestRuntimeArtifactCache < Minitest::Test
   # place, so the entry is still reached at the same path. Windows links a
   # directory through a junction, which needs no privilege.
   def link_cache_directory(dir, entry)
-    linked = File.join(dir, "linked")
-    File.rename(File.dirname(entry), linked)
-    return File.symlink(linked, File.dirname(entry)) unless Gem.win_platform?
+    target = File.join(dir, "linked")
+    File.rename(File.dirname(entry), target)
+    return File.symlink(target, File.dirname(entry)) unless Gem.win_platform?
 
-    assert system("cmd", "/c", "mklink", "/J", File.dirname(entry).tr("/", "\\"), linked.tr("/", "\\"),
+    assert system("cmd", "/c", "mklink", "/J", File.dirname(entry).tr("/", "\\"), target.tr("/", "\\"),
                   out: File::NULL),
            "mklink must leave a junction in the cache directory's place; its output is hidden, so rerun it " \
            "by hand to see why not"

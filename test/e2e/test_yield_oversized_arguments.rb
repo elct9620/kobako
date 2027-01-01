@@ -8,26 +8,26 @@ require "test_helper"
 class TestE2EYieldOversizedArguments < Minitest::Test
   include E2eGuestHelper
 
-  OVERSIZED = ("x" * (17 << 20)).freeze
+  OVERSIZED_STRING = ("x" * (17 << 20)).freeze
   SECRET = "s3cr3t"
 
   # A host object whose every description holds what the guest must not read.
   Credential = Struct.new(:token)
-  private_constant :OVERSIZED, :SECRET, :Credential
+  private_constant :OVERSIZED_STRING, :SECRET, :Credential
 
   # @behavior T-396
   def test_yield_arguments_past_the_message_cap_refuse_at_the_yield_site
-    seen = sandbox_yielding(OVERSIZED, rescuing: true)
-           .eval("ran = false; [Probe::Yields.call { |_| ran = true }, ran]").value
+    result = sandbox_yielding(OVERSIZED_STRING, rescuing: true)
+             .eval("ran = false; [Probe::Yields.call { |_| ran = true }, ran]").value
 
-    assert_equal [:recovered, false], seen,
+    assert_equal [:recovered, false], result,
                  "a service yielding a String past the 16 MiB message cap must be able to rescue " \
                  "Kobako::YieldValueError at its yield, the guest's block never having run"
   end
 
   # @behavior T-396
   def test_an_unrescued_yield_past_the_message_cap_is_the_services_failure
-    err = assert_raises(Kobako::ServiceError) { sandbox_yielding(OVERSIZED).eval("Probe::Yields.call { |x| x }") }
+    err = assert_raises(Kobako::ServiceError) { sandbox_yielding(OVERSIZED_STRING).eval("Probe::Yields.call { |x| x }") }
 
     assert_equal "Service yielded a value the block cannot receive: message exceeds the size limit", err.message,
                  "a service yielding a String past the 16 MiB message cap and rescuing nothing must " \

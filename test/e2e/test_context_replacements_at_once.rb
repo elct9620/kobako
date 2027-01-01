@@ -28,8 +28,8 @@ class TestE2EContextReplacementsAtOnce < Minitest::Test
 
   # @behavior MT-063
   def test_invocations_at_once_each_reach_only_the_mount_their_own_context_gave
-    shared = Kobako::Filesystem::Tmpfs.new("who.txt" => "shared")
-    sandbox = releasing_sandbox.mount("/data", shared, access: :read_write)
+    tmpfs = Kobako::Filesystem::Tmpfs.new("who.txt" => "shared")
+    sandbox = releasing_sandbox.mount("/data", tmpfs, access: :read_write)
 
     assert_equal expected_views, at_once { |tenant, round| read_own_mount(sandbox, tenant, round) },
                  "invocations at once on one shared Sandbox, each with its own ctx.mount, must each read and " \

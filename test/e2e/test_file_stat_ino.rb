@@ -37,7 +37,7 @@ class TestE2EFileStatIno < Minitest::Test
   class VanishesAfterListing
     def initialize(inos)
       @inos = inos
-      @asked = Hash.new(0)
+      @stat_counts = Hash.new(0)
     end
 
     def open(_path, _flags) = StringIO.new(+"")
@@ -45,8 +45,8 @@ class TestE2EFileStatIno < Minitest::Test
     def children(_path) = %w[a gone]
 
     def stat(path)
-      @asked[path] += 1
-      raise Errno::ENOENT, path if path == "gone" && @asked[path] > 1
+      @stat_counts[path] += 1
+      raise Errno::ENOENT, path if path == "gone" && @stat_counts[path] > 1
 
       Stat.new(directory: path.empty?, size: 0, dev: 7, ino: @inos.fetch(path))
     end
@@ -84,10 +84,11 @@ class TestE2EFileStatIno < Minitest::Test
   # collapse half of them into one, and these would not agree with preview1's.
   # @behavior FL-046
   def test_an_inode_number_is_read_whole
-    handed, read = readings_of_many_entries
+    guest_inos, script_inos = readings_of_many_entries
 
-    assert_operator handed.max, :>=, 2**63, "a 64-bit hash must reach past mruby's 63-bit Integer"
-    assert_equal handed, read, "File::Stat#ino must read the number preview1 hands the guest, past 2**63 too"
+    assert_operator guest_inos.max, :>=, 2**63, "a 64-bit hash must reach past mruby's 63-bit Integer"
+    assert_equal guest_inos, script_inos,
+                 "File::Stat#ino must read the number preview1 hands the guest, past 2**63 too"
   end
 
   # @behavior RT-183

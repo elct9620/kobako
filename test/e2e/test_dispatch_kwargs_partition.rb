@@ -15,16 +15,16 @@ class TestE2EDispatchKwargsPartition < Minitest::Test
   def setup
     super
     @sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM)
-    @sandbox.bind("Rpc::Sink", ->(*args, **kwargs) { @captured = { args:, kwargs: } })
+    @sandbox.bind("Rpc::Sink", ->(*args, **kwargs) { @call = { args:, kwargs: } })
   end
 
   # @behavior T-059
   def test_braceless_keyword_argument_arrives_as_a_keyword_at_the_service
     @sandbox.eval('Rpc::Sink.call("u", a: 1)')
 
-    assert_equal ["u"], @captured[:args],
+    assert_equal ["u"], @call[:args],
                  "a brace-less kwarg must leave the positional args untouched"
-    assert_equal({ a: 1 }, @captured[:kwargs],
+    assert_equal({ a: 1 }, @call[:kwargs],
                  "a brace-less key: value must arrive at the Service as a keyword argument")
   end
 
@@ -32,9 +32,9 @@ class TestE2EDispatchKwargsPartition < Minitest::Test
   def test_explicit_positional_hash_stays_a_positional_argument
     @sandbox.eval('Rpc::Sink.call("u", {a: 1})')
 
-    assert_equal ["u", { a: 1 }], @captured[:args],
+    assert_equal ["u", { a: 1 }], @call[:args],
                  "an explicit {...} Hash literal must stay positional, never fold into kwargs"
-    assert_equal({}, @captured[:kwargs],
+    assert_equal({}, @call[:kwargs],
                  "no brace-less keyword must reach the Service with empty kwargs, even with a trailing Hash")
   end
 
@@ -42,9 +42,9 @@ class TestE2EDispatchKwargsPartition < Minitest::Test
   def test_positional_hash_and_braceless_keyword_stay_in_disjoint_buckets
     @sandbox.eval('Rpc::Sink.call("u", {a: 1}, b: 2)')
 
-    assert_equal ["u", { a: 1 }], @captured[:args],
+    assert_equal ["u", { a: 1 }], @call[:args],
                  "with both present, the explicit Hash stays positional and does not absorb the keyword"
-    assert_equal({ b: 2 }, @captured[:kwargs],
+    assert_equal({ b: 2 }, @call[:kwargs],
                  "with both present, the brace-less keyword stays in kwargs and ignores the positional Hash")
   end
 
@@ -52,9 +52,9 @@ class TestE2EDispatchKwargsPartition < Minitest::Test
   def test_double_splat_hash_arrives_as_keyword_arguments
     @sandbox.eval('opts = {a: 1}; Rpc::Sink.call("u", **opts)')
 
-    assert_equal ["u"], @captured[:args],
+    assert_equal ["u"], @call[:args],
                  "a ** double-splat must leave the positional args untouched"
-    assert_equal({ a: 1 }, @captured[:kwargs],
+    assert_equal({ a: 1 }, @call[:kwargs],
                  "a ** double-splat of a Hash must arrive at the Service as keyword arguments")
   end
 
@@ -62,9 +62,9 @@ class TestE2EDispatchKwargsPartition < Minitest::Test
   def test_empty_double_splat_produces_no_keyword_arguments
     @sandbox.eval('Rpc::Sink.call("u", **{})')
 
-    assert_equal ["u"], @captured[:args],
+    assert_equal ["u"], @call[:args],
                  "an empty ** double-splat must not manufacture a positional argument"
-    assert_equal({}, @captured[:kwargs],
+    assert_equal({}, @call[:kwargs],
                  "an empty ** double-splat must reach the Service with empty kwargs")
   end
 
@@ -72,9 +72,9 @@ class TestE2EDispatchKwargsPartition < Minitest::Test
   def test_hash_valued_keyword_stays_a_keyword_with_its_hash_value
     @sandbox.eval('Rpc::Sink.call("u", data: {n: 1})')
 
-    assert_equal ["u"], @captured[:args],
+    assert_equal ["u"], @call[:args],
                  "a keyword whose value is a Hash must not leak into the positional args"
-    assert_equal({ data: { n: 1 } }, @captured[:kwargs],
+    assert_equal({ data: { n: 1 } }, @call[:kwargs],
                  "a Hash-valued keyword must arrive as a keyword carrying its Hash value intact")
   end
 
@@ -82,9 +82,9 @@ class TestE2EDispatchKwargsPartition < Minitest::Test
   def test_empty_positional_hash_stays_a_positional_argument
     @sandbox.eval('Rpc::Sink.call("u", {})')
 
-    assert_equal ["u", {}], @captured[:args],
+    assert_equal ["u", {}], @call[:args],
                  "an empty {} Hash literal must stay a positional argument, not vanish into kwargs"
-    assert_equal({}, @captured[:kwargs],
+    assert_equal({}, @call[:kwargs],
                  "an empty {} positional literal must not populate kwargs")
   end
 end

@@ -20,12 +20,12 @@ class TestE2EOwnSurface < Minitest::Test
     def get = "own"
   end
 
-  module Shared
-    def shared = "mixed in"
+  module Mixin
+    def mixin = "mixed in"
   end
 
   class MixesIn
-    include Shared
+    include Mixin
 
     def own = "own"
   end
@@ -109,7 +109,7 @@ class TestE2EOwnSurface < Minitest::Test
     sandbox = sandbox_with("App::Mixed", MixesIn.new)
 
     assert_raises(Kobako::NoServiceError, "a mixed-in method through a bound object must be refused") do
-      sandbox.eval("App::Mixed.shared")
+      sandbox.eval("App::Mixed.mixin")
     end
   end
 

@@ -52,14 +52,14 @@ class TestE2ENetworkTcp < Minitest::Test
 
   # An entry playing only a policy, recording each Connection it is handed.
   class RecordsConnections
-    attr_reader :seen
+    attr_reader :connections
 
     def initialize
-      @seen = []
+      @connections = []
     end
 
     def connect?(connection)
-      @seen << connection
+      @connections << connection
       true
     end
   end
@@ -110,7 +110,7 @@ class TestE2ENetworkTcp < Minitest::Test
       loopback_sandbox(port, network: mock).egress(:audit, recorder).eval(format(PING, port:))
 
       assert_equal [Kobako::Egress::Connection.new(host: "127.0.0.1", port:, protocol: :tcp)],
-                   recorder.seen,
+                   recorder.connections,
                    "an entry's connect? must be handed a Connection naming the host, port, and :tcp the guest named"
     end
   end

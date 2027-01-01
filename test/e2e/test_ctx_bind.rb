@@ -42,10 +42,10 @@ class TestE2ECtxBind < Minitest::Test
     sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM)
     sandbox.bind("Store", AnswersFixed.new("base"))
 
-    overridden = sandbox.eval("Store.get(1)") { |ctx| ctx.bind("Store", AnswersFixed.new("override")) }.value
+    override = sandbox.eval("Store.get(1)") { |ctx| ctx.bind("Store", AnswersFixed.new("override")) }.value
     plain = sandbox.eval("Store.get(1)").value
 
-    assert_equal "override", overridden,
+    assert_equal "override", override,
                  "ctx.bind must shadow the static binding for this invocation"
     assert_equal "base", plain,
                  "the override lasts only its own invocation; the next eval sees the base binding"
@@ -67,14 +67,14 @@ class TestE2ECtxBind < Minitest::Test
   def test_a_ctx_captured_from_the_block_is_spent_afterward
     sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM)
     sandbox.bind("Store")
-    escaped = nil
+    context = nil
 
-    sandbox.eval("1") { |ctx| escaped = ctx }
+    sandbox.eval("1") { |ctx| context = ctx }
 
     assert_raises(ArgumentError,
                   "ctx.bind on a ctx whose block has returned must raise ArgumentError — the same " \
                   "API-misuse channel as an undeclared path") do
-      escaped.bind("Store", AnswersFixed.new("late"))
+      context.bind("Store", AnswersFixed.new("late"))
     end
   end
 
@@ -100,11 +100,11 @@ class TestE2ECtxBind < Minitest::Test
     ran = []
     sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM)
     sandbox.bind("Probe::Ran", -> { ran << true })
-    raised = KeyError.new("override unavailable")
+    exception = KeyError.new("override unavailable")
 
-    caught = assert_raises(KeyError) { sandbox.eval("Probe::Ran.call") { |_ctx| raise raised } }
+    error = assert_raises(KeyError) { sandbox.eval("Probe::Ran.call") { |_ctx| raise exception } }
 
-    assert_same raised, caught,
+    assert_same exception, error,
                 "an exception raised inside the #eval override block must reach the caller unchanged"
     assert_empty ran, "when the override block raises, the guest must not run"
   end

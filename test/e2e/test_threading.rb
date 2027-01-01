@@ -22,9 +22,9 @@ class TestE2EThreading < Minitest::Test
 
   # @behavior RT-065
   def test_invocations_at_once_on_one_sandbox_each_capture_only_their_own_output
-    shared = Kobako::Sandbox.new
+    sandbox = Kobako::Sandbox.new
 
-    assert_each_captures_its_own(writing_at_once { shared }, "one shared Sandbox")
+    assert_each_captures_its_own(writing_at_once { sandbox }, "one shared Sandbox")
   end
 
   # @behavior RT-065
@@ -44,9 +44,9 @@ class TestE2EThreading < Minitest::Test
 
   def assert_each_captures_its_own(executions, shape)
     executions.each_with_index do |execution, i|
-      seen = [execution.stdout, execution.stderr].map { |capture| capture.lines.map(&:chomp).uniq }
+      lines = [execution.stdout, execution.stderr].map { |capture| capture.lines.map(&:chomp).uniq }
 
-      assert_equal [["out#{i}"], ["err#{i}"]], seen,
+      assert_equal [["out#{i}"], ["err#{i}"]], lines,
                    "invocations running at once on #{shape} must each capture only what they wrote"
     end
   end

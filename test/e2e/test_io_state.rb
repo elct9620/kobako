@@ -83,9 +83,9 @@ class TestE2EIoState < Minitest::Test
 
   # @behavior IO-077
   def test_a_copy_never_writes_into_a_file_opened_under_its_number
-    taken, message, written = sandbox.eval(REOPENED_COPY_SCRIPT).value
+    taken, message, content = sandbox.eval(REOPENED_COPY_SCRIPT).value
 
-    assert_equal [true, true, ""], [taken, message.to_s.include?("kobako IO writes only to fd"), written],
+    assert_equal [true, true, ""], [taken, message.to_s.include?("kobako IO writes only to fd"), content],
                  "a write through a copy of a closed File through Sandbox#eval must be refused naming the " \
                  "descriptor constraint once a later File.open takes its number, leaving that file empty, " \
                  "as a dup'd descriptor never follows"

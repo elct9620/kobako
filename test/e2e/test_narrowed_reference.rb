@@ -17,15 +17,15 @@ class TestE2ENarrowedReference < Minitest::Test
 
   # @behavior T-238
   def test_a_reference_narrowed_to_nothing_still_travels
-    sealed = ExposesNothing.new
-    received = []
+    object = ExposesNothing.new
+    items = []
     sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM)
-    sandbox.bind("Vault::Open", -> { sealed })
-    sandbox.bind("Vault::Keep", ->(item) { received << item })
+    sandbox.bind("Vault::Open", -> { object })
+    sandbox.bind("Vault::Keep", ->(item) { items << item })
 
     answer = sandbox.eval("vault = Vault::Open.call; Vault::Keep.call(vault); vault").value
 
-    assert_equal [sealed, [sealed]], [answer, received],
+    assert_equal [object, [object]], [answer, items],
                  "an object narrowed to nothing must still be held by the guest, arrive as itself " \
                  "when passed as a dispatch argument, and return as itself through #eval"
   end

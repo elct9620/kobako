@@ -29,7 +29,7 @@ class TestE2EDelegatorEscape < Minitest::Test
 
   # A Service that answers a transparent forwarder as an ordinary value.
   class ReturnsDelegator
-    def wrapped = SimpleDelegator.new(Object.new)
+    def delegator = SimpleDelegator.new(Object.new)
   end
 
   # A marker path the guest must never cause the host to write: its presence
@@ -56,7 +56,7 @@ class TestE2EDelegatorEscape < Minitest::Test
     sandbox.bind("App::Store", ReturnsDelegator.new)
     err = assert_raises(Kobako::ServiceError,
                         "a Service answering a transparent forwarder must be refused, not minted into a Handle") do
-      sandbox.eval("App::Store.wrapped").value
+      sandbox.eval("App::Store.delegator").value
     end
     assert_match(/cannot cross as a Capability Handle/, err.message,
                  "the refusal must name the wire-representation rule, not run any forwarded method")
@@ -78,7 +78,7 @@ class TestE2EDelegatorEscape < Minitest::Test
     with_marker_path do |marker|
       sandbox = real_sandbox
       sandbox.bind("App::Store", ReturnsDelegator.new)
-      script = %(App::Store.wrapped.method_missing(:method_missing, :system, #{touch_command(marker)}))
+      script = %(App::Store.delegator.method_missing(:method_missing, :system, #{touch_command(marker)}))
       assert_raises(Kobako::ServiceError) { sandbox.eval(script).value }
       refute_path_exists(marker,
                          "a method_missing chain through a returned forwarder must run no host command")

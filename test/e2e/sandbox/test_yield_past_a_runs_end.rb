@@ -31,12 +31,12 @@ class TestE2EYieldPastARunsEnd < Minitest::Test
   TRAP = "Kobako::TrapError Sandbox#eval failed: the host abandoned the invocation"
 
   %i[hold release].each do |gvl|
-    { "raise" => "Interrupt stop", "kill" => TRAP, "throw" => TRAP }.each do |ending, raised|
+    { "raise" => "Interrupt stop", "kill" => TRAP, "throw" => TRAP }.each do |ending, error|
       # @behavior S-349
       define_method(:"test_a_service_yielding_again_after_a_#{ending}_under_#{gvl}") do
-        assert_equal raised, run_ruby(CHILD, gvl.to_s, ending),
+        assert_equal error, run_ruby(CHILD, gvl.to_s, ending),
                      "a Service whose first yield a #{ending} ends, yielding again in its ensure, must leave " \
-                     "Sandbox#eval with gvl: :#{gvl} raising: #{raised}"
+                     "Sandbox#eval with gvl: :#{gvl} raising: #{error}"
       end
     end
   end

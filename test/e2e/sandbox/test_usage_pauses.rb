@@ -39,7 +39,7 @@ class TestSandboxUsagePauses < Minitest::Test
   # sleep kept out of the cpu time from one counted in it.
   # @behavior S-268
   def test_a_guests_sleep_counts_in_the_wall_time_but_not_in_the_cpu_time
-    assert_operator paused(permissive.eval(SLEEP).usage), :>, NAP / 2,
+    assert_operator pause_of(permissive.eval(SLEEP).usage), :>, NAP / 2,
                     "a guest sleeping #{NAP} s through IO.select must leave more than half of it " \
                     "between wall_time and cpu_time"
   end
@@ -54,9 +54,9 @@ class TestSandboxUsagePauses < Minitest::Test
 
   # @behavior S-270
   def test_a_services_time_is_not_cpu_time
-    usage = napping("Host::Napper.nap").usage
+    usage = run_napper("Host::Napper.nap").usage
 
-    assert_operator paused(usage), :>=, NAP,
+    assert_operator pause_of(usage), :>=, NAP,
                     "a Service sleeping #{NAP} s must leave at least that between wall_time and cpu_time"
   end
 
@@ -68,7 +68,7 @@ class TestSandboxUsagePauses < Minitest::Test
       true
     end
 
-    assert_operator paused(sandbox.eval('File.read("/data/note.txt")').usage), :>=, NAP,
+    assert_operator pause_of(sandbox.eval('File.read("/data/note.txt")').usage), :>=, NAP,
                     "a Mount block sleeping #{NAP} s on an open must leave at least that between wall_time " \
                     "and cpu_time"
   end
@@ -76,7 +76,7 @@ class TestSandboxUsagePauses < Minitest::Test
   # @behavior S-271
   def test_a_block_a_service_yields_to_counts_in_the_cpu_time
     napper = Naps.new
-    usage = napping("Host::Napper.nap_then_yield { (1..300_000).reduce(:+) }", napper).usage
+    usage = run_napper("Host::Napper.nap_then_yield { (1..300_000).reduce(:+) }", napper).usage
 
     assert_operator usage.cpu_time, :>=, napper.block_took / 2,
                     "a block the Service yields to, computing for #{napper.block_took} s, must count in the cpu_time"
@@ -86,11 +86,11 @@ class TestSandboxUsagePauses < Minitest::Test
 
   def permissive(**) = Kobako::Sandbox.new(wasm_path: REAL_WASM, profile: :permissive, **)
 
-  def napping(script, napper = Naps.new)
+  def run_napper(script, napper = Naps.new)
     sandbox = permissive
     sandbox.bind("Host::Napper", napper)
     sandbox.eval(script)
   end
 
-  def paused(usage) = usage.wall_time - usage.cpu_time
+  def pause_of(usage) = usage.wall_time - usage.cpu_time
 end

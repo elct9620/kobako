@@ -52,12 +52,12 @@ class TestE2EMountRename < Minitest::Test
   # for everything is never asked about the change.
   # @behavior MT-028
   def test_a_block_cannot_make_a_read_only_mount_writable
-    asked = []
+    accesses = []
     sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM)
-                             .mount("/data", Kobako::Filesystem::Tmpfs.new) { |_path, access| asked << access }
+                             .mount("/data", Kobako::Filesystem::Tmpfs.new) { |_path, access| accesses << access }
     answer = sandbox.eval('begin; File.write("/data/new", "x"); rescue Errno::EROFS; :refused; end').value
 
-    assert_equal [:refused, []], [answer, asked],
+    assert_equal [:refused, []], [answer, accesses],
                  "File.write through a read-only Sandbox#mount with a block answering truthy must raise " \
                  "Errno::EROFS without asking the block about the change"
   end

@@ -21,7 +21,7 @@ class TestE2EIoAccess < Minitest::Test
 
   # Each write through an IO held to "r", then each read through one held to
   # "w", both over one file opened "r+", and what the file holds at the end.
-  WRAPPED = <<~RUBY
+  WRAP_SCRIPT = <<~RUBY
     file = File.open("/data/note.txt", "r+")
     reader = IO.new(file.fileno, "r")
     writer = IO.new(file.fileno, "w")
@@ -77,7 +77,7 @@ class TestE2EIoAccess < Minitest::Test
   def test_an_io_wrapped_with_a_mode_is_held_to_it
     expected = (["not opened for writing"] * 5) + (["not opened for reading"] * 6) + [""]
 
-    assert_equal expected, sandbox.eval(WRAPPED).value,
+    assert_equal expected, sandbox.eval(WRAP_SCRIPT).value,
                  "each write through IO.new(fd, \"r\") and each read through IO.new(fd, \"w\") must raise " \
                  "IOError though the file was opened r+, and leave the file empty"
   end

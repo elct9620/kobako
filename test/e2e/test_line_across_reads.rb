@@ -44,14 +44,14 @@ class TestE2ELineAcrossReads < Minitest::Test
 
   # @behavior FL-117
   def test_a_socket_line_ends_where_its_separator_does_across_reads
-    SOCKET_LINES.each do |separator, (prefix, sent)|
-      value = with_answering_peers(sent) do |port, mock|
+    SOCKET_LINES.each do |separator, (prefix, response)|
+      value = with_answering_peers(response) do |port, mock|
         loopback_sandbox(port, network: mock).eval(format(READ_SOCKET, port:, prefix:, separator:)).value
       end
 
-      assert_equal crubys_lines(prefix + sent, [separator]), value,
+      assert_equal crubys_lines(prefix + response, [separator]), value,
                    "readlines(#{separator.inspect}) of a socket must answer CRuby's lines where #{prefix.inspect} " \
-                   "was put back before #{sent.inspect} came"
+                   "was put back before #{response.inspect} came"
     end
   end
 

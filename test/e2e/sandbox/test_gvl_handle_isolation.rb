@@ -37,8 +37,8 @@ class TestE2EGvlHandleIsolation < Minitest::Test
 
     concurrent_rounds(method(:vault_sandbox)) { |sandbox, _tid| sandbox.eval(program).value }
       .each do |tid, rounds|
-        rounds.each do |restored|
-          assert_equal [tid] * HANDLES, restored.map(&:owner),
+        rounds.each do |tokens|
+          assert_equal [tid] * HANDLES, tokens.map(&:owner),
                        "distinct :release Sandboxes minting Handles on distinct Threads must each " \
                        "restore only their own host Tokens — a foreign owner is a cross-invocation misdelivery"
         end
@@ -66,10 +66,10 @@ class TestE2EGvlHandleIsolation < Minitest::Test
   # identity through the per-invocation ctx.bind override, must each resolve
   # only their own Tokens (shared-Sandbox shape).
   def test_release_shared_sandbox_isolates_per_eval_identity
-    shared = shared_sandbox
+    sandbox = shared_sandbox
     program = "(0...#{HANDLES}).map { Vault::Owner.call(Vault::Mint.call) }"
 
-    concurrent_rounds(->(_tid) { shared }) { |sandbox, tid| eval_with_identity(sandbox, program, tid) }
+    concurrent_rounds(->(_tid) { sandbox }) { |box, tid| eval_with_identity(box, program, tid) }
       .each do |tid, rounds|
         rounds.each do |owners|
           assert_equal [tid] * HANDLES, owners,
@@ -83,9 +83,9 @@ class TestE2EGvlHandleIsolation < Minitest::Test
   # The same isolation over #run: a preloaded entrypoint mints Handles while
   # each Thread's per-run ctx.bind supplies the identity (shared-Sandbox, #run).
   def test_release_shared_sandbox_isolates_per_run_identity
-    shared = shared_run_sandbox
+    sandbox = shared_run_sandbox
 
-    concurrent_rounds(->(_tid) { shared }) { |sandbox, tid| run_with_identity(sandbox, tid) }
+    concurrent_rounds(->(_tid) { sandbox }) { |box, tid| run_with_identity(box, tid) }
       .each do |tid, rounds|
         rounds.each do |owners|
           assert_equal [tid] * HANDLES, owners,
@@ -99,9 +99,9 @@ class TestE2EGvlHandleIsolation < Minitest::Test
   # The same isolation over #open: each Thread's process prints the owners
   # it resolved, under that invocation's ctx.bind identity.
   def test_release_shared_sandbox_isolates_per_process_identity
-    shared = shared_sandbox
+    sandbox = shared_sandbox
 
-    concurrent_rounds(->(_tid) { shared }) { |sandbox, tid| open_with_identity(sandbox, tid) }
+    concurrent_rounds(->(_tid) { sandbox }) { |box, tid| open_with_identity(box, tid) }
       .each do |tid, rounds|
         rounds.each do |owners|
           assert_equal [tid] * HANDLES, owners,

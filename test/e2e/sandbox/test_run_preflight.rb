@@ -76,11 +76,11 @@ class TestSandboxRunPreflight < Minitest::Test
 
   # @behavior S-068 S-312
   def test_a_run_refused_before_it_starts_names_its_verb_and_keeps_its_callers_cause
-    handled = RuntimeError.new("the host app's own failure")
+    host_error = RuntimeError.new("the host app's own failure")
     outside = trap_before_running
-    inside = while_handling(handled) { [trap_before_running, *traps_after_running] }
+    inside = while_handling(host_error) { [trap_before_running, *traps_after_running] }
 
-    assert_equal [["Sandbox#run failed: message exceeds the size limit", nil, nil], nil, [handled] * 3],
+    assert_equal [["Sandbox#run failed: message exceeds the size limit", nil, nil], nil, [host_error] * 3],
                  [[outside.message, outside.cause, outside.execution], inside.first.execution, inside.map(&:cause)],
                  "Sandbox#run with arguments past the 16 MiB message cap must raise a TrapError naming the verb " \
                  "and no Execution, whose cause is what the host app was handling: none outside a rescue, the " \
@@ -90,10 +90,10 @@ class TestSandboxRunPreflight < Minitest::Test
   # @behavior S-316
   def test_a_sandbox_whose_registrations_pass_the_cap_names_them_on_every_invocation
     @fixture_sandbox.preload(code: "# #{"x" * (16 << 20)}", name: :Oversized)
-    raised = Array.new(2) { assert_raises(Kobako::TrapError) { @fixture_sandbox.run(:Worker, 1) }.message }
+    messages = Array.new(2) { assert_raises(Kobako::TrapError) { @fixture_sandbox.run(:Worker, 1) }.message }
 
     assert_equal ["Sandbox#run failed: the preloaded snippets, bound Services, and flags exceed the message size " \
-                  "limit"] * 2, raised,
+                  "limit"] * 2, messages,
                  "a Sandbox whose preloaded snippets pass the 16 MiB message cap must refuse each #run naming " \
                  "what was registered, not the run's small argument"
   end

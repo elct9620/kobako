@@ -58,9 +58,9 @@ class TestE2ERubyFilesystemHostFile < Minitest::Test
 
   # Run the block as on a host whose Ruby defines no +File::NOFOLLOW+.
   def without_nofollow
-    removed = File::Constants.send(:remove_const, :NOFOLLOW) if File::Constants.const_defined?(:NOFOLLOW)
+    nofollow = File::Constants.send(:remove_const, :NOFOLLOW) if File::Constants.const_defined?(:NOFOLLOW)
     yield
   ensure
-    File::Constants.const_set(:NOFOLLOW, removed) if removed
+    File::Constants.const_set(:NOFOLLOW, nofollow) if nofollow
   end
 end

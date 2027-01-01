@@ -35,47 +35,47 @@ class TestObservabilityServiceFailures < Minitest::Test
 
   # @behavior OB-142
   def test_a_call_to_a_method_the_service_lacks_closes_with_the_class_the_guest_reads
-    rescued, exception = failure_of("Host::Store.nope")
+    guest_error, exception = failure_of("Host::Store.nope")
 
-    assert_equal ["Kobako::NoServiceError", rescued], [rescued.first, exception],
+    assert_equal ["Kobako::NoServiceError", guest_error], [guest_error.first, exception],
                  "a guest calling a method its Service lacks must close the service:call span with " \
                  "Kobako::NoServiceError and the message, as the guest rescues it"
   end
 
   # @behavior OB-142
   def test_a_call_past_the_value_budget_closes_with_the_class_the_guest_reads
-    rescued, exception = failure_of("a = Array.new(100_000); Host::Store.fetch(a, a, a)")
+    guest_error, exception = failure_of("a = Array.new(100_000); Host::Store.fetch(a, a, a)")
 
-    assert_equal ["Kobako::Transport::Error", rescued], [rescued.first, exception],
+    assert_equal ["Kobako::Transport::Error", guest_error], [guest_error.first, exception],
                  "a guest passing 300,000 values to a Service must close the service:call span with " \
                  "Kobako::Transport::Error and the message, as the guest rescues it"
   end
 
   # @behavior OB-144
   def test_an_exception_of_a_class_with_no_name_records_its_nearest_named_class
-    nested = Module.new.const_set(:Missing, Class.new(KeyError))
+    nested_class = Module.new.const_set(:Missing, Class.new(KeyError))
 
-    { "an anonymous KeyError" => Class.new(KeyError), "a KeyError under an anonymous module" => nested }
-      .each do |raised, error_class|
+    { "an anonymous KeyError" => Class.new(KeyError), "a KeyError under an anonymous module" => nested_class }
+      .each do |description, error_class|
       _, exception = failure_of("Host::Store.call", service: -> { raise error_class, "gone" })
 
       assert_equal %w[KeyError gone], exception,
-                   "a Service raising #{raised} must close its service:call span with KeyError, the nearest " \
+                   "a Service raising #{description} must close its service:call span with KeyError, the nearest " \
                    "class that has a name"
     end
   end
 
   # @behavior OB-144
   def test_an_exception_of_a_class_with_no_name_ending_the_run_names_the_root_by_its_nearest_named_class
-    emitted = []
+    executions = []
     subscriber = Object.new
-    subscriber.define_singleton_method(:emit) { |execution, *| emitted << execution }
+    subscriber.define_singleton_method(:emit) { |execution, *| executions << execution }
     sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM, sample_rate: 1.0, subscribers: [subscriber])
     sandbox.bind("Host::Stop", -> { raise Class.new(NotImplementedError), "stop" })
 
     assert_raises(NotImplementedError) { sandbox.eval("Host::Stop.call") }
     assert_equal %w[NotImplementedError stop],
-                 exit_payload_of(emitted.fetch(0).events, "sandbox:invocation")[:exception],
+                 exit_payload_of(executions.fetch(0).events, "sandbox:invocation")[:exception],
                  "a Service ending the run with an anonymous NotImplementedError must close the root span " \
                  "with NotImplementedError, the nearest class that has a name"
   end

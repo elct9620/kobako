@@ -45,11 +45,11 @@ class TestE2ENetworkHttpMalformed < Minitest::Test
     reads
   RUBY
 
-  CHUNKED = "HTTP/1.1 200 OK\r\ntransfer-encoding: chunked\r\n\r\n"
+  CHUNKED_HEAD = "HTTP/1.1 200 OK\r\ntransfer-encoding: chunked\r\n\r\n"
 
   # @behavior NW-330
   def test_a_body_that_breaks_its_chunk_framing_is_a_bad_response
-    assert_equal [BAD_RESPONSE] * 3, read("#{CHUNKED}zz\r\nabc\r\n0\r\n\r\n", TWICE),
+    assert_equal [BAD_RESPONSE] * 3, read("#{CHUNKED_HEAD}zz\r\nabc\r\n0\r\n\r\n", TWICE),
                  "Net::HTTPResponse#body, read twice, and the request around it must each raise " \
                  "Net::HTTPBadResponse for a chunk size that is no number, never the EOFError of a body cut short"
   end
@@ -77,7 +77,7 @@ class TestE2ENetworkHttpMalformed < Minitest::Test
 
   # @behavior NW-333
   def test_a_response_cruby_reads_otherwise_raises
-    responses = ["HTTP/1.1 200 OK\r\nx-a: b\r\n", "#{CHUNKED}3\r\nabc\r\n0\r\nno header\r\n\r\n",
+    responses = ["HTTP/1.1 200 OK\r\nx-a: b\r\n", "#{CHUNKED_HEAD}3\r\nabc\r\n0\r\nno header\r\n\r\n",
                  "HTTP/1.1 200 OK\r\ncontent-length: abc\r\n\r\nhi"]
 
     assert_equal ["EOFError", BAD_RESPONSE, BAD_RESPONSE], responses.map { |response| read(response) },

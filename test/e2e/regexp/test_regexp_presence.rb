@@ -28,11 +28,11 @@ class TestRegexpPresence < Minitest::Test
   # cannot slip into the guest's surface.
   # @behavior RX-221
   def test_preserved_string_methods_are_not_callable_from_guest_code
-    raised = %w[__kobako_aref(0) __kobako_aset(0,"x") __kobako_index("a") __kobako_split(",")].map do |call|
+    errors = %w[__kobako_aref(0) __kobako_aset(0,"x") __kobako_index("a") __kobako_split(",")].map do |call|
       guard_error(%("abc".#{call}), "NoMethodError")
     end
 
-    assert_equal ["NoMethodError"] * 4, raised,
+    assert_equal ["NoMethodError"] * 4, errors,
                  "a __kobako_ String alias called through eval must raise NoMethodError"
   end
 

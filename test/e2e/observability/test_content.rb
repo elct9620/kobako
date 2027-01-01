@@ -27,7 +27,7 @@ class TestObservabilityContent < Minitest::Test
     sandbox.bind("Fetch", FetchesAndYields.new)
   end
 
-  def decoded(bytes) = Kobako::Codec::Decoder.decode(bytes)
+  def decode(bytes) = Kobako::Codec::Decoder.decode(bytes)
 
   # @behavior OB-120
   def test_a_runs_content_stays_out_of_its_trace_unless_its_sandbox_records_content
@@ -44,7 +44,7 @@ class TestObservabilityContent < Minitest::Test
   def test_a_sandbox_recording_content_keeps_a_service_calls_arguments_and_result
     call, call_exit = span(sandbox(true).eval('Fetch.fetch("a")').events, "service:call")
 
-    assert_equal [[["a"], {}], 1], [decoded(call.payload.fetch(:arguments)), decoded(call_exit.payload.fetch(:result))],
+    assert_equal [[["a"], {}], 1], [decode(call.payload.fetch(:arguments)), decode(call_exit.payload.fetch(:result))],
                  "a Sandbox built with trace_content: true must record a Service call's arguments and its " \
                  "answer, each in wire bytes"
   end
@@ -53,7 +53,7 @@ class TestObservabilityContent < Minitest::Test
   def test_a_sandbox_recording_content_keeps_a_yields_arguments_and_result
     entry, exit = span(sandbox(true).eval("Fetch.each { |x| 2 }").events, "service:yield")
 
-    assert_equal [["a"], 2], [decoded(entry.payload.fetch(:arguments)), decoded(exit.payload.fetch(:result))],
+    assert_equal [["a"], 2], [decode(entry.payload.fetch(:arguments)), decode(exit.payload.fetch(:result))],
                  "a Sandbox built with trace_content: true must record what a Service yields to the guest's " \
                  "block and what the block answers, each in wire bytes"
   end
@@ -64,7 +64,7 @@ class TestObservabilityContent < Minitest::Test
     entry, exit = span(sandbox(true).eval(script).events, "sandbox:invocation")
 
     assert_equal [script, 3, "hi"],
-                 [entry.payload[:source], decoded(exit.payload.fetch(:result)), exit.payload[:stdout]],
+                 [entry.payload[:source], decode(exit.payload.fetch(:result)), exit.payload[:stdout]],
                  "a Sandbox built with trace_content: true must record an #eval's script on its root entry, " \
                  "and its answer in wire bytes and what it printed on its root exit"
   end
@@ -83,7 +83,7 @@ class TestObservabilityContent < Minitest::Test
     run, = span(recording.run(:Answer, 1).events, "sandbox:invocation")
     process = process_root(recording, "-e", "1")
 
-    assert_equal [[[1], {}], %w[-e 1]], [decoded(run.payload.fetch(:arguments)), process.payload[:argv]],
+    assert_equal [[[1], {}], %w[-e 1]], [decode(run.payload.fetch(:arguments)), process.payload[:argv]],
                  "a Sandbox built with trace_content: true must record a #run's arguments in wire bytes and an " \
                  "#open's argv on each root entry"
   end

@@ -13,7 +13,7 @@ class TestE2EMemoryOutInCalls < Minitest::Test
 
   # Goes through the Arrays inside the block and lets go of them in the +rescue+, so
   # the script has room to go on.
-  RESCUING = <<~GUEST
+  RESCUE_SCRIPT = <<~GUEST
     values = []
     Size.number.times { values << [1, 2, 3, 4] }
     begin
@@ -36,9 +36,9 @@ class TestE2EMemoryOutInCalls < Minitest::Test
 
   # @behavior S-350
   def test_an_entrypoint_out_of_memory_raises_memory_limit_error
-    raised = raised_by_each_size { |sandbox, size| sandbox.run(:Fill, size) }
+    errors = raised_by_each_size { |sandbox, size| sandbox.run(:Fill, size) }
 
-    assert_equal [Kobako::MemoryLimitError], raised,
+    assert_equal [Kobako::MemoryLimitError], errors,
                  "Sandbox#run of an entrypoint filling a 4 MiB memory_limit must raise MemoryLimitError, " \
                  "at whichever element the memory runs out"
   end
@@ -52,7 +52,7 @@ class TestE2EMemoryOutInCalls < Minitest::Test
 
   # @behavior S-350
   def test_a_script_rescuing_a_block_out_of_memory_meets_no_other_error
-    assert_equal [Kobako::MemoryLimitError], raised_by_block(RESCUING),
+    assert_equal [Kobako::MemoryLimitError], raised_by_block(RESCUE_SCRIPT),
                  "a script rescuing NoMemoryError around a service whose block fills a 4 MiB memory_limit must " \
                  "answer or raise MemoryLimitError, never an error of code it does not hold"
   end

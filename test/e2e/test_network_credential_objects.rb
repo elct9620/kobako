@@ -12,15 +12,15 @@ class TestE2ENetworkCredentialObjects < Minitest::Test
   # A credential of the Host App's own: it answers +headers+ for each request
   # it is handed, counting how often it is asked.
   class HeaderVault
-    attr_reader :asked
+    attr_reader :call_count
 
     def initialize(headers)
       @headers = headers
-      @asked = 0
+      @call_count = 0
     end
 
     def call(_request)
-      @asked += 1
+      @call_count += 1
       @headers
     end
   end
@@ -44,7 +44,8 @@ class TestE2ENetworkCredentialObjects < Minitest::Test
   def test_any_object_answering_call_is_a_credential
     setting = HeaderVault.new({ "x-api-key" => "s3cret" })
     silent = HeaderVault.new(nil)
-    answers = [headers_from(setting)["x-api-key"], setting.asked, headers_from(silent).key?("x-api-key"), silent.asked]
+    answers = [headers_from(setting)["x-api-key"], setting.call_count,
+               headers_from(silent).key?("x-api-key"), silent.call_count]
 
     assert_equal ["s3cret", 1, false, 1], answers,
                  "an object answering call given as an entry's credential must be asked once for a bound HTTPS " \
@@ -58,12 +59,12 @@ class TestE2ENetworkCredentialObjects < Minitest::Test
 
   # @behavior NW-282
   def test_a_credential_subclass_is_asked_its_own_call
-    sent = [AddingReplace, Class.new(Kobako::Egress::Credential::Replace)].map do |replace|
+    headers = [AddingReplace, Class.new(Kobako::Egress::Credential::Replace)].map do |replace|
       headers_from(replace.new(:bearer, placeholder: "kobako-token") { "s3cret" },
                    { "Authorization" => "Bearer kobako-token" }).values_at("authorization", "x-extra")
     end
 
-    assert_equal [["Bearer s3cret", "added"], ["Bearer s3cret", nil]], sent,
+    assert_equal [["Bearer s3cret", "added"], ["Bearer s3cret", nil]], headers,
                  "a subclass of Kobako::Egress::Credential::Replace must be asked its own call, and one leaving " \
                  "call alone must set only the secret in place of its placeholder"
   end

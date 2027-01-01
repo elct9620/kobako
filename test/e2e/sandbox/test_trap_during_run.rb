@@ -104,11 +104,11 @@ class TestE2ETrapDuringRun < Minitest::Test
   def test_a_run_a_trap_handler_starts_as_the_guest_computes_is_refused
     skip "Windows has no SIGUSR1" if Gem.win_platform?
 
-    %w[hold release].product(%w[script block]).each do |gvl, computing|
+    %w[hold release].product(%w[script block]).each do |gvl, place|
       assert_equal '["Sandbox#eval failed: a run cannot start while its Fiber\'s run is running its guest", 2, 3]',
-                   run_ruby(NESTING_CHILD, gvl, computing),
+                   run_ruby(NESTING_CHILD, gvl, place),
                    "Sandbox#eval inside a trap handler that lands as another Sandbox#eval (gvl: #{gvl}) " \
-                   "computes in its #{computing} on the main Thread must raise Kobako::TrapError, the run it " \
+                   "computes in its #{place} on the main Thread must raise Kobako::TrapError, the run it " \
                    "landed on must still answer, and a run after both must answer"
     end
   end

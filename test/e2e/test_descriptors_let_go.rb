@@ -51,12 +51,12 @@ class TestE2EDescriptorsLetGo < Minitest::Test
   # @behavior S-340
   def test_a_socket_opens_past_sockets_and_files_let_go
     SOCKET_CALLS.each do |call|
-      landed = with_peers(nil, count: 20) do |port, mock|
+      result = with_peers(nil, count: 20) do |port, mock|
         box = with_files(loopback_sandbox(port, network: mock, connection_limit: nil))
         box.eval(format("#{call}\n:landed", port:)).value
       end
 
-      assert_equal :landed, landed,
+      assert_equal :landed, result,
                    "#{call} must land though the script closed none of the files and sockets it let go of"
     end
   end
@@ -101,7 +101,7 @@ class TestE2EDescriptorsLetGo < Minitest::Test
     end
   end
 
-  WRAPPED = <<~RUBY
+  WRAP_SCRIPT = <<~RUBY
     def wrapped = IO.new(TCPSocket.new("127.0.0.1", %<port>d).fileno)
     io = wrapped
     GC.start
@@ -112,7 +112,7 @@ class TestE2EDescriptorsLetGo < Minitest::Test
   # @behavior S-341
   def test_a_socket_serves_an_io_past_its_own_collection
     with_answering_peers("abcdef") do |port, mock|
-      assert_equal "abcdef", loopback_sandbox(port, network: mock).eval(format(WRAPPED, port:)).value,
+      assert_equal "abcdef", loopback_sandbox(port, network: mock).eval(format(WRAP_SCRIPT, port:)).value,
                    "an IO made from a TCPSocket's fileno must write and read once the TCPSocket is collected"
     end
   end

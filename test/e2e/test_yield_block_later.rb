@@ -52,10 +52,10 @@ class TestE2EYieldBlockLater < Minitest::Test
 
   # @behavior T-402
   def test_a_raise_let_go_after_a_later_yield_is_the_guests_own
-    SERVICES.each do |doing, service|
+    SERVICES.each do |action, service|
       { "raising too" => EVERY_BLOCK_RAISES, "answering" => FIRST_BLOCK_RAISES }.each do |later, script|
         assert_equal "the first raise", sandbox_with(service).eval(script).value,
-                     "a block raise a Service that #{doing} lets go, the later block #{later}, must " \
+                     "a block raise a Service that #{action} lets go, the later block #{later}, must " \
                      "reach the guest's rescue as the very exception the first block raised"
       end
     end

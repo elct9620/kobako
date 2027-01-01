@@ -16,17 +16,17 @@ class TestUnreadPreamble < Minitest::Test
 
   # @behavior RT-458
   def test_a_guest_that_never_asks_for_its_preamble_is_refused_a_critical_flag
-    refusal = assert_raises(Kobako::UnsupportedFlagError) { flagged(advisory: false).eval("") }
-    skipped = flagged(advisory: true).eval("")
+    refusal = assert_raises(Kobako::UnsupportedFlagError) { sandbox_with_flag(advisory: false).eval("") }
+    execution = sandbox_with_flag(advisory: true).eval("")
 
-    assert_equal ["", nil, "hi"], [refusal.execution.stdout, skipped.value, skipped.stdout],
+    assert_equal ["", nil, "hi"], [refusal.execution.stdout, execution.value, execution.stdout],
                  "Sandbox#eval over a Guest Binary importing no preamble must fail with UnsupportedFlagError " \
                  "before the guest writes anything under a critical flag, and run it under an advisory one"
   end
 
   private
 
-  def flagged(advisory:)
+  def sandbox_with_flag(advisory:)
     Kobako::Sandbox.new(wasm_path: GUEST_PATH).flag(:no_such_flag, advisory:)
   end
 end

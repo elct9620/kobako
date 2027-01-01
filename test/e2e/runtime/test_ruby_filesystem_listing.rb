@@ -15,10 +15,10 @@ class TestE2ERubyFilesystemListing < Minitest::Test
   # as the run's timeout from its own call, past the timeout that began
   # before it, each stat of a file recorded.
   class SlowsFirstStat
-    attr_reader :asked
+    attr_reader :paths
 
     def initialize
-      @asked = []
+      @paths = []
     end
 
     def open(path, _flags) = raise(Errno::ENOENT, path)
@@ -28,7 +28,7 @@ class TestE2ERubyFilesystemListing < Minitest::Test
     def stat(path)
       return FilesystemStat.new(directory: true, size: 0, ino: 1) if path.empty?
 
-      @asked << path
+      @paths << path
       sleep TIMEOUT if path == "a"
       FilesystemStat.new(directory: false, size: 1, ino: path.ord)
     end
@@ -42,7 +42,7 @@ class TestE2ERubyFilesystemListing < Minitest::Test
     assert_raises(Kobako::TimeoutError, "a guest listing past its timeout must raise Kobako::TimeoutError") do
       sandbox.eval('Dir.children("/")')
     end
-    assert_equal %w[a], filesystem.asked,
+    assert_equal %w[a], filesystem.paths,
                  "a guest listing a Ruby Filesystem whose first stat outlasts the timeout must ask no further stat"
   end
 end

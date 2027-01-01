@@ -9,7 +9,7 @@ class TestE2EDispatchExceptionText < Minitest::Test
   include E2eGuestHelper
 
   # A class whose name is beyond ASCII, as a Host App's own may be.
-  ACCENTED = const_set("Éclair", Class.new(StandardError))
+  AccentError = const_set("Éclair", Class.new(StandardError))
 
   # An exception that cannot say what happened.
   class Mute < StandardError
@@ -37,7 +37,7 @@ class TestE2EDispatchExceptionText < Minitest::Test
 
   # @behavior T-400
   def test_a_class_name_beyond_ascii_joins_a_message_of_bytes
-    assert_equal "#{PREFIX}::Éclair: \u{FFFD}", raised_by { raise ACCENTED, "\xFF".b },
+    assert_equal "#{PREFIX}::Éclair: \u{FFFD}", raised_by { raise AccentError, "\xFF".b },
                  "a service's exception whose class name is beyond ASCII and whose message is bytes must reach " \
                  "the host as its class and message"
   end
@@ -58,8 +58,8 @@ class TestE2EDispatchExceptionText < Minitest::Test
 
   # @behavior T-467
   def test_a_class_without_a_name_arrives_as_the_nearest_named_one
-    unnamed = Class.new(IOError)
-    [unnamed, Class.new(unnamed), Module.new.const_set(:Inner, Class.new(IOError))].each do |klass|
+    anonymous_class = Class.new(IOError)
+    [anonymous_class, Class.new(anonymous_class), Module.new.const_set(:Inner, Class.new(IOError))].each do |klass|
       assert_equal ["IOError: gone", "IOError: IOError"],
                    [raised_by { raise klass, "gone" }, raised_by { raise klass }],
                    "a service's exception of a class Ruby writes by its address must reach the host named by the " \
@@ -70,53 +70,55 @@ class TestE2EDispatchExceptionText < Minitest::Test
   # @behavior T-467
   def test_a_message_naming_its_unnamed_class_says_the_nearest_named_one
     wraps_its_own = Class.new(IOError) { def message = "wrapped #{super}" }
-    unnamed = Class.new(IOError)
-    raised = [
+    anonymous_class = Class.new(IOError)
+    messages = [
       raised_by { raise wraps_its_own },
-      raised_by { raise unnamed, "a #{unnamed} of é".encode(Encoding::UTF_16LE) }
+      raised_by { raise anonymous_class, "a #{anonymous_class} of é".encode(Encoding::UTF_16LE) }
     ]
 
-    assert_equal ["IOError: wrapped IOError", "IOError: a IOError of é"], raised,
+    assert_equal ["IOError: wrapped IOError", "IOError: a IOError of é"], messages,
                  "a service's exception whose message names its own class, one Ruby writes by its address, must " \
                  "reach the host with the nearest named class in its place, whatever the message's encoding"
   end
 
   # @behavior T-467
   def test_an_argument_error_without_a_name_or_message_arrives_as_the_named_class
-    unnamed = Class.new(ArgumentError)
+    anonymous_class = Class.new(ArgumentError)
 
-    assert_equal "ArgumentError", raised_by { raise unnamed },
+    assert_equal "ArgumentError", raised_by { raise anonymous_class },
                  "a service's ArgumentError of a class Ruby writes by its address, raised with no message, must " \
                  "reach the host as ArgumentError"
   end
 
   # @behavior T-468
   def test_a_message_holding_a_host_object_arrives_without_its_address
-    unnamed = Class.new
-    raised = [
+    anonymous_class = Class.new
+    messages = [
       raised_by { {}.fetch(Object.new) },
-      raised_by { raise IOError, "bad #{unnamed.new.inspect}" },
+      raised_by { raise IOError, "bad #{anonymous_class.new.inspect}" },
       raised_by { raise ArgumentError, "bad #{Object.new.singleton_class}" }
     ]
 
-    assert_equal ["KeyError: key not found: #<Object>", "IOError: bad #<#<Class>>", "bad #<Class:#<Object>>"], raised,
+    assert_equal ["KeyError: key not found: #<Object>", "IOError: bad #<#<Class>>", "bad #<Class:#<Object>>"],
+                 messages,
                  "a service's exception whose message holds an object Ruby writes by its address must reach the " \
                  "guest with the object's class and no address"
   end
 
   # An object +pp+ prints over several lines, its address ending the first.
-  class Printed
+  class PrintsOverLines
     def initialize = @parts = Array.new(9) { "a part of it" }
   end
 
   # @behavior T-468
   def test_an_address_leaves_a_message_whatever_follows_it
-    texts = [PP.pp(Printed.new, +"", 79), ObjectSpace::WeakMap.new.tap { |map| map["key"] = Printed }.inspect]
-    raised = texts.map { |text| raised_by { raise IOError, text } }
+    texts = [PP.pp(PrintsOverLines.new, +"", 79),
+             ObjectSpace::WeakMap.new.tap { |map| map["key"] = PrintsOverLines }.inspect]
+    messages = texts.map { |text| raised_by { raise IOError, text } }
 
     assert_equal [true, true], texts.map { |text| text.match?(/0x\h{16}[\n:]/) },
                  "pp and ObjectSpace::WeakMap#inspect must write an address before a newline and a colon"
-    assert_equal [], raised.grep(/0x\h{16}/),
+    assert_equal [], messages.grep(/0x\h{16}/),
                  "a service's exception whose message holds what pp or ObjectSpace::WeakMap#inspect writes must " \
                  "reach the guest with no address"
   end

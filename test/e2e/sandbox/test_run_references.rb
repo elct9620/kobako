@@ -13,14 +13,14 @@ class TestE2ERunReferences < Minitest::Test
   # @behavior T-246
   def test_a_wrapped_argument_passed_to_a_service_arrives_as_the_original_object
     body = AnswersRead.new("payload")
-    received = []
+    items = []
     sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM)
-    sandbox.bind("Store::Keep", ->(item) { received << item })
+    sandbox.bind("Store::Keep", ->(item) { items << item })
     sandbox.preload(code: "Forward = ->(item) { Store::Keep.call(item); nil }", name: :Forward)
 
     sandbox.run(:Forward, body)
 
-    assert_same body, received.first,
+    assert_same body, items.first,
                 "a reference wrapped from a #run argument and passed to a Service must arrive as " \
                 "the original host object"
   end

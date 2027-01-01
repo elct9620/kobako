@@ -17,7 +17,7 @@ class TestObservabilityOpenTelemetryCompression < Minitest::Test
 
   # An Execution whose callbacks each took +seconds+, so whether one is short
   # is the test's to say and not the machine's.
-  class Retimed < SimpleDelegator
+  class RetimesCallbacks < SimpleDelegator
     def initialize(execution, seconds)
       super(execution)
       @seconds = seconds
@@ -50,7 +50,7 @@ class TestObservabilityOpenTelemetryCompression < Minitest::Test
     @run_subscriber = KeepsExecution.new
   end
 
-  def exported(execution)
+  def export(execution)
     @subscriber.emit(execution, nil)
     exporter.finished_spans
   end
@@ -66,7 +66,7 @@ class TestObservabilityOpenTelemetryCompression < Minitest::Test
     sandbox.mount("/m", OwnFile.new) { true }.bind("Host::Twice", ->(&block) { 2.times { block.call } })
   end
 
-  ASKING = <<~RUBY.freeze
+  CALLBACKS_SCRIPT = <<~RUBY.freeze
     3.times { File.read("/m/a.txt") }
     Host::Twice.call { 1 }
     #{format(RESCUING_SCRIPT, script: BOUND_HTTPS)}
@@ -80,26 +80,26 @@ class TestObservabilityOpenTelemetryCompression < Minitest::Test
   # How many callbacks of each kind +execution+ recorded. A kind it never
   # asked fails the test, as nothing then judges it.
   def asked_in(execution)
-    asked = execution.events.select { |event| event.phase == :entry }.map(&:name).tally.slice(*CALLBACKS)
-    missing = CALLBACKS - asked.keys
+    counts = execution.events.select { |event| event.phase == :entry }.map(&:name).tally.slice(*CALLBACKS)
+    missing = CALLBACKS - counts.keys
     flunk("the run never asked #{missing.join(", ")}: check that the script still reaches it") if missing.any?
-    asked
+    counts
   end
 
   # @behavior OB-155
   def test_short_callbacks_become_a_count_and_a_total_on_the_span_around_them
-    execution = asking_sandbox.eval(ASKING)
-    asked = asked_in(execution)
-    spans = exported(Retimed.new(execution, 0.049))
+    execution = asking_sandbox.eval(CALLBACKS_SCRIPT)
+    counts = asked_in(execution)
+    spans = export(RetimesCallbacks.new(execution, 0.049))
 
-    assert_equal [[], asked, asked.transform_values { |count| (count * 0.049).round(3) }],
+    assert_equal [[], counts, counts.transform_values { |count| (count * 0.049).round(3) }],
                  [spans.map(&:name) & CALLBACKS, sums(spans, "count"),
                   sums(spans, "total").transform_values { |total| total.round(3) }],
                  "callbacks that each took 49 ms must leave no span of their own, and the spans around them must " \
                  "carry how many there were and their seconds as kobako.<name>.count and .total"
   end
 
-  def yielding(script)
+  def run_yield(script)
     Kobako::Sandbox.new(wasm_path: REAL_WASM, sample_rate: 1.0, subscribers: [@run_subscriber])
                    .bind("Host::Once", ->(&block) { block.call }).eval(script)
     @run_subscriber.execution
@@ -116,24 +116,24 @@ class TestObservabilityOpenTelemetryCompression < Minitest::Test
   # once exported, and what the spans count of them.
   def exports_of(name, execution)
     exporter.reset
-    recorded = execution.events.count { |event| event.phase == :entry && event.name == name }
-    spans = exported(execution)
-    [recorded.positive?, spans.count { |span| span.name == name } == recorded, sums(spans, "count")[name]]
+    count = execution.events.count { |event| event.phase == :entry && event.name == name }
+    spans = export(execution)
+    [count.positive?, spans.count { |span| span.name == name } == count, sums(spans, "count")[name]]
   end
 
   # @behavior OB-156
   def test_a_callback_that_failed_or_was_slow_stays_a_span
-    seen = { raised: exports_of("service:yield", yielding('begin; Host::Once.call { raise "x" }; rescue; end')),
-             refused: exports_of("mount:policy", asking_mount { false }),
-             forced: exports_of("mount:policy", asking_mount { throw :out }),
-             slow: exports_of("mount:policy", Retimed.new(asking_mount { true }, 0.051)) }
+    exports = { raised: exports_of("service:yield", run_yield('begin; Host::Once.call { raise "x" }; rescue; end')),
+                refused: exports_of("mount:policy", asking_mount { false }),
+                forced: exports_of("mount:policy", asking_mount { throw :out }),
+                slow: exports_of("mount:policy", RetimesCallbacks.new(asking_mount { true }, 0.051)) }
 
-    assert_equal seen.transform_values { [true, true, 0] }, seen,
+    assert_equal exports.transform_values { [true, true, 0] }, exports,
                  "a callback that raised, refused, was left by a throw, or took 51 ms must each stay a span of " \
                  "its own, and no span may count it"
   end
 
-  NESTED = <<~RUBY
+  NESTED_SCRIPT = <<~RUBY
     Host::Twice.call do
       Host::Inner.call
       Addrinfo.getaddrinfo("other.test", 80, nil, :STREAM)
@@ -142,11 +142,11 @@ class TestObservabilityOpenTelemetryCompression < Minitest::Test
     end
   RUBY
 
-  # The spans of NESTED, each yield taking 10 ms, by their names.
+  # The spans of NESTED_SCRIPT, each yield taking 10 ms, by their names.
   def nested_spans
     sandbox = mock_sandbox(Kobako::Network::Mock.new, sample_rate: 1.0) { |net| net.endpoint "db.test", port: 443 }
               .bind("Host::Twice", ->(&block) { 2.times { block.call } }).bind("Host::Inner", -> { 1 })
-    exported(Retimed.new(sandbox.eval(NESTED), 0.01)).group_by(&:name)
+    export(RetimesCallbacks.new(sandbox.eval(NESTED_SCRIPT), 0.01)).group_by(&:name)
   end
 
   # @behavior OB-157

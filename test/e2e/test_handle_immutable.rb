@@ -92,9 +92,9 @@ class TestE2EHandleImmutable < Minitest::Test
     sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM)
     sandbox.bind("Factory::Make", ->(name) { Greets.new(name) })
 
-    seen = sandbox.eval(COPY_HOOK_ARITY_SCRIPT).value
+    result = sandbox.eval(COPY_HOOK_ARITY_SCRIPT).value
 
-    assert_equal "ArgumentError", seen,
+    assert_equal "ArgumentError", result,
                  "a held Handle's copy hook reached with two arguments must be refused for " \
                  "its argument count"
   end

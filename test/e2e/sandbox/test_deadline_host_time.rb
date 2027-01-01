@@ -15,19 +15,19 @@ class TestE2EDeadlineHostTime < Minitest::Test
 
   # @behavior S-169
   def test_the_deadline_never_interrupts_a_service
-    finished = []
-    sandbox = slow_service_sandbox(timeout: DEADLINE, finished:)
+    returns = []
+    sandbox = slow_service_sandbox(timeout: DEADLINE, returns:)
 
     assert_raises(Kobako::TimeoutError) { sandbox.eval("Slow::Wait.call; :after") }
 
-    assert_equal [true], finished, "a Service running past the deadline through #eval must complete"
+    assert_equal [true], returns, "a Service running past the deadline through #eval must complete"
   end
 
   # What follows the call takes no measurable time, so the run ending
   # there is the deadline having counted the Service's time.
   # @behavior S-170
   def test_the_deadline_cuts_the_run_once_control_returns_to_the_guest
-    sandbox = slow_service_sandbox(timeout: DEADLINE, finished: [])
+    sandbox = slow_service_sandbox(timeout: DEADLINE, returns: [])
 
     assert_raises(Kobako::TimeoutError,
                   "a Service running past the deadline through #eval must cut the run short " \
@@ -38,9 +38,7 @@ class TestE2EDeadlineHostTime < Minitest::Test
 
   # @behavior S-179
   def test_a_services_time_counts_in_the_reported_wall_time
-    finished = []
-
-    usage = slow_service_sandbox(timeout: 5, finished:).eval("Slow::Wait.call").usage
+    usage = slow_service_sandbox(timeout: 5, returns: []).eval("Slow::Wait.call").usage
 
     assert_operator usage.wall_time, :>=, 0.2,
                     "the wall time a run reports must include its Service callback's time"
@@ -49,12 +47,12 @@ class TestE2EDeadlineHostTime < Minitest::Test
   private
 
   # Sleeps as long as the deadline from its own call, past the deadline that
-  # began before it, then records that it finished.
-  def slow_service_sandbox(timeout:, finished:)
+  # began before it, then records its return into +returns+.
+  def slow_service_sandbox(timeout:, returns:)
     sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM, timeout:)
     sandbox.bind("Slow::Wait", lambda do
       sleep DEADLINE
-      finished << true
+      returns << true
       :done
     end)
     sandbox

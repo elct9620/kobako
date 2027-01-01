@@ -19,9 +19,9 @@ class TestE2EYieldExchangeFailure < Minitest::Test
 
   # @behavior T-394
   def test_a_block_answer_past_the_message_cap_reaches_the_guest_as_the_exchanges_failure
-    seen = sandbox_yielding(&:call).eval(RESCUES).value
+    error = sandbox_yielding(&:call).eval(RESCUES).value
 
-    assert_equal ["Kobako::Transport::Error", "block result message exceeds the size limit"], seen,
+    assert_equal ["Kobako::Transport::Error", "block result message exceeds the size limit"], error,
                  "a guest block answering past the 16 MiB message cap inside a service's yield, the service " \
                  "rescuing nothing, must raise Kobako::Transport::Error where the guest called the service"
   end
@@ -37,10 +37,10 @@ class TestE2EYieldExchangeFailure < Minitest::Test
 
   # @behavior T-399
   def test_a_trap_raised_after_a_later_yield_failed_is_still_the_exchanges_failure
-    seen = sandbox_yielding { |blk| raise([1, 2].map { |at| failure_of(blk, at) }.first) }
-           .eval(RESCUES_THE_FIRST_YIELD).value
+    error = sandbox_yielding { |blk| raise([1, 2].map { |at| failure_of(blk, at) }.first) }
+            .eval(RESCUES_THE_FIRST_YIELD).value
 
-    assert_equal ["Kobako::Transport::Error", "block result message exceeds the size limit"], seen,
+    assert_equal ["Kobako::Transport::Error", "block result message exceeds the size limit"], error,
                  "a service raising the Kobako::TrapError it rescued from its first yield, after rescuing the " \
                  "Kobako::BlockError of a second, must raise Kobako::Transport::Error where the guest called it"
   end

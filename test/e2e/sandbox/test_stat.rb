@@ -23,12 +23,12 @@ class TestE2ESandboxStat < Minitest::Test
   def test_a_sandbox_counts_its_run_waiting_on_a_directory_until_it_ends
     hold_directory
     looker = sandbox_on
-    looking = Thread.new { looker.eval('File.exist?("/data/new")').value }
-    waiting = nil
-    wait_until("the looker never waited on the directory") { (waiting = looker.stat)[:waiting_runs] == 1 }
+    look_thread = Thread.new { looker.eval('File.exist?("/data/new")').value }
+    stat = nil
+    wait_until("the looker never waited on the directory") { (stat = looker.stat)[:waiting_runs] == 1 }
     @release << true
 
-    assert_equal [{ waiting_runs: 1 }, true, 0], [waiting, looking.value, looker.stat(:waiting_runs)],
+    assert_equal [{ waiting_runs: 1 }, true, 0], [stat, look_thread.value, looker.stat(:waiting_runs)],
                  "Sandbox#stat must count a run waiting on a directory another run holds, and " \
                  "Sandbox#stat(:waiting_runs) no run once it ends"
   end

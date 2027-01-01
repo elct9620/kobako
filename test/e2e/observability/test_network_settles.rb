@@ -91,8 +91,8 @@ class TestObservabilityNetworkSettles < Minitest::Test
   # through the reactor as a real one does, on port 1, which no test can bind.
   # @behavior OB-063
   def test_a_tcp_connect_the_peer_refuses_closes_with_its_errno
-    closed = 1
-    value, _, exit = connect(loopback_sandbox(closed), closed)
+    closed_port = 1
+    value, _, exit = connect(loopback_sandbox(closed_port), closed_port)
 
     assert_equal ["Errno::ECONNREFUSED", %w[Errno::ECONNREFUSED ConnectionRefused]],
                  [value, exit&.payload&.fetch(:exception, nil)],

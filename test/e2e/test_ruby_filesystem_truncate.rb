@@ -58,12 +58,12 @@ class TestE2ERubyFilesystemTruncate < Minitest::Test
   # @behavior RF-034
   def test_an_open_reaches_only_the_entry_it_judged
     filesystem = ReplacesIno.new("judged")
-    judged = lambda { |_path, _access|
+    policy = lambda { |_path, _access|
       filesystem.replace
       true
     }
     script = 'begin; File.read("/data/note.txt"); rescue Errno::ENOENT; "gone"; end'
-    answer = Kobako::Sandbox.new(wasm_path: REAL_WASM).mount("/data", filesystem, access: :read, &judged).eval(script)
+    answer = Kobako::Sandbox.new(wasm_path: REAL_WASM).mount("/data", filesystem, access: :read, &policy).eval(script)
 
     assert_equal "gone", answer.value,
                  "File.read through a Ruby Filesystem whose entry a block replaced as it judged the path must raise " \

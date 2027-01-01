@@ -25,7 +25,7 @@ class TestObservabilityOpenTelemetry < Minitest::Test
 
   def spans = exporter.finished_spans.to_h { |span| [span.name, span] }
 
-  def thrown
+  def throw_out_of_a_run
     box = sandbox.bind("Host::Throw", -> { throw :out, 42 })
     catch(:out) { box.eval("Host::Throw.call") }
   end
@@ -44,9 +44,9 @@ class TestObservabilityOpenTelemetry < Minitest::Test
   # @behavior OB-028
   def test_each_span_keeps_the_times_its_run_recorded
     execution = sandbox.eval("1 + 1")
-    recorded = execution.events.group_by(&:name).transform_values { |pair| pair.map { |event| at(execution, event) } }
+    times = execution.events.group_by(&:name).transform_values { |pair| pair.map { |event| at(execution, event) } }
 
-    assert_equal recorded, spans.transform_values { |span| [span.start_timestamp, span.end_timestamp] },
+    assert_equal times, spans.transform_values { |span| [span.start_timestamp, span.end_timestamp] },
                  "each span must start at the Execution's started_at plus its entry's time and end at its exit's"
   end
 
@@ -66,7 +66,7 @@ class TestObservabilityOpenTelemetry < Minitest::Test
   def test_a_failed_runs_root_span_carries_an_error_status_and_an_exception_event
     assert_raises(Kobako::SandboxError) { sandbox.eval('raise "boom"') }
     root = spans.fetch("sandbox:invocation")
-    event = root.events.find { |recorded| recorded.name == "exception" }
+    event = root.events.find { |candidate| candidate.name == "exception" }
     expected = { "exception.type" => "RuntimeError", "exception.message" => "boom" }
 
     assert_equal [OpenTelemetry::Trace::Status::ERROR, expected],
@@ -77,7 +77,7 @@ class TestObservabilityOpenTelemetry < Minitest::Test
 
   # @behavior OB-032
   def test_a_throw_out_of_a_run_leaves_the_root_spans_status_unset
-    assert_equal 42, thrown, "a Service's throw :out, 42 must still reach catch(:out)"
+    assert_equal 42, throw_out_of_a_run, "a Service's throw :out, 42 must still reach catch(:out)"
     root = spans.fetch("sandbox:invocation")
 
     assert_equal [OpenTelemetry::Trace::Status::UNSET, "throw"], [root.status.code, root.attributes["kobako.aborted"]],

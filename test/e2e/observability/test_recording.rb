@@ -10,13 +10,13 @@ class TestObservabilityRecording < Minitest::Test
   include CallbackSpans
   include E2eGuestHelper
 
-  def sampled = Kobako::Sandbox.new(wasm_path: REAL_WASM, sample_rate: 1.0)
+  def sampled_sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM, sample_rate: 1.0)
 
   def points(execution) = execution.events.map { |event| [event.name, event.phase] }
 
   # @behavior OB-001
   def test_a_sampled_run_opens_and_closes_its_invocation_as_the_root
-    first, *, last = sampled.eval("1 + 1").events
+    first, *, last = sampled_sandbox.eval("1 + 1").events
 
     assert_equal ["sandbox:invocation", :entry, nil], first.to_h.values_at(:name, :phase, :parent_id),
                  "a run on a Sandbox with sample_rate: 1.0 must record its first event as the sandbox:invocation " \
@@ -27,7 +27,7 @@ class TestObservabilityRecording < Minitest::Test
 
   # @behavior OB-002
   def test_a_sampled_run_records_its_instantiation_and_its_guest_under_the_root
-    events = sampled.eval("1 + 1").events
+    events = sampled_sandbox.eval("1 + 1").events
     root = events.first.id
     parents = events.select { |event| event.phase == :entry }.to_h { |event| [event.name, event.parent_id] }
 
@@ -54,7 +54,7 @@ class TestObservabilityRecording < Minitest::Test
   # @behavior OB-008
   def test_each_exit_closes_an_entry_recorded_before_it
     open = []
-    sampled.eval("1 + 1").events.each do |event|
+    sampled_sandbox.eval("1 + 1").events.each do |event|
       next open << event.id if event.phase == :entry
 
       assert_includes open, event.id,
@@ -65,7 +65,7 @@ class TestObservabilityRecording < Minitest::Test
 
   # @behavior OB-009
   def test_event_times_count_from_the_start_and_never_go_back
-    times = sampled.eval("1 + 1").events.map(&:time)
+    times = sampled_sandbox.eval("1 + 1").events.map(&:time)
 
     assert_operator times.first, :>=, 0.0, "a sampled run's first event time must be at least zero"
     assert_equal times.sort, times, "a sampled run's event times must never go back from one event to the next"
@@ -73,7 +73,7 @@ class TestObservabilityRecording < Minitest::Test
 
   # @behavior OB-010
   def test_a_runs_events_cannot_be_changed
-    events = sampled.eval("1 + 1").events
+    events = sampled_sandbox.eval("1 + 1").events
 
     assert_predicate events, :frozen?, "Execution#events must answer a frozen Array"
     assert events.all? { |event| event.frozen? && event.payload.frozen? },
@@ -93,7 +93,7 @@ class TestObservabilityRecording < Minitest::Test
 
   # @behavior OB-012
   def test_a_guest_failure_closes_the_root_with_the_guests_exception
-    error = assert_raises(Kobako::SandboxError) { sampled.eval('raise "boom"') }
+    error = assert_raises(Kobako::SandboxError) { sampled_sandbox.eval('raise "boom"') }
 
     assert_equal %w[RuntimeError boom], error.execution.events.last.payload.fetch(:exception),
                  "a sampled script raising RuntimeError, 'boom' must close sandbox:invocation with that " \
@@ -102,7 +102,7 @@ class TestObservabilityRecording < Minitest::Test
 
   # @behavior OB-105
   def test_a_guest_failure_closes_the_sandbox_guest_span_with_the_guests_exception
-    error = assert_raises(Kobako::SandboxError) { sampled.eval('raise "boom"') }
+    error = assert_raises(Kobako::SandboxError) { sampled_sandbox.eval('raise "boom"') }
 
     assert_equal({ exception: %w[RuntimeError boom] }, exit_payload_of(error.execution.events, "sandbox:guest"),
                  "a sampled script raising RuntimeError, 'boom' must close sandbox:guest with that class and " \
@@ -122,7 +122,7 @@ class TestObservabilityRecording < Minitest::Test
   def test_a_failure_message_utf8_cannot_spell_keeps_its_text_in_the_trace
     service = Object.new
     def service.call = raise(ArgumentError, "bad \xFF byte".b)
-    sandbox = sampled
+    sandbox = sampled_sandbox
     sandbox.bind("Host::Binary", service)
     events = sandbox.eval("begin; Host::Binary.call; rescue => e; nil; end").events
 
@@ -135,7 +135,7 @@ class TestObservabilityRecording < Minitest::Test
   # bound on comparing its keys.
   # @behavior OB-138
   def test_an_answer_the_host_cannot_read_closes_the_root_with_the_error_it_raises
-    error = assert_raises(Kobako::SandboxError) { sampled.eval("h = {}; 1000.times { h[Float::NAN] = 1 }; h") }
+    error = assert_raises(Kobako::SandboxError) { sampled_sandbox.eval("h = {}; 1000.times { h[Float::NAN] = 1 }; h") }
 
     assert_equal [error.class.name, error.message], error.execution.events.last.payload.fetch(:exception, nil),
                  "a sampled script answering a Hash of 1,000 NaN keys must close sandbox:invocation with the " \

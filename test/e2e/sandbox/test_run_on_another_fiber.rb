@@ -65,12 +65,12 @@ class TestE2ERunOnAnotherFiber < Minitest::Test
   def write_from_fiber_in_mount_block(gvl, &on_fiber)
     tmpfs = Kobako::Filesystem::Tmpfs.new
     inner = Kobako::Sandbox.new(wasm_path: REAL_WASM, gvl:, timeout: 5).mount("/data", tmpfs, access: :read_write)
-    seen = nil
+    result = nil
     outer = Kobako::Sandbox.new(wasm_path: REAL_WASM, gvl:).mount("/data", tmpfs, access: :read_write) do
-      seen ||= on_fiber.call(-> { within(1) { rescue_error { inner.eval('File.write("/data/b", "2")') } } })
+      result ||= on_fiber.call(-> { within(1) { rescue_error { inner.eval('File.write("/data/b", "2")') } } })
     end
     outer.eval('File.write("/data/a", "1")')
-    seen
+    result
   end
 
   def rescue_error
@@ -127,9 +127,9 @@ class TestE2ERunOnAnotherFiber < Minitest::Test
   # left on this one could stay reachable through a stray word.
   def abandon_suspended_run(&block)
     fiber = Thread.new do
-      parked = Fiber.new(&block)
-      assert_equal :parked, parked.resume, "the run must suspend its Fiber where the mount's block yields"
-      WeakRef.new(parked)
+      run_fiber = Fiber.new(&block)
+      assert_equal :parked, run_fiber.resume, "the run must suspend its Fiber where the mount's block yields"
+      WeakRef.new(run_fiber)
     end.value
     assert_empty still_reachable(fiber),
                  "the collector must free a Fiber whose Thread ended; one it keeps is reached from elsewhere"

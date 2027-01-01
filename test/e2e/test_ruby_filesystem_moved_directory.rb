@@ -12,16 +12,16 @@ class TestE2ERubyFilesystemMovedDirectory < Minitest::Test
 
   # Directories and files held by path, recording each path stat is asked.
   class RecordsStats
-    attr_reader :asked
+    attr_reader :paths
 
     def initialize
-      @asked = []
+      @paths = []
       @entries = { "" => 1, "dir" => 2, "dir/inner" => 3 }
       @directories = ["", "dir"]
     end
 
     def stat(path)
-      @asked << path
+      @paths << path
       ino = @entries.fetch(path) { raise Errno::ENOENT, path }
       FilesystemStat.new(directory: @directories.include?(path), size: 0, ino:)
     end
@@ -34,13 +34,13 @@ class TestE2ERubyFilesystemMovedDirectory < Minitest::Test
     end
 
     def rename(from, to)
-      @entries = @entries.to_h { |path, ino| [moved(path, from, to), ino] }
-      @directories = @directories.map { |path| moved(path, from, to) }
+      @entries = @entries.to_h { |path, ino| [move_path(path, from, to), ino] }
+      @directories = @directories.map { |path| move_path(path, from, to) }
     end
 
     private
 
-    def moved(path, from, to) = path == from || path.start_with?("#{from}/") ? to + path.delete_prefix(from) : path
+    def move_path(path, from, to) = path == from || path.start_with?("#{from}/") ? to + path.delete_prefix(from) : path
   end
 
   HELD_DIRECTORY_FIXTURE = TestPaths.fixture("minimal_held_directory.wat")
@@ -50,22 +50,22 @@ class TestE2ERubyFilesystemMovedDirectory < Minitest::Test
   # answered, leaving another `dir` holding another `inner`, as a store
   # shared outside the runtime changes behind it.
   class MovesDirAfterStat
-    attr_reader :asked
+    attr_reader :paths
 
     def initialize
-      @asked = []
+      @paths = []
       @entries = { "" => 1, "dir" => 2, "dir/inner" => 3 }
       @directories = ["", "dir"]
     end
 
     def stat(path)
-      @asked << path
+      @paths << path
       ino = @entries.fetch(path) { raise Errno::ENOENT, path }
       FilesystemStat.new(directory: @directories.include?(path), size: 0, ino:).tap { move_away if path == "dir" }
     end
 
     def open(path, _flags)
-      @asked << path
+      @paths << path
       raise Errno::ENOENT, path unless @entries.key?(path)
 
       StringIO.new(+"")
@@ -92,13 +92,13 @@ class TestE2ERubyFilesystemMovedDirectory < Minitest::Test
   # @behavior RF-025
   def test_a_directory_a_ruby_filesystems_backend_moved_reaches_nothing_a_policy_refuses
     filesystem = MovesDirAfterStat.new
-    judged = []
-    policy = ->(at, _) { (judged << at) && !at.start_with?("/refused") }
+    policy_paths = []
+    policy = ->(at, _) { (policy_paths << at) && !at.start_with?("/refused") }
     errno = Kobako::Sandbox.new(wasm_path: HELD_DIRECTORY_FIXTURE).mount("/", filesystem, access: :read,
                                                                          &policy).eval("").value
 
     assert_equal [ERRNO_NOENT, ["/dir"], ["dir"]],
-                 [errno, judged, filesystem.asked.uniq],
+                 [errno, policy_paths, filesystem.paths.uniq],
                  "path_open through a directory descriptor a guest opened from a Ruby Filesystem mounted by " \
                  "Sandbox#mount with a block, after the backend moved the directory beneath a refused path, " \
                  "must answer ENOENT and ask the object only about the path the block judged"
@@ -111,7 +111,7 @@ class TestE2ERubyFilesystemMovedDirectory < Minitest::Test
     filesystem = RecordsStats.new
     errno = Kobako::Sandbox.new(wasm_path: FIXTURE).mount("/", filesystem, access: :read_write).eval("").value
 
-    assert_equal [0, "moved/inner"], [errno, filesystem.asked.last],
+    assert_equal [0, "moved/inner"], [errno, filesystem.paths.last],
                  "path_filestat_get through a directory descriptor a guest opened from a Ruby Filesystem " \
                  "mounted by Sandbox#mount must ask the object by the path the directory moved to"
   end

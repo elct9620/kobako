@@ -93,11 +93,11 @@ class TestSandboxUsageDelays < Minitest::Test
     release = Queue.new
     holder = hold_directory(tmpfs, release)
     looker = on(tmpfs)
-    looking = Thread.new { looker.eval('File.exist?("/data/new")') }
+    look_thread = Thread.new { looker.eval('File.exist?("/data/new")') }
     wait_until("the looker never waited on the directory") { looker.stat(:waiting_runs) == 1 }
     release << true
     holder.join
-    looking.value
+    look_thread.value
   end
 
   # A run changing /data whose mount's block waits on +release+, holding the

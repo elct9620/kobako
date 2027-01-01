@@ -50,10 +50,10 @@ class TestE2EDirWorkingDirectory < Minitest::Test
 
   # @behavior FL-098
   def test_each_invocation_starts_at_the_root_directory
-    mounted = sandbox
-    mounted.eval('Dir.chdir("/m/sub")')
+    box = sandbox
+    box.eval('Dir.chdir("/m/sub")')
 
-    assert_equal "/", mounted.eval("Dir.pwd").value,
+    assert_equal "/", box.eval("Dir.pwd").value,
                  "a later Sandbox#eval must start at / whatever directory an earlier one changed into"
   end
 

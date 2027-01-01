@@ -54,10 +54,10 @@ class TestE2ERubyFilesystemAbsentName < Minitest::Test
   # @behavior RF-048
   def test_an_entry_an_exclusive_filesystem_failed_to_report_still_stands
     { "Dir.mkdir" => 'Dir.mkdir("/data/made")',
-      "File.open" => 'File.open("/data/made", "w") { nil }' }.each do |call, making|
+      "File.open" => 'File.open("/data/made", "w") { nil }' }.each do |call, script|
       answer = Kobako::Sandbox.new(wasm_path: REAL_WASM)
                               .mount("/data", FailsStatAfterMaking.new, access: :read_write)
-                              .eval(format(MAKES_THEN_ASKS, making)).value
+                              .eval(format(MAKES_THEN_ASKS, script)).value
 
       assert answer, "what #{call} made on a Ruby Filesystem whose exclusive? answers true, whose stat then fails " \
                      "once, must stand for File.exist?"

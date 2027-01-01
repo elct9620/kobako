@@ -34,9 +34,9 @@ class TestE2EGuestValueRefusal < Minitest::Test
   # @behavior CD-052
   def test_an_argument_the_wire_cannot_nest_never_reaches_the_service
     UNENCODABLE.each do |shape, build|
-      _, reached = call_site_outcome(build)
+      _, args = call_site_outcome(build)
 
-      assert_empty reached, "#{shape} passed to a Service through #eval must never reach the Service"
+      assert_empty args, "#{shape} passed to a Service through #eval must never reach the Service"
     end
   end
 
@@ -83,10 +83,10 @@ class TestE2EGuestValueRefusal < Minitest::Test
   # Pass the value +build+ makes to a Service recording what reaches it,
   # and answer the guest's outcome with what the Service received.
   def call_site_outcome(build)
-    reached = []
+    args = []
     sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM)
-    sandbox.bind("Echo::Identity", ->(arg) { reached << arg })
-    [sandbox.eval(rescued_at_call_site(build, "Echo::Identity.call(a)")).value, reached]
+    sandbox.bind("Echo::Identity", ->(arg) { args << arg })
+    [sandbox.eval(rescued_at_call_site(build, "Echo::Identity.call(a)")).value, args]
   end
 
   def rescued_at_call_site(build, call)

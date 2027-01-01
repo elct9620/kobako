@@ -17,12 +17,12 @@ class TestE2EYield < Minitest::Test
   # @behavior T-083
   def test_block_given_reaches_host_when_guest_supplies_block
     sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM)
-    observed = []
-    sandbox.bind("Probe::Sees", ->(*, &block) { observed << !block.nil? })
+    results = []
+    sandbox.bind("Probe::Sees", ->(*, &block) { results << !block.nil? })
 
     sandbox.eval("Probe::Sees.call { |x| x }").value
 
-    assert_equal [true], observed,
+    assert_equal [true], results,
                  "guest call site supplying a block must surface as " \
                  "non-nil &block on the host Service method"
   end
@@ -32,27 +32,27 @@ class TestE2EYield < Minitest::Test
   # kobako, which only an ordinary Proc survives.
   def test_the_block_reaches_the_service_as_an_ordinary_proc
     sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM)
-    observed = []
+    results = []
     sandbox.bind("Probe::Maps", lambda { |items, &block|
-      observed << block.class
+      results << block.class
       items.map(&block)
     })
 
     value = sandbox.eval("Probe::Maps.call([1, 2]) { |x| x * 10 }").value
 
-    assert_equal [Proc], observed, "a guest block through a Service call must reach the Service as a Proc"
+    assert_equal [Proc], results, "a guest block through a Service call must reach the Service as a Proc"
     assert_equal [10, 20], value, "the Proc a Service receives must run the guest block when handed to Array#map"
   end
 
   # @behavior T-084
   def test_no_block_means_block_given_false_on_host
     sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM)
-    observed = []
-    sandbox.bind("Probe::Sees", ->(*, &block) { observed << !block.nil? })
+    results = []
+    sandbox.bind("Probe::Sees", ->(*, &block) { results << !block.nil? })
 
     sandbox.eval("Probe::Sees.call").value
 
-    assert_equal [false], observed,
+    assert_equal [false], results,
                  "guest call without a block leaves &block nil"
   end
 

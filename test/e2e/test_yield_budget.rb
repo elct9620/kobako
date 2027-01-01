@@ -65,12 +65,12 @@ class TestE2EYieldBudget < Minitest::Test
 
   # A Service that yields once and keeps the trap its yield raised.
   class KeepsTrap
-    attr_reader :raised
+    attr_reader :trap
 
     def call
       yield
     rescue Kobako::TrapError => e
-      @raised = e
+      @trap = e
     end
   end
 
@@ -81,7 +81,7 @@ class TestE2EYieldBudget < Minitest::Test
     sandbox.bind("Probe::Yields", keeper)
 
     assert_raises(Kobako::TimeoutError) { sandbox.eval("Probe::Yields.call { loop {} }") }
-    assert_instance_of Kobako::TimeoutError, keeper.raised,
+    assert_instance_of Kobako::TimeoutError, keeper.trap,
                        "a guest block looping until timeout: 0.1 inside a Service's yield must raise " \
                        "Kobako::TimeoutError at that yield, the error the run fails with"
   end

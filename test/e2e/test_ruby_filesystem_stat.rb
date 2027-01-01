@@ -45,13 +45,13 @@ class TestE2ERubyFilesystemStat < Minitest::Test
   # inode number comes from what its lookup recorded.
   # @behavior RF-028
   def test_an_open_file_keeps_the_identity_its_lookup_recorded
-    seen = fields(HoldsOneFile.new(FILE_STAT, bare_file), profile: :permissive)
+    result = fields(HoldsOneFile.new(FILE_STAT, bare_file), profile: :permissive)
 
-    assert_equal [0, 0, 0, 0], seen.errnos, "each preview1 call the fixture makes must succeed"
-    refute_equal 0, seen.open[0],
+    assert_equal [0, 0, 0, 0], result.errnos, "each preview1 call the fixture makes must succeed"
+    refute_equal 0, result.open[0],
                  "fd_filestat_get of a file a Ruby Filesystem opened, through a permissive guest, must name an inode " \
                  "number"
-    assert_equal seen.path[0], seen.open[0],
+    assert_equal result.path[0], result.open[0],
                  "fd_filestat_get and path_filestat_get of one file a Ruby Filesystem holds must answer one inode " \
                  "number"
   end
@@ -62,18 +62,18 @@ class TestE2ERubyFilesystemStat < Minitest::Test
     file = bare_file
     opened_stat = recording_stat(nlink: 3)
     file.define_singleton_method(:stat) { opened_stat }
-    seen = fields(HoldsOneFile.new(FILE_STAT, file), profile: :permissive)
+    result = fields(HoldsOneFile.new(FILE_STAT, file), profile: :permissive)
 
-    assert_equal [3, TIMESTAMP, TIMESTAMP, TIMESTAMP], seen.open[1, 4],
+    assert_equal [3, TIMESTAMP, TIMESTAMP, TIMESTAMP], result.open[1, 4],
                  "fd_filestat_get of a file answering stat, through a Ruby Filesystem, must report the count of " \
                  "names and the three times it records"
   end
 
   # @behavior RF-029
   def test_an_open_file_without_stat_reports_one_name_and_no_time
-    seen = fields(HoldsOneFile.new(recording_stat(nlink: 3), bare_file), profile: :permissive)
+    result = fields(HoldsOneFile.new(recording_stat(nlink: 3), bare_file), profile: :permissive)
 
-    assert_equal [1, 0, 0, 0], seen.open[1, 4],
+    assert_equal [1, 0, 0, 0], result.open[1, 4],
                  "fd_filestat_get of a file with no stat, through a Ruby Filesystem, must report one name and time " \
                  "zero rather than what its path's stat says"
   end
@@ -82,18 +82,18 @@ class TestE2ERubyFilesystemStat < Minitest::Test
   # literal: a Ruby Filesystem names a listed entry as a stat of it does.
   # @behavior RT-183
   def test_a_permissive_guest_reads_one_inode_number_in_a_stat_and_a_listing
-    seen = fields(HoldsOneFile.new(FILE_STAT, bare_file), profile: :permissive)
+    result = fields(HoldsOneFile.new(FILE_STAT, bare_file), profile: :permissive)
 
-    refute_equal 0, seen.listed,
+    refute_equal 0, result.listed,
                  "fd_readdir of a Ruby Filesystem's directory through a permissive guest must name an inode number"
-    assert_equal seen.path[0], seen.listed,
+    assert_equal result.path[0], result.listed,
                  "fd_readdir and path_filestat_get of one file a Ruby Filesystem holds must answer one inode number"
   end
 
   # @behavior RT-183
   def test_a_hermetic_guest_reads_one_number_of_its_own_for_a_ruby_filesystems_file
-    seen = fields(HoldsOneFile.new(FILE_STAT, bare_file), profile: :hermetic)
-    numbers = [seen.path[0], seen.open[0], seen.listed]
+    result = fields(HoldsOneFile.new(FILE_STAT, bare_file), profile: :hermetic)
+    numbers = [result.path[0], result.open[0], result.listed]
 
     assert_equal 1, numbers.uniq.size,
                  "path_filestat_get, fd_filestat_get, and fd_readdir of a Ruby Filesystem's file through a hermetic " \
@@ -117,27 +117,27 @@ class TestE2ERubyFilesystemStat < Minitest::Test
 
   # @behavior RF-031
   def test_a_stat_recording_neither_reports_one_name_and_time_zero
-    seen = fields(HoldsOneFile.new(FILE_STAT, bare_file), profile: :permissive)
+    result = fields(HoldsOneFile.new(FILE_STAT, bare_file), profile: :permissive)
 
-    assert_equal [1, 0, 0, 0], seen.path[1, 4],
+    assert_equal [1, 0, 0, 0], result.path[1, 4],
                  "path_filestat_get of a Ruby Filesystem's stat answering no nlink and no time must read one name " \
                  "and time zero"
   end
 
   # The file +f+, a listing naming +names+ too, and the paths asked about.
   class ListsNames < HoldsOneFile
-    attr_reader :asked
+    attr_reader :stat_paths
 
     def initialize(names)
       super(FILE_STAT, StringIO.new(+"hello"))
       @names = names
-      @asked = []
+      @stat_paths = []
     end
 
     def children(_path) = @names
 
     def stat(path)
-      @asked << path
+      @stat_paths << path
       super
     end
   end
@@ -147,11 +147,11 @@ class TestE2ERubyFilesystemStat < Minitest::Test
 
   # @behavior RF-037
   def test_a_listed_name_gone_by_its_stat_leaves_the_listing
-    seen = fields(ListsNames.new(%w[f gone]), profile: :permissive)
+    result = fields(ListsNames.new(%w[f gone]), profile: :permissive)
 
-    assert_equal 0, seen.errnos[3],
+    assert_equal 0, result.errnos[3],
                  "fd_readdir of a Ruby Filesystem listing a name its stat no longer finds must succeed"
-    refute_equal 0, seen.listed, "fd_readdir of a Ruby Filesystem must still list the file its stat finds"
+    refute_equal 0, result.listed, "fd_readdir of a Ruby Filesystem must still list the file its stat finds"
   end
 
   # The object may resolve what it is asked, so a listed path it was asked about
@@ -160,10 +160,10 @@ class TestE2ERubyFilesystemStat < Minitest::Test
   def test_a_name_no_directory_can_hold_is_not_asked_about
     ["../../etc/passwd", "a\0b"].each do |name|
       filesystem = ListsNames.new(["f", name])
-      seen = fields(filesystem, profile: :permissive)
+      result = fields(filesystem, profile: :permissive)
 
-      assert_equal EIO, seen.errnos[3], "fd_readdir of a Ruby Filesystem listing #{name.inspect} must answer EIO"
-      refute_includes filesystem.asked, name,
+      assert_equal EIO, result.errnos[3], "fd_readdir of a Ruby Filesystem listing #{name.inspect} must answer EIO"
+      refute_includes filesystem.stat_paths, name,
                       "fd_readdir of a Ruby Filesystem listing #{name.inspect} must not ask its stat about it"
     end
   end

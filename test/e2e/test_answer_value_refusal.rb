@@ -48,9 +48,9 @@ class TestE2EAnswerValueRefusal < Minitest::Test
 
   # @behavior CD-020
   def test_the_guest_may_rescue_an_unwritable_answer_and_carry_on
-    seen = cyclic_sandbox.eval(RESCUING_SCRIPT).value
+    result = cyclic_sandbox.eval(RESCUING_SCRIPT).value
 
-    assert_equal :rescued, seen,
+    assert_equal :rescued, result,
                  "a guest rescuing a Service answer the host could not write must go on to " \
                  "finish the invocation, so the failure is the dispatch's rather than the run's"
   end

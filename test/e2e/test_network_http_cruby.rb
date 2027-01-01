@@ -106,14 +106,14 @@ class TestE2ENetworkHttpCruby < Minitest::Test
 
   # @behavior NW-063
   def test_value_raises_the_error_cruby_raises_for_the_family
-    raised = ["404 Not Found", "503 Service Unavailable"].map do |status|
+    errors = ["404 Not Found", "503 Service Unavailable"].map do |status|
       with_answering_peers("HTTP/1.1 #{status}\r\ncontent-length: 0\r\n\r\n") do |port, mock|
         http_sandbox(port, network: mock).eval(format(FAILED_RESPONSE, port:)).value
       end
     end
 
     assert_equal [["Net::HTTPClientException", "404 \"Not Found\"", "404", true, true],
-                  ["Net::HTTPFatalError", "503 \"Service Unavailable\"", "503", false, true]], raised,
+                  ["Net::HTTPFatalError", "503 \"Service Unavailable\"", "503", false, true]], errors,
                  "Net::HTTPResponse#value must raise Net::HTTPClientException for a 404 and Net::HTTPFatalError " \
                  "for a 503, each carrying the response"
   end

@@ -73,11 +73,11 @@ class TestE2EEgress < Minitest::Test
 
   # @behavior NW-006
   def test_a_context_replaces_an_entry_for_its_invocation_only
-    with_idle_peers_at(PORT, PORT + 1) do |mock, own, replaced|
+    with_idle_peers_at(PORT, PORT + 1) do |mock, own, other|
       sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM, network: mock)
       sandbox.egress(:api) { |net| add_loopback_tcp(net, own) }
-      script = format(REACHED_PORTS, first: own, second: replaced)
-      during = sandbox.eval(script) { |ctx| ctx.egress(:api) { |net| add_loopback_tcp(net, replaced) } }.value
+      script = format(REACHED_PORTS, first: own, second: other)
+      during = sandbox.eval(script) { |ctx| ctx.egress(:api) { |net| add_loopback_tcp(net, other) } }.value
 
       assert_equal [%i[refused reached], %i[reached refused]], [during, sandbox.eval(script).value],
                    "ctx.egress(:api) must give that invocation the replacing entry's endpoints, and the next " \

@@ -127,15 +127,15 @@ class TestSandboxRunAutoWrap < Minitest::Test
   # id the walk had already issued is ever addressable.
   # @behavior T-222
   def test_reflective_gadget_argument_is_refused_before_the_guest_runs
-    entered = []
-    sandbox = probe_sandbox(-> { entered << true })
+    calls = []
+    sandbox = probe_sandbox(-> { calls << true })
 
     err = assert_raises(TypeError) { sandbox.run(:App, AnswersRead.new("body"), Kernel) }
 
     assert_match(/a Module cannot cross as a Capability Handle/, err.message,
                  "#run given an argument handing over host reflection must raise TypeError " \
                  "naming its class")
-    assert_empty entered,
+    assert_empty calls,
                  "a #run whose arguments hold a reflective gadget must fail before the " \
                  "entrypoint runs, so no reference the walk had already issued is addressable"
   end

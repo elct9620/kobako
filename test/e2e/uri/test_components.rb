@@ -40,12 +40,12 @@ class TestE2EUriComponents < Minitest::Test
      URI("/x").relative?, URI("http://u%40x:p%3A@a/").decoded_user, URI("http://u%40x:p%3A@a/").decoded_password]
   RUBY
 
-  COMPARED = ["http://example.com/", true, true, true, "#<URI::HTTP http://ExAmple.COM>", ["a", 80],
-              %i[scheme userinfo host port path query fragment], true, false, true, "u@x", "p:"].freeze
+  COMPARE_ANSWERS = ["http://example.com/", true, true, true, "#<URI::HTTP http://ExAmple.COM>", ["a", 80],
+                     %i[scheme userinfo host port path query fragment], true, false, true, "u@x", "p:"].freeze
 
   # @behavior UR-006
   def test_a_script_compares_and_normalizes_uris
-    assert_equal COMPARED, Kobako::Sandbox.new.eval(COMPARE).value,
+    assert_equal COMPARE_ANSWERS, Kobako::Sandbox.new.eval(COMPARE).value,
                  "normalize, ==, eql?, hash, inspect, select, component, and the decoded userinfo must answer what " \
                  "CRuby's uri does"
   end
@@ -59,13 +59,15 @@ class TestE2EUriComponents < Minitest::Test
      begin; URI::HTTP.build(3); rescue ArgumentError => e; e.message; end]
   RUBY
 
-  BUILT = ["http://h:81/p?q#f", "http://u@h/p?q#f", "http://h/x?a=1", "http://h/a%20b",
-           "bad component(expected absolute path component): /a b",
-           "expected Array of or Hash of components of URI::HTTP (userinfo, host, port, path, query, fragment)"].freeze
+  BUILD_ANSWERS = [
+    "http://h:81/p?q#f", "http://u@h/p?q#f", "http://h/x?a=1", "http://h/a%20b",
+    "bad component(expected absolute path component): /a b",
+    "expected Array of or Hash of components of URI::HTTP (userinfo, host, port, path, query, fragment)"
+  ].freeze
 
   # @behavior UR-007
   def test_a_script_builds_a_uri_from_its_components
-    assert_equal BUILT, Kobako::Sandbox.new.eval(BUILD).value,
+    assert_equal BUILD_ANSWERS, Kobako::Sandbox.new.eval(BUILD).value,
                  "Generic.build and HTTP.build must build from an Array or a Hash as CRuby's uri does, build2 " \
                  "escaping what build refuses"
   end

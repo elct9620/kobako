@@ -17,7 +17,7 @@ class TestE2EMountNested < Minitest::Test
   end
 
   # A Bind over +host+ holding its own +inner/note+, which a nested mount hides.
-  def hiding(host)
+  def outer_bind(host)
     Dir.mkdir(File.join(host, "inner"))
     File.write(File.join(host, "inner", "note"), "outer")
     Kobako::Filesystem::Bind.new(host)
@@ -28,7 +28,7 @@ class TestE2EMountNested < Minitest::Test
   # @behavior MT-033
   def test_a_nested_mount_is_reached_however_the_path_is_spelled
     TestPaths.host_directory do |host|
-      sandbox = inside(hiding(host), Kobako::Filesystem::Tmpfs.new("note" => "inner"))
+      sandbox = inside(outer_bind(host), Kobako::Filesystem::Tmpfs.new("note" => "inner"))
       script = '["/data/./inner/note", "/data/./inner/../inner/note"].map { |at| File.read(at) }'
 
       assert_equal %w[inner inner], sandbox.eval(script).value,
@@ -40,7 +40,7 @@ class TestE2EMountNested < Minitest::Test
   def test_a_nested_mount_is_reached_through_a_link_beside_it
     TestPaths.host_directory do |host|
       File.symlink("inner/note", File.join(host, "link"))
-      sandbox = inside(hiding(host), Kobako::Filesystem::Tmpfs.new("note" => "inner"))
+      sandbox = inside(outer_bind(host), Kobako::Filesystem::Tmpfs.new("note" => "inner"))
 
       assert_equal "inner", sandbox.eval('File.read("/data/link")').value,
                    "File.read through a link to inner/note must reach a nested Sandbox#mount"
@@ -52,7 +52,7 @@ class TestE2EMountNested < Minitest::Test
   # @behavior MT-033
   def test_a_nested_mount_is_reached_by_a_spelling_its_folding_host_answers
     TestPaths.host_directory do |host|
-      outer = hiding(host)
+      outer = outer_bind(host)
       skip "the host directory matches names exactly" unless File.exist?(File.join(host, "INNER"))
       sandbox = inside(outer, Kobako::Filesystem::Tmpfs.new("note" => "inner"))
 

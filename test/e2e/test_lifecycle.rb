@@ -71,14 +71,14 @@ class TestE2ELifecycle < Minitest::Test
 
   # @behavior S-017
   def test_j03_fresh_sandbox_per_submission_isolates_failure
-    crashing  = Kobako::Sandbox.new(wasm_path: REAL_WASM)
-    surviving = Kobako::Sandbox.new(wasm_path: REAL_WASM)
+    crashing_sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM)
+    surviving_sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM)
 
     assert_raises(Kobako::SandboxError) do
-      crashing.eval('raise "buggy submission"')
+      crashing_sandbox.eval('raise "buggy submission"')
     end
 
-    result = surviving.eval("1 + 1").value
+    result = surviving_sandbox.eval("1 + 1").value
 
     assert_equal 2, result,
                  "a script crashing one Sandbox through #eval must not affect #eval on another Sandbox"

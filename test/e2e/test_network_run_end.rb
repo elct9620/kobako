@@ -67,9 +67,9 @@ class TestE2ENetworkRunEnd < Minitest::Test
   # @behavior NW-164
   def test_a_peer_reading_after_the_run_reads_every_byte_a_socket_wrote
     { "closed" => "socket.close", "left open" => "" }.each do |left, ending|
-      sent, peer = run_writing_until_full(ending)
+      size, peer = run_writing_until_full(ending)
 
-      assert_equal sent, peer.read.bytesize,
+      assert_equal size, peer.read.bytesize,
                    "a run ending with a TCPSocket #{left} must leave a peer that starts reading only then " \
                    "every byte TCPSocket#write_nonblock took"
     ensure

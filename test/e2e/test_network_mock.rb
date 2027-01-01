@@ -92,9 +92,9 @@ class TestE2ENetworkMock < Minitest::Test
   # the Thread.
   def connect_while_held(mock)
     sandbox = mock_sandbox(mock) { |net| add_tcp_hosts(net, "held.test") }
-    running = Thread.new { sandbox.eval(format(CONNECT_EACH, hosts: ["held.test"])).value }
-    wait_until_run_waits("held.test's connect neither waited nor ended", sandbox, running)
-    [running.alive? && mock.dialed_addresses.empty?, running]
+    connect_thread = Thread.new { sandbox.eval(format(CONNECT_EACH, hosts: ["held.test"])).value }
+    wait_until_run_waits("held.test's connect neither waited nor ended", sandbox, connect_thread)
+    [connect_thread.alive? && mock.dialed_addresses.empty?, connect_thread]
   end
 
   def test_refuse_with_an_errno_kobako_never_answers_raises_argument_error

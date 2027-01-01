@@ -21,7 +21,7 @@ class TestE2EProxyGivenNames < Minitest::Test
   INFO = "def info(message) = \"own \#{message}\""
 
   # Each way a script gives every object an info of its own.
-  GIVEN = [
+  INFO_DEFINITIONS = [
     "class Object; #{INFO}; end",
     "module Kernel; #{INFO}; end",
     "class Object; def own(message) = \"own \#{message}\"; alias info own; end",
@@ -34,9 +34,9 @@ class TestE2EProxyGivenNames < Minitest::Test
 
   # @behavior T-473
   def test_a_method_given_to_every_object_hides_no_service_method
-    GIVEN.product(RECEIVERS).each do |given, receiver|
-      assert_equal ["service info 1", "own 2"], eval_with_log("#{given}\n[#{receiver}.info(1), Object.new.info(2)]"),
-                   "after `#{given}`, #{receiver}.info must reach the service, and any other object must run the " \
+    INFO_DEFINITIONS.product(RECEIVERS).each do |script, receiver|
+      assert_equal ["service info 1", "own 2"], eval_with_log("#{script}\n[#{receiver}.info(1), Object.new.info(2)]"),
+                   "after `#{script}`, #{receiver}.info must reach the service, and any other object must run the " \
                    "script's own"
     end
   end

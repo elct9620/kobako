@@ -47,13 +47,13 @@ class TestE2EOverlayThreads < Minitest::Test
                  "must both finish"
   end
 
-  # A Ruby Layer holding only +x+, whose first +stat+ runs +nested+,
+  # A Ruby Layer holding only +x+, whose first +stat+ runs +nested_run+,
   # recording what it answers.
-  def reentering_layer(answers, &nested)
+  def reentering_layer(answers, &nested_run)
     layer = Object.new
     layer.define_singleton_method(:open) { |path, _flags| raise Errno::ENOENT, path }
     layer.define_singleton_method(:stat) do |path|
-      answers[0] = (answers << :running) && nested.call if answers.empty?
+      answers[0] = (answers << :running) && nested_run.call if answers.empty?
       raise Errno::ENOENT, path unless ["", "x"].include?(path)
 
       FilesystemStat.new(directory: path.empty?, size: 0, ino: path.empty? ? 1 : 2)
@@ -123,11 +123,11 @@ class TestE2EOverlayThreads < Minitest::Test
   end
 
   # What a Sandbox on a Thread named +name+ answers for +script+ through
-  # +overlay+, once it called the Service +waiting+ from inside.
-  def start_named(name, overlay, script, waiting)
+  # +overlay+, once it called +service+ from inside.
+  def start_named(name, overlay, script, service)
     Thread.new do
       Thread.current.name = name
-      Kobako::Sandbox.new(wasm_path: REAL_WASM).mount("/data", overlay).bind("Wait", waiting).eval(script).value
+      Kobako::Sandbox.new(wasm_path: REAL_WASM).mount("/data", overlay).bind("Wait", service).eval(script).value
     end
   end
 
@@ -144,8 +144,8 @@ class TestE2EOverlayThreads < Minitest::Test
     [first.value.tap { asked << true }, late.value]
   end
 
-  # A Service that tells +told+ it was called, then waits for +awaited+.
-  def tell_then_wait(told, awaited) = -> { (told << true) && awaited.pop(timeout: 30) }
+  # A Service that tells +signal+ it was called, then waits for +release+.
+  def tell_then_wait(signal, release) = -> { (signal << true) && release.pop(timeout: 30) }
 
   # @behavior MT-070
   def test_a_file_a_ruby_layer_opened_answers_only_the_sandbox_that_opened_it

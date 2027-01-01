@@ -60,12 +60,12 @@ class TestE2EGvlMemoryNeighbors < Minitest::Test
     neighbour = Kobako::Sandbox.new(wasm_path: REAL_WASM, gvl: mode)
     started = Thread::Queue.new
     flooder = flooding_sandbox(mode, started)
-    flooding = Thread.new { flood(flooder) }
-    wait_until("the flood never opened /data, so its run failed first") { !started.empty? || !flooding.alive? }
+    flood_thread = Thread.new { flood(flooder) }
+    wait_until("the flood never opened /data, so its run failed first") { !started.empty? || !flood_thread.alive? }
     answer = neighbour.eval("1").value
-    still = flooding.alive?
-    flooding.raise(Stop)
-    flooding.join
+    still = flood_thread.alive?
+    flood_thread.raise(Stop)
+    flood_thread.join
     [answer, still]
   end
 

@@ -80,14 +80,14 @@ class TestE2EHandleRestoration < Minitest::Test
   # @behavior T-057
   def test_returned_handle_is_restored_on_the_yield_block_result
     greeter = Greets.new("Bob")
-    captured = nil
+    result = nil
     sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM)
     sandbox.bind("Source::Get", -> { greeter })
-    sandbox.bind("Sink::Run", ->(&blk) { captured = blk.call })
+    sandbox.bind("Sink::Run", ->(&blk) { result = blk.call })
 
     sandbox.eval("Sink::Run.call { Source::Get.call }")
 
-    assert_same greeter, captured,
+    assert_same greeter, result,
                 "a Handle returned from a guest block must reach the Service yield site " \
                 "as the original host object"
   end

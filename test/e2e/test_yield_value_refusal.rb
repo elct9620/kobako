@@ -15,9 +15,9 @@ class TestE2EYieldValueRefusal < Minitest::Test
 
   # @behavior T-154
   def test_a_service_rescuing_its_own_yield_refusal_answers_normally
-    seen = rescuing_sandbox.eval(YIELD_ONCE).value
+    result = rescuing_sandbox.eval(YIELD_ONCE).value
 
-    assert_equal :recovered, seen,
+    assert_equal :recovered, result,
                  "a Service rescuing its own yield refusal through #eval must answer normally, " \
                  "so the refusal is the Service's to handle rather than the invocation's end"
   end
@@ -26,7 +26,7 @@ class TestE2EYieldValueRefusal < Minitest::Test
   def test_the_refusal_names_the_position_rather_than_a_codec_class
     rescuing_sandbox.eval(YIELD_ONCE)
 
-    assert_match(/Service yielded a value the block cannot receive/, @caught.message,
+    assert_match(/Service yielded a value the block cannot receive/, @error.message,
                  "a yield argument outside the wire type set must reach the Service naming the " \
                  "position it failed at, not a codec class the Service never named")
   end
@@ -41,9 +41,9 @@ class TestE2EYieldValueRefusal < Minitest::Test
 
   # @behavior T-156
   def test_the_block_never_runs
-    seen = rescuing_sandbox.eval(BLOCK_RAN_PROBE).value
+    result = rescuing_sandbox.eval(BLOCK_RAN_PROBE).value
 
-    assert_equal false, seen,
+    assert_equal false, result,
                  "a yield argument the host cannot write through #eval must fail before the " \
                  "guest is re-entered, so the block body never executes"
   end
@@ -74,9 +74,9 @@ class TestE2EYieldValueRefusal < Minitest::Test
   # travelling any further.
   # @behavior T-159
   def test_a_yield_argument_that_nests_without_bound_refuses_at_the_same_site
-    seen = cyclic_yield_sandbox.eval(YIELD_ONCE).value
+    result = cyclic_yield_sandbox.eval(YIELD_ONCE).value
 
-    assert_equal :recovered, seen,
+    assert_equal :recovered, result,
                  "a yield argument nesting without bound must reach the Service at its own " \
                  "yield site, the way a value outside the wire type set does"
   end
@@ -87,9 +87,9 @@ class TestE2EYieldValueRefusal < Minitest::Test
   def test_yield_arguments_one_level_past_the_bound_refuse_at_the_yield_site
     at_bound = (1..Kobako::Codec::MAX_NESTING_DEPTH).reduce([]) { |inner, _| [inner] }
 
-    seen = rescuing_yield_of(at_bound).eval(YIELD_ONCE).value
+    result = rescuing_yield_of(at_bound).eval(YIELD_ONCE).value
 
-    assert_equal :recovered, seen,
+    assert_equal :recovered, result,
                  "yield arguments nesting one level past the wire bound through #eval must " \
                  "reach the Service at its own yield site, the way a value nesting without end does"
   end
@@ -137,7 +137,7 @@ class TestE2EYieldValueRefusal < Minitest::Test
     sandbox.bind("Probe::Yields", lambda do |&blk|
       blk.call(Object.new)
     rescue Kobako::YieldValueError => e
-      @caught = e
+      @error = e
       :recovered
     end)
     sandbox

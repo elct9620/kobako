@@ -24,25 +24,25 @@ class TestE2ENetworkHttpEarlyResponse < Minitest::Test
 
   # @behavior NW-296
   def test_a_body_is_sent_whole_past_a_response_that_ended_first
-    answer, sent, ended = post_to(lambda { |peer, body|
+    answer, body_size, ended = post_to(lambda { |peer, body|
       write_response(peer, 10)
       body << peer.read
     })
 
-    assert_equal [["200", 10], 1_000_000, true], [answer, sent, ended],
+    assert_equal [["200", 10], 1_000_000, true], [answer, body_size, ended],
                  "Net::HTTP#post must send a megabyte body whole, its last chunk included, to a server that " \
                  "answers 10 bytes before it reads any of it, and answer that response"
   end
 
   # @behavior NW-296
   def test_a_body_is_sent_whole_beside_a_response_the_script_has_not_read
-    answer, sent, ended = post_to(lambda { |peer, body|
-      writing = Thread.new { write_response(peer, LONG_ANSWER) }
+    answer, body_size, ended = post_to(lambda { |peer, body|
+      writer = Thread.new { write_response(peer, LONG_ANSWER) }
       body << peer.read
-      writing.join
+      writer.join
     })
 
-    assert_equal [["200", LONG_ANSWER], 1_000_000, true], [answer, sent, ended],
+    assert_equal [["200", LONG_ANSWER], 1_000_000, true], [answer, body_size, ended],
                  "Net::HTTP#post must go on sending a megabyte body while a 500,000-byte response to it waits " \
                  "unread, then answer that response whole, as CRuby's does"
   end
@@ -52,13 +52,13 @@ class TestE2ENetworkHttpEarlyResponse < Minitest::Test
   # @behavior NW-300
   def test_a_body_is_sent_whole_to_a_server_that_closed_its_own_side
     [10, LONG_ANSWER].each do |size|
-      answer, sent, ended = post_to(lambda { |peer, body|
+      answer, body_size, ended = post_to(lambda { |peer, body|
         write_response(peer, size)
         peer.close_write
         body << peer.read
       })
 
-      assert_equal [["200", size], 1_000_000, true], [answer, sent, ended],
+      assert_equal [["200", size], 1_000_000, true], [answer, body_size, ended],
                    "Net::HTTP#post must send a megabyte body whole to a server that answers #{size} bytes, " \
                    "closes its own side, and reads on, and answer that response, as CRuby's does"
     end
@@ -84,7 +84,7 @@ class TestE2ENetworkHttpEarlyResponse < Minitest::Test
     }) do |port, mock|
       http_sandbox(port, timeout: 30, network: mock).eval(format(LONG_POST, port:)).value
     end
-    sent = body.pop(timeout: 20).to_s
-    [answer, sent.count("x"), sent.end_with?("\r\n0\r\n\r\n")]
+    content = body.pop(timeout: 20).to_s
+    [answer, content.count("x"), content.end_with?("\r\n0\r\n\r\n")]
   end
 end

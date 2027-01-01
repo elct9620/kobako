@@ -93,17 +93,17 @@ class TestE2EDir < Minitest::Test
 
   # @behavior FL-057
   def test_a_directory_call_with_nothing_mounted_is_unimplemented
-    unmounted = Kobako::Sandbox.new(wasm_path: REAL_WASM)
+    sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM)
 
-    assert_equal ["NotImplementedError"] * 11, unmounted.eval(ATTEMPT + CALLS_ON_AN_UNMOUNTED_PATH).value,
+    assert_equal ["NotImplementedError"] * 11, sandbox.eval(ATTEMPT + CALLS_ON_AN_UNMOUNTED_PATH).value,
                  "every Dir call with nothing mounted through the bundled guest must raise NotImplementedError"
   end
 
   # @behavior FL-058
   def test_the_disable_file_flag_removes_dir
-    flagged = Kobako::Sandbox.new(wasm_path: REAL_WASM).flag(:disable_file)
+    sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM).flag(:disable_file)
 
-    refute flagged.eval("Object.const_defined?(:Dir)").value,
+    refute sandbox.eval("Object.const_defined?(:Dir)").value,
            "the disable_file flag through the bundled guest must leave no Dir constant"
   end
 

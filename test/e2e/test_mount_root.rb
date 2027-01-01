@@ -53,8 +53,8 @@ class TestE2EMountRoot < Minitest::Test
   # root, so it reaches only what that path reaches there.
   # @behavior MT-069
   def test_a_link_reaches_only_what_its_targets_path_reaches
-    answer = TestPaths.host_directory do |linked|
-      TestPaths.host_directory { |behind| through_links(linked, behind) }
+    answer = TestPaths.host_directory do |link_dir|
+      TestPaths.host_directory { |target_dir| through_links(link_dir, target_dir) }
     end
 
     assert_equal ["open", "Errno::EACCES", "Errno::EROFS", "Errno::ENOENT"], answer,
@@ -77,19 +77,19 @@ class TestE2EMountRoot < Minitest::Test
 
   private
 
-  # What THROUGH_LINKS answers with +linked+ at +/a+, holding a link to each
-  # target, and +behind+ at +/b+ behind a block refusing its +secret+.
-  def through_links(linked, behind)
-    %w[open secret].each { |name| File.write(File.join(behind, name), name) }
-    { "open" => "/b/open", "secret" => "/b/secret", "ro" => "/ro/f", "host" => File.join(behind, "open") }
-      .each { |name, target| File.symlink(target, File.join(linked, name)) }
-    linked_sandbox(linked, behind).eval(THROUGH_LINKS).value
+  # What THROUGH_LINKS answers with +link_dir+ at +/a+, holding a link to each
+  # target, and +target_dir+ at +/b+ behind a block refusing its +secret+.
+  def through_links(link_dir, target_dir)
+    %w[open secret].each { |name| File.write(File.join(target_dir, name), name) }
+    { "open" => "/b/open", "secret" => "/b/secret", "ro" => "/ro/f", "host" => File.join(target_dir, "open") }
+      .each { |name, target| File.symlink(target, File.join(link_dir, name)) }
+    linked_sandbox(link_dir, target_dir).eval(THROUGH_LINKS).value
   end
 
-  def linked_sandbox(linked, behind)
+  def linked_sandbox(link_dir, target_dir)
     Kobako::Sandbox.new(wasm_path: REAL_WASM)
-                   .mount("/a", Kobako::Filesystem::Bind.new(linked), access: :read_write)
-                   .mount("/b", Kobako::Filesystem::Bind.new(behind)) { |path, _access| path != "/b/secret" }
+                   .mount("/a", Kobako::Filesystem::Bind.new(link_dir), access: :read_write)
+                   .mount("/b", Kobako::Filesystem::Bind.new(target_dir)) { |path, _access| path != "/b/secret" }
                    .mount("/ro", Kobako::Filesystem::Tmpfs.new("f" => "ro"))
   end
 end

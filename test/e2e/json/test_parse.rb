@@ -31,9 +31,9 @@ class TestJsonParse < Minitest::Test
 
   # @behavior JS-059
   def test_parse_answers_a_class_naming_member_as_plain_data
-    parsed, = eval_json(CLASS_NAMING_DOCUMENT)
+    result, = eval_json(CLASS_NAMING_DOCUMENT)
 
-    assert_equal({ "json_class" => "Widget", "v" => 1 }, parsed,
+    assert_equal({ "json_class" => "Widget", "v" => 1 }, result,
                  "JSON.parse through the json guest must answer a json_class member as a plain Hash")
   end
 

@@ -55,12 +55,12 @@ class TestE2EByteFidelity < Minitest::Test
 
   # @behavior CD-007
   def test_dispatch_argument_non_utf8_string_reaches_the_service_intact
-    seen = nil
-    sandbox = probe_sandbox { |value| seen = value }
+    arg = nil
+    sandbox = probe_sandbox { |value| arg = value }
 
     sandbox.eval('Probe::Sink.call("bin\xFFkey")')
 
-    assert_equal NON_UTF8.b, seen,
+    assert_equal NON_UTF8.b, arg,
                  "a String whose bytes are not UTF-8 through a dispatch argument must reach " \
                  "the Service with those bytes intact"
   end
@@ -110,12 +110,12 @@ class TestE2EByteFidelity < Minitest::Test
   # The rule is the bytes, not the shape a guest wrote the name in, so
   # this stands beside the refusal above to show what it is reacting to.
   def test_dispatch_utf8_keyword_name_written_as_a_string_is_accepted
-    seen = nil
-    sandbox = probe_sandbox { |value| seen = value }
+    kwargs = nil
+    sandbox = probe_sandbox { |value| kwargs = value }
 
     sandbox.eval('Probe::Sink.call(nil, **{"okay" => 1})')
 
-    assert_equal({ okay: 1 }, seen,
+    assert_equal({ okay: 1 }, kwargs,
                  "a keyword name a guest wrote as a UTF-8 String must reach the Service as a " \
                  "Symbol key, so the refusal beside it is about the bytes and nothing else")
   end

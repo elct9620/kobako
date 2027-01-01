@@ -81,12 +81,12 @@ class TestE2ENetworkMockHttps < Minitest::Test
   # @behavior NW-266
   def test_a_trusted_ca_holding_no_root_raises_argument_error
     garbage = "-----BEGIN CERTIFICATE-----\nAQID\n-----END CERTIFICATE-----\n"
-    raised = ["not a certificate", garbage].map do |pem|
+    errors = ["not a certificate", garbage].map do |pem|
       Kobako::Network::Mock.new(trusted_ca: pem)
     rescue ArgumentError => e
       e.class
     end
-    assert_equal [ArgumentError, ArgumentError], raised,
+    assert_equal [ArgumentError, ArgumentError], errors,
                  "Mock.new must raise ArgumentError for trusted_ca: text holding no certificate, and for a " \
                  "certificate no root can be"
   end
