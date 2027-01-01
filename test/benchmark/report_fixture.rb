@@ -47,15 +47,15 @@ module BenchReportFixture
       "gate" => "pass" }
   end
 
-  def reported(name, value) = { "quantities" => { name => value }, "spread" => 0.1 }
+  def quantity_side(name, value) = { "quantities" => { name => value }, "spread" => 0.1 }
 
   def runaway_loop
-    { "id" => "headline/h4-runaway-loop", "previous" => reported("overshoot", 0.009),
-      "current" => reported("overshoot", 0.011), "references" => { "kill" => { "overshoot" => 0.001 } },
+    { "id" => "headline/h4-runaway-loop", "previous" => quantity_side("overshoot", 0.009),
+      "current" => quantity_side("overshoot", 0.011), "references" => { "kill" => { "overshoot" => 0.001 } },
       "gate" => "ungated" }
   end
 
-  def waiting
+  def waiting_sessions
     { "id" => "headline/h3-waiting-10", "previous" => nil, "gate" => "new",
       "current" => { "quantities" => { "footprint" => 4096.0, "cpu" => 0.002 }, "spread" => 0.1 },
       "references" => { "fork" => { "footprint" => 1024.0, "cpu" => 0.0001 } } }

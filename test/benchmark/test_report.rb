@@ -61,7 +61,7 @@ class KobakoBenchReportTest < Minitest::Test
   end
 
   def test_memory_and_cpu_are_never_in_one_table
-    isolation = part(REPORT.render(result([waiting])), "Isolation")
+    isolation = part(REPORT.render(result([waiting_sessions])), "Isolation")
 
     assert_equal ["Memory of Waiting Sessions", "CPU of Waiting Sessions"],
                  isolation.scan(/^### (.*Waiting.*)$/).flatten,
@@ -122,9 +122,9 @@ class KobakoBenchReportTest < Minitest::Test
   end
 
   def test_every_registered_row_has_a_reading
-    unplaced = Kobako::Bench.rows.map(&:id).grep(%r{\A(headline|features|micro)/}) - SECTIONS.row_ids
+    missing_ids = Kobako::Bench.rows.map(&:id).grep(%r{\A(headline|features|micro)/}) - SECTIONS.row_ids
 
-    assert_empty unplaced, "every headline, feature, and micro row must be read in benchmark/sections/readings.rb"
+    assert_empty missing_ids, "every headline, feature, and micro row must be read in benchmark/sections/readings.rb"
   end
 
   def test_the_project_readme_quotes_the_summary_between_its_marks

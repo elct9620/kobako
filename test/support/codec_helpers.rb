@@ -15,16 +15,15 @@ module CodecHelpers
 
   def roundtrip(value)
     bytes = Encoder.encode(value)
-    decoded = Decoder.decode(bytes)
-    [bytes, decoded]
+    [bytes, Decoder.decode(bytes)]
   end
 
   def assert_roundtrip(value)
-    _, decoded = roundtrip(value)
+    _, result = roundtrip(value)
     if value.nil?
-      assert_nil decoded, "round-trip mismatch for nil"
+      assert_nil result, "round-trip mismatch for nil"
     else
-      assert_equal value, decoded, "round-trip mismatch for #{value.inspect}"
+      assert_equal value, result, "round-trip mismatch for #{value.inspect}"
     end
   end
 

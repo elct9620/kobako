@@ -23,9 +23,9 @@ class KobakoBenchLedgerTest < Minitest::Test
   end
 
   def test_a_loaded_reading_is_marked_beside_its_value
-    loaded = code_mode_step.merge("current" => code_mode_step["current"].merge("loaded" => true))
+    loaded_step = code_mode_step.merge("current" => code_mode_step["current"].merge("loaded" => true))
 
-    assert_equal "| #{STEP} | 400 µs (loaded) |\n", line(LEDGER.render(result([loaded])), "Invocation", STEP),
+    assert_equal "| #{STEP} | 400 µs (loaded) |\n", line(LEDGER.render(result([loaded_step])), "Invocation", STEP),
                  "a reading measured on a busy machine must be marked loaded"
   end
 

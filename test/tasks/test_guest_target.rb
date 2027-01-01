@@ -16,9 +16,9 @@ class TestGuestTarget < Minitest::Test
   end
 
   def test_a_build_refuses_a_component_still_importing_preview1
-    wrapped = "#{COMPONENT}#{KobakoWasm::PREVIEW1_MODULE}".b
+    component = "#{COMPONENT}#{KobakoWasm::PREVIEW1_MODULE}".b
 
-    assert_match(/#{KobakoWasm::PREVIEW1_MODULE}/o, KobakoWasm.mismatch(wrapped),
+    assert_match(/#{KobakoWasm::PREVIEW1_MODULE}/o, KobakoWasm.mismatch(component),
                  "a build whose component still imports preview1 must abort")
   end
 end

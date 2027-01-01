@@ -81,10 +81,10 @@ module Kobako
     def test_ctx_bind_fills_a_fillable_so_lookup_returns_the_override
       @services.bind("Store", Kobako::Unresolved)
       ctx = context
-      filled = Object.new
-      ctx.bind("Store", filled)
+      override = Object.new
+      ctx.bind("Store", override)
 
-      assert_same filled, ctx.lookup("Store").object,
+      assert_same override, ctx.lookup("Store").object,
                   "ctx.bind must fill a fillable so lookup returns the override, not KeyError"
     end
 

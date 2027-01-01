@@ -228,7 +228,7 @@ started = Queue.new
 victim_run = victim(inner, started)
 run = Thread.new { victim_run.eval(VICTIM).value }
 started.pop(timeout: WAIT_TIMEOUT) or abort "the run never reached the parked directory; it failed first"
-forked = fork_beside
+fork_result = fork_beside
 # The gate opens once the run waits on the parked directory.
 ChildHandshake.wait_until("the run never waited on the parked directory") { victim_run.stat(:waiting_runs) == 1 }
 gate << true
@@ -240,8 +240,9 @@ after = Array.new(12) do
                    .eval('File.read("/b/d/note.txt")').value
   end
 end.map(&:value)
-gone = neighbours.reject { |_, thread| thread.alive? }.map { |name, thread| "#{name}: #{end_reason_of(thread)}" }
+end_reasons = neighbours.reject { |_, thread| thread.alive? }
+                        .map { |name, thread| "#{name}: #{end_reason_of(thread)}" }
 
-print [names.sort, answer, inner, forked, after.uniq, gone].inspect
+print [names.sort, answer, inner, fork_result, after.uniq, end_reasons].inspect
 $stdout.flush
 exit!(0)

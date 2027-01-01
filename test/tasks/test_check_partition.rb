@@ -21,11 +21,11 @@ class KobakoCheckPartitionTest < Minitest::Test
   private
 
   # Every task +name+ reaches through its prerequisites, itself excluded.
-  def reachable(name, seen = Set.new)
+  def reachable(name, tasks = Set.new)
     prerequisites.fetch(name, []).each do |prerequisite|
-      reachable(prerequisite, seen) if seen.add?(prerequisite)
+      reachable(prerequisite, tasks) if tasks.add?(prerequisite)
     end
-    seen.to_a
+    tasks.to_a
   end
 
   # Each task's prerequisites, as `rake -P` lists them.

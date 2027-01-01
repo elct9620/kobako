@@ -76,8 +76,8 @@ module Parity
     # the per-eval override block on the +#run+ path — the +ctx.bind+ parity
     # to the Rust runner's +run_with+.
     def run_verb(sandbox, invocation)
-      args = (invocation[:args] || []).map { |tagged| ValueTags.untag(tagged) }
-      kwargs = (invocation[:kwargs] || {}).transform_values { |tagged| ValueTags.untag(tagged) }
+      args = (invocation[:args] || []).map { |form| ValueTags.untag(form) }
+      kwargs = (invocation[:kwargs] || {}).transform_values { |form| ValueTags.untag(form) }
       target = invocation.fetch(:target)
       overrides = invocation[:overrides]
       return sandbox.run(target, *args, **kwargs) unless overrides

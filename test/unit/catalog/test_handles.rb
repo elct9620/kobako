@@ -147,9 +147,9 @@ module Kobako
     # @behavior T-017
     def test_an_id_the_table_never_issued_resolves_to_no_object
       table = Table.new
-      delivered = table.alloc(Object.new).id
+      id = table.alloc(Object.new).id
 
-      [delivered + 1, delivered + 1000, Kobako::Handle::MAX_ID].each do |guess|
+      [id + 1, id + 1000, Kobako::Handle::MAX_ID].each do |guess|
         assert_raises(Kobako::SandboxError, "an unissued Handle id #{guess} through " \
                                             "Catalog::Handles#fetch must resolve to no object") do
           table.fetch(guess)

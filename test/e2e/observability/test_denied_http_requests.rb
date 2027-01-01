@@ -59,9 +59,9 @@ class TestObservabilityDeniedHttpRequests < Minitest::Test
   # once the guest waits on it.
   def get_while_held(sandbox, mock)
     mock.hold("api.test") do
-      running = Thread.new { sandbox.eval(format(RESCUING, 'Net::HTTP.get(URI("http://api.test/v1/a"))')) }
-      wait_until_run_waits("api.test's request neither waited nor ended", sandbox, running)
-      running
+      thread = Thread.new { sandbox.eval(format(RESCUE_SCRIPT, 'Net::HTTP.get(URI("http://api.test/v1/a"))')) }
+      wait_until_run_waits("api.test's request neither waited nor ended", sandbox, thread)
+      thread
     end.value
   end
 

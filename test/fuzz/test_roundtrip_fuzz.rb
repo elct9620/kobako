@@ -117,13 +117,13 @@ class TestCodecRoundtripFuzz < Minitest::Test
                        ruby_bytes: encoded_a, rust_bytes: encoded_b)
   end
 
-  def assert_ruby_roundtrip(iter, value, encoded, message)
-    recovered = Decoder.decode(encoded)
-    failure_msg = fuzz_failure(iter, value, message, decoded: recovered)
+  def assert_ruby_roundtrip(iter, value, bytes, message)
+    result = Decoder.decode(bytes)
+    failure_msg = fuzz_failure(iter, value, message, decoded: result)
     if value.nil?
-      assert_nil recovered, failure_msg
+      assert_nil result, failure_msg
     else
-      assert_equal value, recovered, failure_msg
+      assert_equal value, result, failure_msg
     end
   end
 

@@ -25,10 +25,10 @@ class KobakoBenchMeasureTest < Minitest::Test
   def row(id) = Kobako::Bench.fetch_row(id)
 
   def test_a_row_registered_without_counts_is_timed_only
-    timed = MEASURE.shared_sample(row("smoke/timed-only"))
+    sample = MEASURE.shared_sample(row("smoke/timed-only"))
 
-    assert_nil timed["instructions"], "a row registered with instructions: false must carry no count to gate on"
-    assert_operator timed["time"], :>, 0, "a row registered with instructions: false must still be timed"
+    assert_nil sample["instructions"], "a row registered with instructions: false must carry no count to gate on"
+    assert_operator sample["time"], :>, 0, "a row registered with instructions: false must still be timed"
   end
 
   def test_a_shared_row_is_timed_with_its_segments_and_references
@@ -45,22 +45,22 @@ class KobakoBenchMeasureTest < Minitest::Test
   end
 
   def test_a_row_reporting_quantities_keeps_what_its_step_answered
-    reported = MEASURE.shared_sample(row("smoke/reported"))
+    sample = MEASURE.shared_sample(row("smoke/reported"))
     steps = MEASURE::WARMUP + row("smoke/reported").iterations
 
-    assert_equal({ "count" => steps, "size" => 1024 }, reported["quantities"],
+    assert_equal({ "count" => steps, "size" => 1024 }, sample["quantities"],
                  "a reported quantity must be read as the row declares: its largest value, or its median")
-    assert_nil reported["time"], "a row reporting its own quantities must not be timed"
-    assert_equal({ "count" => 1, "size" => 2048 }, reported["references"]["plain"],
+    assert_nil sample["time"], "a row reporting its own quantities must not be timed"
+    assert_equal({ "count" => 1, "size" => 2048 }, sample["references"]["plain"],
                  "a reference of a reporting row must keep the quantities its work answered")
   end
 
   def test_a_row_with_a_minus_step_reads_what_its_step_adds_per_repeat
     sample = MEASURE.shared_sample(row("smoke/paired"))
-    paired = sample["paired"]
+    pair = sample["paired"]
 
     %w[time allocations].each do |key|
-      assert_in_delta (paired["step"][key] - paired["minus"][key]) / 4, sample[key], 1e-12,
+      assert_in_delta (pair["step"][key] - pair["minus"][key]) / 4, sample[key], 1e-12,
                       "a row's #{key} must be what its step adds to its minus step, over the repeats it names"
     end
   end

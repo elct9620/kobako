@@ -16,14 +16,14 @@ class KobakoBenchResultTest < Minitest::Test
 
   def build(bundle) = { "version" => "0.33.0", "revision" => "abc", "bundle" => bundle }
 
-  def collected(*builds) = builds.to_h { |label, bundle| [label, Collected.new(builds: [build(bundle)])] }
+  def reports_of(*builds) = builds.to_h { |label, bundle| [label, Report.new(builds: [build(bundle)])] }
 
   # What one version's workers reported: only the build matters here.
-  Collected = Data.define(:builds)
+  Report = Data.define(:builds)
 
   def test_two_versions_on_one_build_refuse_to_compare
     error = assert_raises(RuntimeError) do
-      RESULT.build([], collected(%w[previous /a/kobako.bundle], %w[current /a/kobako.bundle]), [])
+      RESULT.build([], reports_of(%w[previous /a/kobako.bundle], %w[current /a/kobako.bundle]), [])
     end
 
     assert_match(/both versions loaded/, error.message,
@@ -31,7 +31,7 @@ class KobakoBenchResultTest < Minitest::Test
   end
 
   def test_a_result_names_each_build_without_a_path_from_its_machine
-    versions = RESULT.build([], collected(%w[current /a/kobako.bundle]), [], {}, { "current" => "digest" })["versions"]
+    versions = RESULT.build([], reports_of(%w[current /a/kobako.bundle]), [], {}, { "current" => "digest" })["versions"]
 
     assert_equal({ "version" => "0.33.0", "revision" => "abc", "source" => "digest" }, versions["current"],
                  "a result must name each version's build and source, and keep no path from the machine it ran on")

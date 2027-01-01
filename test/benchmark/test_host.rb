@@ -41,9 +41,9 @@ class KobakoBenchHostTest < Minitest::Test
 
     assert_operator spent_spinning(pid, *signals), :>=, 0.1,
                     "a child that spent 0.2 s of CPU spinning must be read as having used most of it"
-    spun = HOST.cpu_time(pid)
+    cpu_time = HOST.cpu_time(pid)
     sleep(0.2)
-    assert_in_delta spun, HOST.cpu_time(pid), 0.01, "a child left waiting must be read as spending nothing more"
+    assert_in_delta cpu_time, HOST.cpu_time(pid), 0.01, "a child left waiting must be read as spending nothing more"
   ensure
     Process.kill(:KILL, pid) && Process.wait(pid) if pid
     signals.flatten.each(&:close)

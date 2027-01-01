@@ -299,14 +299,14 @@ module Kobako
     # @behavior EX-016 EX-017
     def test_one_provider_shared_by_several_extensions_resolves_once_per_invocation
       sink = []
-      shared = counting_provider(sink)
-      install(extension(name: :File, source: "1", backend: provider_backend("File", shared)))
-      install(extension(name: :Dir, source: "2", backend: provider_backend("Dir", shared)))
+      provider = counting_provider(sink)
+      install(extension(name: :File, source: "1", backend: provider_backend("File", provider)))
+      install(extension(name: :Dir, source: "2", backend: provider_backend("Dir", provider)))
 
-      resolved = @extensions.resolve
+      objects = @extensions.resolve
 
       assert_equal 1, sink.size, "one provider shared by several Extensions resolves once per invocation"
-      assert_same resolved.fetch("File"), resolved.fetch("Dir"),
+      assert_same objects.fetch("File"), objects.fetch("Dir"),
                   "a shared provider must back every path with the same object"
     end
 
@@ -315,9 +315,9 @@ module Kobako
       install(extension(name: :File, source: "1", backend: provider_backend("File", -> { Object.new })))
       install(extension(name: :Dir, source: "2", backend: provider_backend("Dir", -> { Object.new })))
 
-      resolved = @extensions.resolve
+      objects = @extensions.resolve
 
-      refute_same resolved.fetch("File"), resolved.fetch("Dir"),
+      refute_same objects.fetch("File"), objects.fetch("Dir"),
                   "distinct providers must resolve to distinct objects"
     end
 

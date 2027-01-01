@@ -21,11 +21,11 @@ class TestCodecExtTypes < Minitest::Test
     # A str/bin value carrying the bytes of a symbol's name is
     # NOT wire-equivalent to that Symbol; both sides must remain
     # distinguishable end-to-end.
-    _, decoded_sym = roundtrip(:foo)
-    _, decoded_str = roundtrip("foo")
-    assert_kind_of Symbol, decoded_sym, "a Symbol must decode back as a Symbol, not its String name"
-    assert_kind_of String, decoded_str, "a String must decode back as a String"
-    refute_equal decoded_sym, decoded_str, "a Symbol and the String of its name must stay distinguishable on the wire"
+    _, result_sym = roundtrip(:foo)
+    _, result_str = roundtrip("foo")
+    assert_kind_of Symbol, result_sym, "a Symbol must decode back as a Symbol, not its String name"
+    assert_kind_of String, result_str, "a String must decode back as a String"
+    refute_equal result_sym, result_str, "a Symbol and the String of its name must stay distinguishable on the wire"
   end
 
   # @behavior WP-040
@@ -44,15 +44,15 @@ class TestCodecExtTypes < Minitest::Test
   # @behavior WP-041
   def test_handle_roundtrip_min
     h = Handle.restore(1)
-    _, decoded = roundtrip(h)
-    assert_equal h, decoded, "the minimum Handle id (1) must round-trip unchanged"
+    _, result = roundtrip(h)
+    assert_equal h, result, "the minimum Handle id (1) must round-trip unchanged"
   end
 
   # @behavior WP-042
   def test_handle_roundtrip_max
     h = Handle.restore(Handle::MAX_ID)
-    _, decoded = roundtrip(h)
-    assert_equal h, decoded, "the maximum Handle id must round-trip unchanged"
+    _, result = roundtrip(h)
+    assert_equal h, result, "the maximum Handle id must round-trip unchanged"
   end
 
   # @behavior WP-043

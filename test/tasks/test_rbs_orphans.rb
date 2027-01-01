@@ -80,17 +80,17 @@ class KobakoRbsOrphansTest < Minitest::Test
   end
 
   def test_a_nested_constant_is_qualified_by_the_namespace_it_sits_in
-    found = declarations("module Outer\n  module Inner\n    WIDTH: Integer\n  end\nend\n")
+    result = declarations("module Outer\n  module Inner\n    WIDTH: Integer\n  end\nend\n")
 
-    assert_equal [["Outer::Inner", :WIDTH, :constant, "probe.rbs"]], found,
+    assert_equal [["Outer::Inner", :WIDTH, :constant, "probe.rbs"]], result,
                  "a constant nested two modules deep through .declarations must carry the qualified namespace " \
                  "it resolves under, not its bare name"
   end
 
   def test_a_namespace_written_as_one_path_qualifies_the_same_way
-    found = declarations("module Outer::Inner\n  WIDTH: Integer\nend\n")
+    result = declarations("module Outer::Inner\n  WIDTH: Integer\nend\n")
 
-    assert_equal ["Outer::Inner"], found.map(&:first),
+    assert_equal ["Outer::Inner"], result.map(&:first),
                  "a namespace spelled `module Outer::Inner` through .declarations must qualify its members the " \
                  "same as the nested spelling, since the two describe one namespace"
   end
@@ -111,17 +111,17 @@ class KobakoRbsOrphansTest < Minitest::Test
   end
 
   def test_a_declaration_naming_nothing_is_an_orphan
-    found = Orphans.orphans([declaration("Fixture", :vanished, :instance)])
+    orphans = Orphans.orphans([declaration("Fixture", :vanished, :instance)])
 
-    assert_equal [:vanished], found.map { |orphan| orphan[1] },
+    assert_equal [:vanished], orphans.map { |orphan| orphan[1] },
                  "a method declaration whose implementation was deleted through .orphans must be reported, " \
                  "which is the drift no other check in the stack reads"
   end
 
   def test_a_namespace_that_does_not_exist_orphans_everything_declared_under_it
-    found = Orphans.orphans([declaration("NoSuchNamespace", :LIVE, :constant)])
+    orphans = Orphans.orphans([declaration("NoSuchNamespace", :LIVE, :constant)])
 
-    assert_equal 1, found.size,
+    assert_equal 1, orphans.size,
                  "a declaration under a namespace that no longer exists through .orphans must be reported " \
                  "rather than skipped, since a vanished namespace takes its members with it"
   end
@@ -135,21 +135,21 @@ class KobakoRbsOrphansTest < Minitest::Test
   end
 
   def test_an_inherited_constant_does_not_answer_for_the_namespace_that_never_defined_it
-    found = Orphans.orphans([declaration("Child", :PARENT_CONSTANT, :constant)])
+    orphans = Orphans.orphans([declaration("Child", :PARENT_CONSTANT, :constant)])
 
-    assert_equal 1, found.size,
+    assert_equal 1, orphans.size,
                  "a constant declared on a subclass but defined only on its parent through .orphans must be " \
                  "reported, so a constant that moved namespaces is caught instead of answered for by ancestry"
   end
 
   def test_each_kind_is_spelled_the_way_a_reader_would_write_it
-    spelled = [
+    names = [
       ["Kobako::Codec", :EXT_FAULT, :constant, "probe.rbs"],
       ["Kobako::Sandbox", :preload, :instance, "probe.rbs"],
       ["Kobako::Handle", :restore, :singleton, "probe.rbs"]
     ].map { |candidate| Orphans.spell(candidate) }
 
-    assert_equal ["Kobako::Codec::EXT_FAULT", "Kobako::Sandbox#preload", "Kobako::Handle.restore"], spelled,
+    assert_equal ["Kobako::Codec::EXT_FAULT", "Kobako::Sandbox#preload", "Kobako::Handle.restore"], names,
                  "each declaration kind through .spell must read as Ruby writes it, so a reported orphan is " \
                  "searchable in the sources it went missing from"
   end

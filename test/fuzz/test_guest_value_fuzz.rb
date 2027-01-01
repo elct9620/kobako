@@ -99,14 +99,14 @@ class TestGuestValueFuzz < Minitest::Test
   # failure reads them.
   def begin_iteration(value, iter)
     @iteration = iter
-    @generated = value
+    @value = value
     @service_saw = nil
   end
 
   # The message is built lazily because assembling it walks the tree, and
   # a passing iteration must not pay for a diagnosis nobody reads.
-  def assert_value(want, got, message)
-    assert want == got, -> { failure(message, divergence(want, got)) }
+  def assert_value(expected, actual, message)
+    assert expected == actual, -> { failure(message, divergence(expected, actual)) }
   end
 
   # Re-tag every String leaf by the only rule the guest has: validity
@@ -129,19 +129,19 @@ class TestGuestValueFuzz < Minitest::Test
   # value the guest cannot hold into the run and read as a guest defect.
   def assert_coverage_complete
     coverage = @generator.coverage
-    declared = @generator.coverage_keys
-    missing = declared.reject { |key| coverage[key].positive? }
+    keys = @generator.coverage_keys
+    missing = keys.reject { |key| coverage[key].positive? }
     assert missing.empty?,
            "fuzz coverage gap (seed=#{@seed}): #{missing.inspect}; counters=#{coverage.inspect}"
-    leaked = coverage.keys - declared
-    assert leaked.empty?,
-           "the guest domain must produce no value outside its declared keys (seed=#{@seed}): #{leaked.inspect}"
+    extra = coverage.keys - keys
+    assert extra.empty?,
+           "the guest domain must produce no value outside its declared keys (seed=#{@seed}): #{extra.inspect}"
   end
 
   def failure(message, divergence = nil)
     parts = ["guest value fuzz failure on iteration #{@iteration} (seed=#{@seed})",
              "  message: #{message}",
-             "  value:   #{@generated.inspect[0, 200]}"]
+             "  value:   #{@value.inspect[0, 200]}"]
     parts << "  at:      #{divergence}" if divergence
     parts.join("\n")
   end
@@ -149,22 +149,22 @@ class TestGuestValueFuzz < Minitest::Test
   # Where two trees first diverge, as an access path and the two leaves.
   # A generated value reaches kilobytes, so diffing the whole tree buries
   # the one leaf that moved; the seed already reproduces the case.
-  def divergence(want, got, path = "value")
-    return nil if want == got
-    return container_divergence(want, got, path) if same_shape?(want, got)
+  def divergence(expected, actual, path = "value")
+    return nil if expected == actual
+    return container_divergence(expected, actual, path) if same_shape?(expected, actual)
 
-    "#{path}: expected #{brief(want)}, got #{brief(got)}"
+    "#{path}: expected #{brief(expected)}, got #{brief(actual)}"
   end
 
-  def same_shape?(want, got)
-    return want.size == got.size if want.is_a?(Array) && got.is_a?(Array)
+  def same_shape?(expected, actual)
+    return expected.size == actual.size if expected.is_a?(Array) && actual.is_a?(Array)
 
-    want.is_a?(Hash) && got.is_a?(Hash) && want.keys == got.keys
+    expected.is_a?(Hash) && actual.is_a?(Hash) && expected.keys == actual.keys
   end
 
-  def container_divergence(want, got, path)
-    keys = want.is_a?(Array) ? want.each_index : want.each_key
-    keys.lazy.filter_map { |key| divergence(want[key], got[key], "#{path}[#{key.inspect}]") }.first
+  def container_divergence(expected, actual, path)
+    keys = expected.is_a?(Array) ? expected.each_index : expected.each_key
+    keys.lazy.filter_map { |key| divergence(expected[key], actual[key], "#{path}[#{key.inspect}]") }.first
   end
 
   # Strings are shown as bytes: the losses this harness hunts are byte

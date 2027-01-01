@@ -5,7 +5,7 @@
 module MemoryFilling
   # Raises for a value come short; what is let go of before the answer leaves
   # room to answer.
-  KEEPING = <<~RUBY
+  FILL_SCRIPT = <<~RUBY
     values = []
     begin
       loop do
@@ -22,7 +22,7 @@ module MemoryFilling
   # rescues or by the end of the run, every value +expression+ answered until
   # then holding +size+ elements; raises as soon as one holds fewer.
   def kept_until_full(sandbox, expression, size)
-    sandbox.eval(format(KEEPING, expression:, size:)).value
+    sandbox.eval(format(FILL_SCRIPT, expression:, size:)).value
   rescue Kobako::MemoryLimitError
     :full
   end

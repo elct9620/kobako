@@ -108,7 +108,7 @@ class TestE2ENetworkHttpMethods < Minitest::Test
 
       assert_equal [GENERIC_ANSWERS,
                     [["PURGE /x HTTP/1.1", nil], ["HEAD /hd HTTP/1.1", nil], ["POST /pb HTTP/1.1", "zz"]]],
-                   [value, recorded(requests, 3)],
+                   [value, take_requests(requests, 3)],
                    "Net::HTTPGenericRequest.new(method, reqbody, resbody, path) must send its own method, " \
                    "permitting a request and a response body as it was told, as CRuby's does"
     end

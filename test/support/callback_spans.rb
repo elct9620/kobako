@@ -18,10 +18,10 @@ module CallbackSpans
     end
   RUBY
 
-  # The entry of the first +name+ span whose payload holds each of +asked+,
+  # The entry of the first +name+ span whose payload holds each of +fields+,
   # and the exit that closes it.
-  def span(events, name, **asked)
-    entry = events.find { |event| event.name == name && event.phase == :entry && asked <= event.payload }
+  def span(events, name, **fields)
+    entry = events.find { |event| event.name == name && event.phase == :entry && fields <= event.payload }
     [entry, events.find { |event| event.phase == :exit && event.id == entry&.id }]
   end
 
@@ -36,8 +36,8 @@ module CallbackSpans
 
   # Evaluate +script+ in +sandbox+, answering the class of the SystemCallError
   # it raised, with the entry and exit of the +name+ span #span finds.
-  def eval_rescuing(sandbox, script, name, **asked)
+  def eval_rescuing(sandbox, script, name, **fields)
     execution = sandbox.eval(format(RESCUING_SCRIPT, script:))
-    [execution.value, *span(execution.events, name, **asked)]
+    [execution.value, *span(execution.events, name, **fields)]
   end
 end

@@ -23,12 +23,12 @@ module Kobako
 
     # @behavior WP-002
     def test_an_empty_payload_keeps_both_positions
-      encoded = Arguments.new.encode
+      bytes = Arguments.new.encode
 
-      assert_equal "\x92\x90\x80".b, encoded,
+      assert_equal "\x92\x90\x80".b, bytes,
                    "a call with no arguments through Arguments#encode must still emit both " \
                    "the args array and the kwargs map, so field positions stay stable"
-      assert_equal Arguments.new, Arguments.decode(encoded),
+      assert_equal Arguments.new, Arguments.decode(bytes),
                    "an empty invocation payload through Arguments.decode must decode as empty " \
                    "rather than as a malformed frame"
     end

@@ -72,22 +72,22 @@ class TestCodecScalars < Minitest::Test
   # @behavior WP-016
   def test_float_special_values
     [0.0, -0.0, 1.0, -1.0, 0.1, 1e308, -1e308, Float::INFINITY, -Float::INFINITY].each do |f|
-      _, decoded = roundtrip(f)
-      assert_equal f, decoded, "float #{f} must round-trip with bit fidelity"
+      _, result = roundtrip(f)
+      assert_equal f, result, "float #{f} must round-trip with bit fidelity"
     end
   end
 
   # Zero equals its signed twin, so only the reciprocal tells them apart.
   # @behavior WP-099
   def test_float_negative_zero_keeps_its_sign
-    _, decoded = roundtrip(-0.0)
-    assert_equal(-Float::INFINITY, 1.0 / decoded, "negative zero must round-trip preserving its sign")
+    _, result = roundtrip(-0.0)
+    assert_equal(-Float::INFINITY, 1.0 / result, "negative zero must round-trip preserving its sign")
   end
 
   # @behavior WP-017
   def test_float_nan_preserves_nan_identity
-    _, decoded = roundtrip(Float::NAN)
-    assert_predicate decoded, :nan?, "NaN must round-trip as NaN"
+    _, result = roundtrip(Float::NAN)
+    assert_predicate result, :nan?, "NaN must round-trip as NaN"
   end
 
   # ---------- str / bin ----------
@@ -100,42 +100,42 @@ class TestCodecScalars < Minitest::Test
   # @behavior WP-019
   def test_str_ascii
     s = "hello"
-    _, decoded = roundtrip(s)
-    assert_equal s, decoded, "an ASCII String must round-trip unchanged"
-    assert_equal Encoding::UTF_8, decoded.encoding, "a str-family value must decode as UTF-8"
+    _, result = roundtrip(s)
+    assert_equal s, result, "an ASCII String must round-trip unchanged"
+    assert_equal Encoding::UTF_8, result.encoding, "a str-family value must decode as UTF-8"
   end
 
   # @behavior WP-020
   def test_str_multibyte_utf8
     s = "蒼時弦也こんにちは"
-    _, decoded = roundtrip(s)
-    assert_equal s, decoded, "a multibyte UTF-8 String must round-trip unchanged"
-    assert_equal Encoding::UTF_8, decoded.encoding, "a multibyte str value must decode as UTF-8"
+    _, result = roundtrip(s)
+    assert_equal s, result, "a multibyte UTF-8 String must round-trip unchanged"
+    assert_equal Encoding::UTF_8, result.encoding, "a multibyte str value must decode as UTF-8"
   end
 
   # @behavior WP-021
   def test_str_long_crosses_str8_boundary
     # str 8 covers 32..255 bytes; verify both sides of the boundary.
     ["a" * 31, "a" * 32, "a" * 255, "a" * 256].each do |s|
-      _, decoded = roundtrip(s)
-      assert_equal s, decoded, "a #{s.bytesize}-byte String must round-trip across the str8 boundary"
+      _, result = roundtrip(s)
+      assert_equal s, result, "a #{s.bytesize}-byte String must round-trip across the str8 boundary"
     end
   end
 
   # @behavior WP-022
   def test_str_long_crosses_str16_boundary
     ["a" * 0xffff, "a" * 0x1_0000].each do |s|
-      _, decoded = roundtrip(s)
-      assert_equal s, decoded, "a #{s.bytesize}-byte String must round-trip across the str16 boundary"
+      _, result = roundtrip(s)
+      assert_equal s, result, "a #{s.bytesize}-byte String must round-trip across the str16 boundary"
     end
   end
 
   # @behavior WP-023
   def test_bin_non_utf8_bytes
     raw = [0xff, 0xfe, 0x00, 0x80].pack("C*") # invalid UTF-8
-    _, decoded = roundtrip(raw)
-    assert_equal raw, decoded, "non-UTF-8 bytes must round-trip unchanged through the bin family"
-    assert_equal Encoding::ASCII_8BIT, decoded.encoding, "a bin-family value must decode as ASCII-8BIT"
+    _, result = roundtrip(raw)
+    assert_equal raw, result, "non-UTF-8 bytes must round-trip unchanged through the bin family"
+    assert_equal Encoding::ASCII_8BIT, result.encoding, "a bin-family value must decode as ASCII-8BIT"
   end
 
   # @behavior WP-024
@@ -146,8 +146,8 @@ class TestCodecScalars < Minitest::Test
 
   # @behavior WP-100
   def test_bin_explicit_binary_decodes_as_bytes
-    _, decoded = roundtrip("abc".b)
-    assert_equal "abc".b, decoded, "the binary payload must round-trip unchanged"
-    assert_equal Encoding::ASCII_8BIT, decoded.encoding, "a bin value must decode as ASCII-8BIT"
+    _, result = roundtrip("abc".b)
+    assert_equal "abc".b, result, "the binary payload must round-trip unchanged"
+    assert_equal Encoding::ASCII_8BIT, result.encoding, "a bin value must decode as ASCII-8BIT"
   end
 end

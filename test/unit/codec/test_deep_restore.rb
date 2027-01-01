@@ -20,9 +20,9 @@ class TestCodecDeepRestore < Minitest::Test
   def test_restore_passes_non_handle_values_through_unchanged
     value = { key: [1, :sym, "x"] }
 
-    restored = HandleWalk.deep_restore(value, @table)
+    result = HandleWalk.deep_restore(value, @table)
 
-    assert_equal value, restored, "a value carrying no Handle must round-trip identically"
+    assert_equal value, result, "a value carrying no Handle must round-trip identically"
   end
 
   # @behavior T-033
@@ -30,9 +30,9 @@ class TestCodecDeepRestore < Minitest::Test
     object = Object.new
     handle = @table.alloc(object)
 
-    restored = HandleWalk.deep_restore(handle, @table)
+    result = HandleWalk.deep_restore(handle, @table)
 
-    assert_same object, restored,
+    assert_same object, result,
                 "a returned Handle must resolve back to the host object the guest referenced"
   end
 
@@ -41,11 +41,11 @@ class TestCodecDeepRestore < Minitest::Test
     object = Object.new
     handle = @table.alloc(object)
 
-    restored = HandleWalk.deep_restore([1, handle, :sym], @table)
+    result = HandleWalk.deep_restore([1, handle, :sym], @table)
 
-    assert_equal 1, restored[0]
-    assert_same object, restored[1]
-    assert_equal :sym, restored[2]
+    assert_equal 1, result[0]
+    assert_same object, result[1]
+    assert_equal :sym, result[2]
   end
 
   # A #run argument's wrap walks Hash values only (keys arrive as Symbols on the wire),
@@ -58,11 +58,11 @@ class TestCodecDeepRestore < Minitest::Test
     key_handle = @table.alloc(key_object)
     val_handle = @table.alloc(val_object)
 
-    restored = HandleWalk.deep_restore({ key_handle => val_handle, plain: "x" }, @table)
+    result = HandleWalk.deep_restore({ key_handle => val_handle, plain: "x" }, @table)
 
-    assert_same val_object, restored[key_object],
+    assert_same val_object, result[key_object],
                 "a Handle in either key or value position must be restored to its host object"
-    assert_equal "x", restored[:plain]
+    assert_equal "x", result[:plain]
   end
 
   # @behavior T-036
@@ -70,9 +70,9 @@ class TestCodecDeepRestore < Minitest::Test
     object = Object.new
     handle = @table.alloc(object)
 
-    restored = HandleWalk.deep_restore({ payload: [handle, { inner: handle }] }, @table)
+    result = HandleWalk.deep_restore({ payload: [handle, { inner: handle }] }, @table)
 
-    inner_array = restored[:payload]
+    inner_array = result[:payload]
     assert_same object, inner_array[0]
     assert_same object, inner_array[1][:inner]
   end

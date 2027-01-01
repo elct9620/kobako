@@ -97,7 +97,7 @@ class TestObservabilityDeniedAccess < Minitest::Test
   # @behavior OB-150
   def test_a_refusal_becomes_an_event_on_the_connects_span
     @subscriber = Kobako::OpenTelemetry::Subscriber.new(tracer_provider: exporting_provider)
-    span = export_span(sandbox.eval(format(RESCUING, 'TCPSocket.new("db.test", 5432)')), "net:connect")
+    span = export_span(sandbox.eval(format(RESCUE_SCRIPT, 'TCPSocket.new("db.test", 5432)')), "net:connect")
 
     assert_equal [[{ "kobako.host" => "db.test", "kobako.port" => 5432, "kobako.protocol" => "tcp",
                      "kobako.reason" => "address", "kobako.count" => 1 }, true]], denials_on(span),

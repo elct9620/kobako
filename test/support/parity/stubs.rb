@@ -44,21 +44,21 @@ module Parity
       }
     }.freeze
 
-    def self.build(methods, exposed = nil)
+    def self.build(methods, surface = nil)
       stub = Object.new
       (methods || {}).each do |name, behavior|
         stub.define_singleton_method(name, &body(behavior))
       end
-      narrow_guest_surface(stub, exposed) if exposed
+      narrow_guest_surface(stub, surface) if surface
       stub
     end
 
-    # A service's optional +exposed+ list is the scenario's
+    # +surface+ is a service's optional +exposed+ list, the scenario's
     # +respond_to_guest?+ narrowing: the predicate is defined private,
     # so the guest can never dispatch to it.
-    def self.narrow_guest_surface(stub, exposed)
-      allowed = exposed.map(&:to_s)
-      stub.define_singleton_method(:respond_to_guest?) { |name| allowed.include?(name.to_s) }
+    def self.narrow_guest_surface(stub, surface)
+      names = surface.map(&:to_s)
+      stub.define_singleton_method(:respond_to_guest?) { |name| names.include?(name.to_s) }
       stub.singleton_class.class_eval { private :respond_to_guest? }
     end
 

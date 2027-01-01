@@ -48,9 +48,9 @@ class KobakoBenchGateTest < Minitest::Test
   end
 
   def test_a_row_measured_loaded_on_either_side_is_ungated
-    loaded = side(instructions: 2000.0).merge("loaded" => true)
+    loaded_side = side(instructions: 2000.0).merge("loaded" => true)
 
-    assert_equal "ungated", GATE.verdict(side, loaded, gated: true),
+    assert_equal "ungated", GATE.verdict(side, loaded_side, gated: true),
                  "a current side measured on a busy machine must not be judged"
     assert_equal "ungated", GATE.verdict(side.merge("loaded" => true), side, gated: true),
                  "a previous side measured on a busy machine must not be judged"

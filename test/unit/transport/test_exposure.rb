@@ -65,10 +65,10 @@ class TestExposure < Minitest::Test
   def test_only_public_singleton_methods_join_the_surface
     object = Object.new
     def object.ping = :pong
-    object.singleton_class.class_eval { protected def hidden = :hidden }
+    object.singleton_class.class_eval { protected def secret = :secret }
 
     assert exposes?(object, :ping), "a public singleton method through Exposure.of must be exposed"
-    refute exposes?(object, :hidden), "a protected singleton method through Exposure.of must not be exposed"
+    refute exposes?(object, :secret), "a protected singleton method through Exposure.of must not be exposed"
   end
 
   # @behavior T-126
@@ -97,10 +97,10 @@ class TestExposure < Minitest::Test
 
   # @behavior T-256
   def test_a_forwarder_that_narrows_itself_is_asked
-    guarded = Class.new(SimpleDelegator) { private def respond_to_guest?(name) = name == :secret }
-                   .new(PermitsEveryName.new)
+    forwarder = Class.new(SimpleDelegator) { private def respond_to_guest?(name) = name == :secret }
+                     .new(PermitsEveryName.new)
 
-    assert exposes?(guarded, :secret),
+    assert exposes?(forwarder, :secret),
            "a forwarder defining its own predicate through Exposure.of must be asked rather than emptied"
   end
 
@@ -113,11 +113,11 @@ class TestExposure < Minitest::Test
   def test_one_table_enumerates_a_class_once_and_still_adds_singletons
     surfaces = {}.compare_by_identity
     plain = OwnsGet.new
-    tagged = OwnsGet.new
-    def tagged.tag = :tag
+    singleton = OwnsGet.new
+    def singleton.tag = :tag
 
     Kobako::Transport::Exposure.of(plain, surfaces)
-    exposure = Kobako::Transport::Exposure.of(tagged, surfaces)
+    exposure = Kobako::Transport::Exposure.of(singleton, surfaces)
 
     assert_equal [OwnsGet], surfaces.keys, "two objects of one class through Exposure.of must share one cached surface"
     assert exposure.exposes?(:tag), "a singleton method through a cached class surface must still be exposed"

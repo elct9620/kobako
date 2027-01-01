@@ -28,9 +28,9 @@ module Kobako
     # @behavior NW-319
     def test_a_name_is_a_copy_of_its_own_as_utf8_text
       name = +"café".b
-      given = entry(name)
+      grant = entry(name)
 
-      assert_equal ["café", false], [given.name, name.frozen?],
+      assert_equal ["café", false], [grant.name, name.frozen?],
                    "Sandbox#egress given a binary String holding UTF-8 must name the entry by that text and " \
                    "leave the String unfrozen"
       assert_raises(ArgumentError, "Sandbox#egress of a name whose bytes are not UTF-8 must be refused") do
@@ -58,18 +58,18 @@ module Kobako
     end
 
     def test_an_endpoint_leaves_the_arrays_it_is_given_unfrozen
-      given = { addresses: [:public], rules: [] }
-      Egress::Endpoint.new(host: "api.example.com", port: 443, **given)
+      arrays = { addresses: [:public], rules: [] }
+      Egress::Endpoint.new(host: "api.example.com", port: 443, **arrays)
 
-      refute given.each_value.any?(&:frozen?),
+      refute arrays.each_value.any?(&:frozen?),
              "Kobako::Egress::Endpoint.new must leave its caller's addresses and rules Arrays unfrozen"
     end
 
     # @behavior NW-007
     def test_a_built_endpoint_takes_the_same_defaults
-      built = Egress::Builder.new.endpoint("api.example.com", port: 443).to_native[1].first
+      endpoint = Egress::Builder.new.endpoint("api.example.com", port: 443).to_native[1].first
 
-      assert_equal Egress::Endpoint.new(host: "api.example.com", port: 443, rules: []), built,
+      assert_equal Egress::Endpoint.new(host: "api.example.com", port: 443, rules: []), endpoint,
                    "Sandbox#egress's builder endpoint with only a host and a port must read as " \
                    "Kobako::Egress::Endpoint.new does"
       assert_raises(ArgumentError, "the builder's endpoint must refuse rules:, which its block writes") do

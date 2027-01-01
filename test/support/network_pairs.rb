@@ -53,7 +53,7 @@ module NetworkPairs
   end
 
   # The request line and body of each of the next +count+ requests.
-  def recorded(requests, count)
+  def take_requests(requests, count)
     Array.new(count) { requests.pop.first(2) }
   end
 
@@ -89,7 +89,7 @@ module NetworkPairs
   # block returns; the rest are closed unread.
   def with_peers(serve, count: 1, at: [ADDRESS, PORT], mock: Kobako::Network::Mock.new)
     peers = Array.new(count) { mock.pair(*at) }
-    threads = serve ? peers.map { |peer| serving(peer, serve) } : []
+    threads = serve ? peers.map { |peer| start_serve(peer, serve) } : []
     yield at.last, mock
   ensure
     settle_peers(mock, peers, threads, at)
@@ -113,7 +113,7 @@ module NetworkPairs
     peer.read(length) if length.positive?
   end
 
-  def serving(peer, serve)
+  def start_serve(peer, serve)
     Thread.new do
       Thread.current.report_on_exception = false
       serve.call(peer)
@@ -126,8 +126,8 @@ module NetworkPairs
   def settle_peers(mock, peers, threads, at)
     return unless peers
 
-    dialed = mock.dialed_addresses.count { |address| address == at }
-    threads.first(dialed).each do |thread|
+    dial_count = mock.dialed_addresses.count { |address| address == at }
+    threads.first(dial_count).each do |thread|
       thread.join(5) or flunk "a dialed peer never finished serving within 5 seconds"
     end
     peers.each(&:close)

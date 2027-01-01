@@ -11,7 +11,7 @@ class TestDispatchGadgetReturn < Minitest::Test
   class ReturnsGadgets
     def a_method = method(:a_method)
     def a_binding = binding
-    def an_unbound = ReturnsGadgets.instance_method(:a_method)
+    def an_unbound_method = ReturnsGadgets.instance_method(:a_method)
     def a_proc = -> { 1 }
     def a_class = File
     def a_module = Kernel
@@ -33,7 +33,7 @@ class TestDispatchGadgetReturn < Minitest::Test
 
   # @behavior T-122 T-195 T-201
   def test_reflective_gadget_return_is_refused_not_wrapped
-    %w[a_method a_binding an_unbound].each { |meth| assert_gadget_refused(meth) }
+    %w[a_method a_binding an_unbound_method].each { |meth| assert_gadget_refused(meth) }
   end
 
   # @behavior T-132 T-195

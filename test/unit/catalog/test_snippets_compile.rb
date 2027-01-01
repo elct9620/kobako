@@ -129,11 +129,11 @@ module Kobako
     def test_each_table_is_sealed_once_and_shared_by_every_invocation_after
       seals = AnswersCompiles.new(Object.new)
       source = @table.entries
-      shared = [sealed_twice_alike?(seals)]
+      results = [sealed_twice_alike?(seals)]
       @table.compile(&AnswersCompiles.new(["RITE\x00alpha".b, "RITE\x00beta".b]))
-      shared << sealed_twice_alike?(seals)
+      results << sealed_twice_alike?(seals)
 
-      assert_equal [[source, @table.entries], [true, true]], [seals.requests, shared],
+      assert_equal [[source, @table.entries], [true, true]], [seals.requests, results],
                    "a Sandbox's preloaded snippets must be sealed once as source, then once as the " \
                    "bytecode they compile to, each shared by every invocation that sends it"
     end

@@ -8,7 +8,7 @@ class Rendezvous
   def initialize(parties, bound: 5)
     @parties = parties
     @bound = bound
-    @arrived = 0
+    @count = 0
     @lock = Mutex.new
     @all_here = ConditionVariable.new
   end
@@ -16,11 +16,11 @@ class Rendezvous
   # Answers whether every party arrived before the bound passed.
   def meet
     @lock.synchronize do
-      @arrived += 1
+      @count += 1
       @all_here.broadcast
       deadline = now + @bound
-      @all_here.wait(@lock, deadline - now) while @arrived < @parties && now < deadline
-      @arrived >= @parties
+      @all_here.wait(@lock, deadline - now) while @count < @parties && now < deadline
+      @count >= @parties
     end
   end
 
