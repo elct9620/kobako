@@ -126,7 +126,7 @@ impl Invocation {
         this: &Resource<Descriptor>,
         call: impl Fn(&Invocation, StartAt<'_>) -> Result<T, Errno>,
     ) -> Result<T, FsError> {
-        self.wasi_mut().take_last_listed();
+        self.wasi_mut().take_last_entry();
         let file = self.descriptor(this)?;
         self.syscall(|host| {
             let start = start_at(host.wasi().walk_guard(), || Ok(lock(&file)));
@@ -624,12 +624,12 @@ impl types::HostDescriptor for Invocation {
     ) -> Result<MetadataHashValue, FsError> {
         let follow = path_flags.contains(PathFlags::SYMLINK_FOLLOW);
         let dir = self.descriptor(&this)?;
-        if let Some(listed) = self.wasi_mut().take_last_listed()
+        if let Some(entry) = self.wasi_mut().take_last_entry()
             && !follow
-            && listed.is_at(&dir, &path)
+            && entry.is_at(&dir, &path)
         {
             return Ok(MetadataHashValue {
-                lower: vfs::ino_of(self.wasi().cred(), listed.identity)?,
+                lower: vfs::ino_of(self.wasi().cred(), entry.identity)?,
                 upper: 0,
             });
         }
@@ -662,12 +662,12 @@ impl types::HostDirectoryEntryStream for Invocation {
         let Some((entry, identity)) = stream.entries.pop_front() else {
             return Ok(None);
         };
-        let listed = ListedEntry {
+        let last_entry = ListedEntry {
             dir: stream.dir.clone(),
             name: entry.name.clone(),
             identity,
         };
-        self.wasi_mut().set_last_listed(listed);
+        self.wasi_mut().set_last_entry(last_entry);
         Ok(Some(entry))
     }
 

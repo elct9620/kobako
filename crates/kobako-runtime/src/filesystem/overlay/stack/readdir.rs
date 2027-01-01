@@ -42,7 +42,7 @@ impl OverlayFs {
     /// out taken once. A name a lower Layer above may answer for under another
     /// spelling is looked up; the upper is a Tmpfs, which answers for none.
     fn read_merged(&self, level: &Level) -> Result<MergedEntries, Errno> {
-        let mut merged = MergedEntries {
+        let mut list = MergedEntries {
             entries: Vec::new(),
             upper_whiteouts: false,
         };
@@ -56,19 +56,19 @@ impl OverlayFs {
                 // A whiteout lists as a device, as overlayfs's `ovl_fill_merge`
                 // reads `DT_CHR` before asking.
                 let whiteout = entry.file_type == FileType::Chrdev && dir.is_whiteout(&entry.name);
-                merged.upper_whiteouts |= whiteout && index == UPPER;
+                list.upper_whiteouts |= whiteout && index == UPPER;
                 if !name_set.insert(entry.name.clone()) || whiteout {
                     continue;
                 }
                 if !above.may_answer_for(&entry.name) || self.shows(level, index, &entry.name)? {
-                    merged.entries.push(entry);
+                    list.entries.push(entry);
                 }
             }
             if index != UPPER {
                 names.iter().for_each(|name| above.insert(name));
             }
         }
-        Ok(merged)
+        Ok(list)
     }
 
     /// Whether the view shows at `name` what the Layer at `index` stores there.
@@ -88,7 +88,7 @@ impl OverlayFs {
     /// shows one, and otherwise whether its upper holds whiteouts to clear
     /// first, as `ovl_check_empty_dir` hands `ovl_clear_empty` its list.
     pub(super) fn check_empty_dir(&self, dentry: &Dentry) -> Result<Option<bool>, Errno> {
-        let merged = self.read_merged(&self.dir(dentry)?.level())?;
-        Ok(merged.entries.is_empty().then_some(merged.upper_whiteouts))
+        let list = self.read_merged(&self.dir(dentry)?.level())?;
+        Ok(list.entries.is_empty().then_some(list.upper_whiteouts))
     }
 }

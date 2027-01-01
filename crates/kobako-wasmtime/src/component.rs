@@ -84,8 +84,8 @@ pub(crate) fn call_downcall(
     mut store: impl AsContextMut<Data = Invocation>,
     request: &[u8],
 ) -> wasmtime::Result<Result<Vec<u8>, TooLarge>> {
-    let typed = downcall.typed::<(&[u8],), (WasmList<u8>,)>(&store)?;
-    let (answer,) = typed.call(&mut store, (request,))?;
+    let downcall = downcall.typed::<(&[u8],), (WasmList<u8>,)>(&store)?;
+    let (answer,) = downcall.call(&mut store, (request,))?;
     Ok(read_list(&answer, &store))
 }
 
@@ -96,10 +96,10 @@ pub(crate) fn call_run(
     run: &Func,
     mut store: impl AsContextMut<Data = Invocation>,
 ) -> wasmtime::Error {
-    let returned = run
+    let result = run
         .typed::<(), (Result<(), ()>,)>(&store)
         .and_then(|run| run.call(&mut store, ()));
-    match returned {
+    match result {
         Ok((result,)) => I32Exit(i32::from(result.is_err())).into(),
         Err(end) => end,
     }
