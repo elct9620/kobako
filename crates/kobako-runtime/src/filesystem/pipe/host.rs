@@ -579,15 +579,15 @@ mod tests {
         }
         let filled = total < MORE_THAN_FITS;
         drop(file);
-        let got = join(
+        let result = join(
             "the Host App's read to the end of what the guest wrote",
             thread::spawn(move || {
-                let mut got = Vec::new();
-                reader.read_to_end(&mut got).map_err(|err| err.kind())
+                let mut buf = Vec::new();
+                reader.read_to_end(&mut buf).map_err(|err| err.kind())
             }),
         );
         assert_eq!(
-            (filled, got),
+            (filled, result),
             (true, Ok(total)),
             "File::write of a host pipe until a poll finds no room, then closing the guest's end, \
              must still bring the Host App every byte and then the end of file"
@@ -760,7 +760,7 @@ mod tests {
         let (reader, writer) = child_pipe(FMode::WRITE).unwrap();
         let file = host_pipe_writer(writer, &Arc::default()).unwrap();
         drop(reader);
-        let unread = join(
+        let mask = join(
             "a poll of the write end finding ERR",
             thread::spawn(move || {
                 loop {
@@ -773,7 +773,7 @@ mod tests {
             }),
         );
         assert_eq!(
-            unread,
+            mask,
             PollMask::OUT | PollMask::ERR,
             "File::poll of a host pipe's write end whose reader closed must answer OUT and ERR \
              before anything is written, as pipe_poll does"
@@ -786,7 +786,7 @@ mod tests {
     #[test]
     fn a_write_end_opened_after_its_reader_closed_polls_err() {
         const OPENS: usize = 200;
-        let heard = join(
+        let err_count = join(
             "a poll of each write end finding ERR",
             thread::spawn(|| {
                 (0..OPENS)
@@ -802,7 +802,7 @@ mod tests {
             }),
         );
         assert_eq!(
-            heard, OPENS,
+            err_count, OPENS,
             "File::poll of a host pipe's write end must answer ERR though its reader closed \
              before the write end opened"
         );
@@ -827,7 +827,7 @@ mod tests {
         let readable = file.poll(None);
         let mut buf = [0; 8];
         let _ = file.read(&mut buf);
-        let drained = file.poll(None);
+        let after_read = file.poll(None);
 
         let (reader, writer) = child_pipe(FMode::WRITE).unwrap();
         let mut file = host_pipe_writer(writer, &Arc::default()).unwrap();
@@ -842,7 +842,7 @@ mod tests {
             }),
         );
         assert_eq!(
-            (readable, drained, mask),
+            (readable, after_read, mask),
             (
                 PollMask::IN | PollMask::HUP,
                 PollMask::HUP,

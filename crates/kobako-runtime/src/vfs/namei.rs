@@ -1613,7 +1613,7 @@ mod tests {
     #[derive(Clone)]
     struct LinksFile {
         names: u64,
-        linked: Arc<AtomicUsize>,
+        links: Arc<AtomicUsize>,
     }
 
     impl FileSystemType for LinksFile {
@@ -1644,7 +1644,7 @@ mod tests {
         }
 
         fn link(&self, _old: &Dentry, _dentry: &Dentry) -> Result<(), Errno> {
-            self.linked.fetch_add(1, Ordering::SeqCst);
+            self.links.fetch_add(1, Ordering::SeqCst);
             Ok(())
         }
     }
@@ -1801,7 +1801,7 @@ mod tests {
             Ok(None)
         }
 
-        fn file_truncate(&self, _kept: &crate::security::FileSecurity) -> Result<(), Errno> {
+        fn file_truncate(&self, _security: &crate::security::FileSecurity) -> Result<(), Errno> {
             self.record("file_truncate");
             Ok(())
         }
@@ -2011,13 +2011,13 @@ mod tests {
             let inode = Path::root(mount.mnt()).dentry().inode();
             inode.and_then(|inode| inode.identity())
         };
-        let reported = Kstat::new(FileType::Dir, 0).with_identity(7, 11);
+        let stat = Kstat::new(FileType::Dir, 0).with_identity(7, 11);
         assert_eq!(
             (
                 identity(Arc::new(NamesItsRoot)),
                 identity(Arc::new(CreatesOnly::default()))
             ),
-            (vfs::Identity::of(&reported), None),
+            (vfs::Identity::of(&stat), None),
             "Filesystem::new must stand on the root fill_super made, with no identity for one \
              d_make_root was handed an inode naming none, as fill_super makes s_root"
         );
@@ -2103,10 +2103,10 @@ mod tests {
             let above = dentry.parent().name();
             Ok(match (above.as_str(), dentry.name().as_str()) {
                 ("", "a" | "b") | ("a" | "b", "loop") | ("c", "d") => {
-                    let shared = self
+                    let inode = self
                         .0
                         .get_or_init(|| Inode::new(&dir, Arc::new(self.clone())));
-                    Lookup::Found(shared.clone())
+                    Lookup::Found(inode.clone())
                 }
                 ("", "c") => Lookup::Found(Inode::new(&dir, Arc::new(self.clone()))),
                 _ => Lookup::Absent,
@@ -2161,7 +2161,7 @@ mod tests {
         let root =
             root_of(Filesystem::new(SharesDirectory::default()).expect("the instance must stand"));
         reach(&root, "a").expect("a is reached");
-        let _renaming = root
+        let _rename_guard = root
             .mnt()
             .sb()
             .rename_mutex()
@@ -2222,7 +2222,7 @@ mod tests {
     /// whose lookup of `b` answers once the test lets it, counting each.
     #[derive(Clone, Default)]
     struct HoldsSharedLookup {
-        shared: Arc<OnceLock<Arc<Inode>>>,
+        inode: Arc<OnceLock<Arc<Inode>>>,
         lookups: Arc<AtomicUsize>,
         answers: Arc<AtomicBool>,
     }
@@ -2253,10 +2253,10 @@ mod tests {
             Ok(match name.as_str() {
                 "a" | "b" => {
                     let dir = Kstat::new(FileType::Dir, 0);
-                    let shared = self
-                        .shared
+                    let inode = self
+                        .inode
                         .get_or_init(|| Inode::new(&dir, Arc::new(self.clone())));
-                    Lookup::Found(shared.clone())
+                    Lookup::Found(inode.clone())
                 }
                 _ => Lookup::Absent,
             })
@@ -2294,7 +2294,7 @@ mod tests {
         let fs = HoldsSharedLookup::default();
         let root = root_of(Filesystem::new(fs.clone()).expect("the instance must stand"));
         let first = reach(&root, "a").expect("a is reached");
-        let looking = {
+        let first_walk = {
             let root = root.clone();
             thread::spawn(move || reach(&root, "b"))
         };
@@ -2302,7 +2302,7 @@ mod tests {
             fs.lookups.load(Ordering::SeqCst) == 1
         });
         let (tx, rx) = mpsc::channel();
-        let waiting = thread::spawn(move || {
+        let second_walk = thread::spawn(move || {
             tx.send(count_waits()).ok();
             crate::sched::testing::within_max_wait(|| second(&root, "b"))
         });
@@ -2314,8 +2314,8 @@ mod tests {
         });
         fs.answers.store(true, Ordering::SeqCst);
         let answers = [
-            crate::sched::testing::join("the first walk on b", looking),
-            crate::sched::testing::join("the second walk on b", waiting),
+            crate::sched::testing::join("the first walk on b", first_walk),
+            crate::sched::testing::join("the second walk on b", second_walk),
         ];
         assert_eq!(
             (
@@ -2372,8 +2372,8 @@ mod tests {
     /// root's walks find no dentry kept and ask about each name.
     fn stale_root(hook: &Arc<AnswersStale>) -> Path {
         let tmpfs: Tmpfs = [("dir/file", "x")].into_iter().collect();
-        let wrapped = Arc::new(Wrap::new(Arc::new(tmpfs), hook.clone()));
-        let instance = || Filesystem::new(wrapped.clone()).expect("the instance must stand");
+        let filesystem = Arc::new(Wrap::new(Arc::new(tmpfs), hook.clone()));
+        let instance = || Filesystem::new(filesystem.clone()).expect("the instance must stand");
         vfs::filename_mkdirat(&Arc::default(), &root_of(instance()), "dir/empty")
             .expect("dir/empty is made");
         root_of(instance())
@@ -2926,17 +2926,13 @@ mod tests {
             Access::Read,
         )
         .expect("/data is a guest path");
-        let truncating = OpenHow {
+        let how = OpenHow {
             read: true,
             truncate: true,
             ..OpenHow::default()
         };
-        let answer = vfs::kern_path::filp_open(
-            &Arc::default(),
-            &Path::root(mount.mnt()),
-            "file",
-            &truncating,
-        );
+        let answer =
+            vfs::kern_path::filp_open(&Arc::default(), &Path::root(mount.mnt()), "file", &how);
         assert_eq!(
             (answer.err(), *fs.0.lock().expect("unpoisoned")),
             (Some(Errno::ReadOnlyFilesystem), Some(false)),
@@ -2953,14 +2949,14 @@ mod tests {
     fn an_exclusive_create_asks_no_truncation() {
         let fs = RecordsTruncate::default();
         let root = root_of(Filesystem::new(fs.clone()).expect("the instance must stand"));
-        let making = OpenHow {
+        let how = OpenHow {
             write: true,
             create: true,
             exclusive: true,
             truncate: true,
             ..OpenHow::default()
         };
-        let answer = vfs::kern_path::filp_open(&Arc::default(), &root, "new", &making);
+        let answer = vfs::kern_path::filp_open(&Arc::default(), &root, "new", &how);
         assert_eq!(
             (answer.is_ok(), *fs.0.lock().expect("unpoisoned")),
             (true, Some(false)),
@@ -3063,14 +3059,14 @@ mod tests {
         };
         let dentry = vfs::kern_path::filp_open(&Arc::default(), &root, "f", &read)
             .map(|file| file.path().dentry().clone());
-        let stored = root.mnt().sb().dentries().lookup(root.dentry(), "F");
+        let upper_case = root.mnt().sb().dentries().lookup(root.dentry(), "F");
         assert_eq!(
             (
                 dentry.as_ref().map(|dentry| dentry.name()).ok(),
                 dentry
                     .ok()
-                    .zip(stored)
-                    .map(|(dentry, stored)| Arc::ptr_eq(&dentry, &stored)),
+                    .zip(upper_case)
+                    .map(|(dentry, upper_case)| Arc::ptr_eq(&dentry, &upper_case)),
                 fs.0.load(Ordering::SeqCst)
             ),
             (Some("F".to_string()), Some(true), 0),
@@ -3088,7 +3084,7 @@ mod tests {
         let tmpfs: Tmpfs = [("F", "x")].into_iter().collect();
         let folds = FoldsToUpper {
             root: kern_path(Arc::new(tmpfs)),
-            renaming: Arc::new(Box::new(|| Ok(()))),
+            on_rename: Arc::new(Box::new(|| Ok(()))),
         };
         let root = root_of(Filesystem::new(folds).expect("the instance must stand"));
         let read = OpenHow {
@@ -3160,19 +3156,19 @@ mod tests {
                 vfs::kern_path::filp_open(&cred, &root, &format!("{name}-file"), &how).map(drop),
             )
         };
-        let allowed = make("made");
+        let allowed_results = make("made");
         let after_allowed = calls.load(Ordering::SeqCst);
         hook.refuse_writes.store(true, Ordering::SeqCst);
         let results = make("refused");
-        let denied = || Err(Errno::PermissionDenied);
+        let denial = || Err(Errno::PermissionDenied);
         assert_eq!(
             (
-                allowed,
+                allowed_results,
                 after_allowed,
                 results,
                 calls.load(Ordering::SeqCst)
             ),
-            ((Ok(()), Ok(())), 2, (denied(), denied()), 2),
+            ((Ok(()), Ok(())), 2, (denial(), denial()), 2),
             "vfs::filename_mkdirat and vfs::do_file_open making a name must ask a security \
              module once a Filesystem's permission allowed the change, as inode_permission \
              asks ->permission first and may_o_create asks it of an open"
@@ -3182,10 +3178,10 @@ mod tests {
     /// The root of a Tmpfs of `a/b/f` and `a/d/`, whose permission `hook` answers.
     fn permission_root(hook: &Arc<RecordsPermission>) -> Path {
         let tmpfs: Tmpfs = [("a/b/f", "f"), ("a/d/keep", "k")].into_iter().collect();
-        let wrapped = Wrap::new(Arc::new(tmpfs), hook.clone());
+        let filesystem = Wrap::new(Arc::new(tmpfs), hook.clone());
         let mount = Mount::new(
             "/data",
-            Filesystem::new(wrapped).expect("the instance must stand"),
+            Filesystem::new(filesystem).expect("the instance must stand"),
             Access::ReadWrite,
         )
         .expect("/data is a guest path");
@@ -3420,10 +3416,10 @@ mod tests {
             from,
             to,
         };
-        let wrapped = Wrap::new(Arc::new(tmpfs), Arc::new(LinksAtL(Arc::new(link))));
+        let filesystem = Wrap::new(Arc::new(tmpfs), Arc::new(LinksAtL(Arc::new(link))));
         let mount = Mount::new(
             "/data",
-            Filesystem::new(wrapped).expect("the instance must stand"),
+            Filesystem::new(filesystem).expect("the instance must stand"),
             Access::ReadWrite,
         )
         .expect("/data is a guest path");
@@ -3472,13 +3468,13 @@ mod tests {
             from: "x",
             to: "y",
         };
-        let wrapped = Wrap::new(
+        let filesystem = Wrap::new(
             Arc::new(Tmpfs::default()),
             Arc::new(LinksAtL(Arc::new(link))),
         );
         let inner = Mount::new(
             "/data/inner",
-            Filesystem::new(wrapped).expect("the instance must stand"),
+            Filesystem::new(filesystem).expect("the instance must stand"),
             Access::ReadWrite,
         )
         .expect("/data/inner is a guest path");
@@ -3517,8 +3513,8 @@ mod tests {
             to,
         };
         let tmpfs: Tmpfs = files.iter().copied().collect();
-        let wrapped = Wrap::new(Arc::new(tmpfs), Arc::new(LinksAtL(Arc::new(link))));
-        Filesystem::new(wrapped).expect("the instance must stand")
+        let filesystem = Wrap::new(Arc::new(tmpfs), Arc::new(LinksAtL(Arc::new(link))));
+        Filesystem::new(filesystem).expect("the instance must stand")
     }
 
     fn mount_at(path: &str, filesystem: &Arc<Filesystem>) -> Mount {
@@ -3536,16 +3532,11 @@ mod tests {
         root.set(Path::root(elsewhere.mnt()))
             .ok()
             .expect("set only here");
-        let walked = mount_at(
+        let mount = mount_at(
             "/data",
             &moving_link_filesystem(&[("a/keep", "k"), ("c", "stays")], &root, "x", "y"),
         );
-        let stat = vfs::vfs_fstatat(
-            &Arc::default(),
-            &Path::root(walked.mnt()),
-            "a/l/../c",
-            false,
-        );
+        let stat = vfs::vfs_fstatat(&Arc::default(), &Path::root(mount.mnt()), "a/l/../c", false);
         assert_eq!(
             stat.map(|stat| stat.size),
             Ok(5),
@@ -3560,23 +3551,18 @@ mod tests {
     #[test]
     fn a_dotdot_a_move_through_another_mount_of_its_filesystem_landed_before_asks_again() {
         let root = Arc::new(OnceLock::new());
-        let shared = moving_link_filesystem(
+        let filesystem = moving_link_filesystem(
             &[("a/keep", "k"), ("x/k", "k"), ("c", "stays")],
             &root,
             "x",
             "y",
         );
-        let other_sandbox = mount_at("/data", &shared);
+        let other_sandbox = mount_at("/data", &filesystem);
         root.set(Path::root(other_sandbox.mnt()))
             .ok()
             .expect("set only here");
-        let walked = mount_at("/data", &shared);
-        let stat = vfs::vfs_fstatat(
-            &Arc::default(),
-            &Path::root(walked.mnt()),
-            "a/l/../c",
-            false,
-        );
+        let mount = mount_at("/data", &filesystem);
+        let stat = vfs::vfs_fstatat(&Arc::default(), &Path::root(mount.mnt()), "a/l/../c", false);
         assert_eq!(
             stat.map(|_| ()),
             Err(Errno::WouldBlock),
@@ -3689,16 +3675,16 @@ mod tests {
     #[test]
     fn a_link_to_what_has_no_name_left_answers_enoent() {
         let answers = |names| {
-            let linked = Arc::new(AtomicUsize::new(0));
+            let links = Arc::new(AtomicUsize::new(0));
             let filesystem = Filesystem::new(LinksFile {
                 names,
-                linked: linked.clone(),
+                links: links.clone(),
             })
             .expect("the instance must stand");
             let root = root_of(filesystem);
             let answer =
                 vfs::filename_linkat(&Arc::default(), &root, "file", &root, "other", false);
-            (answer, linked.load(Ordering::SeqCst))
+            (answer, links.load(Ordering::SeqCst))
         };
         assert_eq!(
             (answers(0), answers(1)),
@@ -3758,9 +3744,9 @@ mod tests {
     #[derive(Default)]
     struct RunsHooks {
         tmpfs: Tmpfs,
-        removed: Option<Hook>,
-        making: Option<Hook>,
-        renaming: Option<Hook>,
+        on_rmdir: Option<Hook>,
+        on_mkdir: Option<Hook>,
+        on_rename: Option<Hook>,
         renames: AtomicUsize,
         stale: Arc<AtomicBool>,
     }
@@ -3795,9 +3781,8 @@ mod tests {
         fn lookup(&self, dentry: &Dentry) -> Result<Lookup, Errno> {
             match self.tmpfs.lookup(dentry)? {
                 Lookup::Found(inode) if self.stale.load(Ordering::SeqCst) => {
-                    let replaced =
-                        Kstat::new(inode.file_type(), 0).with_identity(u64::MAX, u64::MAX);
-                    Ok(Lookup::Found(Inode::new(&replaced, inode.ops().clone())))
+                    let stat = Kstat::new(inode.file_type(), 0).with_identity(u64::MAX, u64::MAX);
+                    Ok(Lookup::Found(Inode::new(&stat, inode.ops().clone())))
                 }
                 lookup => Ok(lookup),
             }
@@ -3812,15 +3797,15 @@ mod tests {
         }
 
         fn mkdir(&self, dentry: &Dentry) -> Result<(), Errno> {
-            match &self.making {
-                Some(making) => making(),
+            match &self.on_mkdir {
+                Some(on_mkdir) => on_mkdir(),
                 None => self.tmpfs.mkdir(dentry),
             }
         }
 
         fn rmdir(&self, dentry: &Dentry) -> Result<(), Errno> {
             self.tmpfs.rmdir(dentry)?;
-            self.removed.as_ref().map_or(Ok(()), |removed| removed())
+            self.on_rmdir.as_ref().map_or(Ok(()), |on_rmdir| on_rmdir())
         }
 
         fn unlink(&self, dentry: &Dentry) -> Result<(), Errno> {
@@ -3835,23 +3820,23 @@ mod tests {
             flags: Option<RenameFlag>,
         ) -> Result<(), Errno> {
             self.renames.fetch_add(1, Ordering::SeqCst);
-            if let Some(renaming) = &self.renaming {
-                renaming()?;
+            if let Some(on_rename) = &self.on_rename {
+                on_rename()?;
             }
             let new_dir = (new_dir as &dyn std::any::Any)
                 .downcast_ref::<Self>()
-                .map_or(new_dir, |hooked| &hooked.tmpfs);
+                .map_or(new_dir, |new_dir| &new_dir.tmpfs);
             self.tmpfs.rename(old, new_dir, new, flags)
         }
     }
 
     /// A Tmpfs holding only upper-case names and reaching each by any case,
     /// as a host folding case does, answering each call by the folded path
-    /// from its root; `renaming` runs as a move reaches any directory.
+    /// from its root; `on_rename` runs as a move reaches any directory.
     #[derive(Clone)]
     struct FoldsToUpper {
         root: KernPath,
-        renaming: Arc<Hook>,
+        on_rename: Arc<Hook>,
     }
 
     /// The path `dentry` stands at beneath the root, folded.
@@ -3952,7 +3937,7 @@ mod tests {
             new: &Dentry,
             _flags: Option<RenameFlag>,
         ) -> Result<(), Errno> {
-            (self.renaming)()?;
+            (self.on_rename)()?;
             self.root
                 .rename(&folded_path_of(old), &self.root, &folded_path_of(new))
         }
@@ -4258,13 +4243,13 @@ mod tests {
     // dentry of its own and the directory a descriptor holds stays alive.
     #[test]
     fn a_dentry_its_filesystem_answers_stale_is_dropped_without_dying() {
-        let hooked = Arc::new(RunsHooks {
+        let filesystem = Arc::new(RunsHooks {
             tmpfs: [("d/keep", "x")].into_iter().collect(),
             ..RunsHooks::default()
         });
-        let root = root_of(Filesystem::new(hooked.clone()).expect("the instance must stand"));
+        let root = root_of(Filesystem::new(filesystem.clone()).expect("the instance must stand"));
         let dir = dir_at(&root, "d");
-        hooked.stale.store(true, Ordering::SeqCst);
+        filesystem.stale.store(true, Ordering::SeqCst);
         vfs::filename_unlinkat(&Arc::default(), &root, "d/keep").expect("the file must go");
         vfs::filename_rmdir(&Arc::default(), &root, "d").expect("the directory must go");
         assert!(
@@ -4280,8 +4265,8 @@ mod tests {
         let (removed_tx, removed_rx) = mpsc::channel();
         let (made_tx, made_rx) = mpsc::channel::<()>();
         let (removed_tx, made_rx) = (Mutex::new(removed_tx), Mutex::new(made_rx));
-        let hooked = RunsHooks {
-            removed: Some(Box::new(move || {
+        let filesystem = RunsHooks {
+            on_rmdir: Some(Box::new(move || {
                 removed_tx.lock().expect("unpoisoned").send(()).ok();
                 let made_rx = made_rx.lock().expect("unpoisoned");
                 crate::sched::testing::wait_until(
@@ -4292,7 +4277,7 @@ mod tests {
             })),
             ..RunsHooks::default()
         };
-        let root = root_of(Filesystem::new(hooked).expect("the instance must stand"));
+        let root = root_of(Filesystem::new(filesystem).expect("the instance must stand"));
         vfs::filename_mkdirat(&Arc::default(), &root, "d").expect("the directory must be made");
         let remover = {
             let root = root.clone();
@@ -4403,15 +4388,15 @@ mod tests {
     // @behavior RT-164
     #[test]
     fn a_directory_moved_beneath_itself_is_refused_whatever_its_filesystem() {
-        let hooked = Arc::new(RunsHooks::default());
-        let root = root_of(Filesystem::new(hooked.clone()).expect("the instance must stand"));
+        let filesystem = Arc::new(RunsHooks::default());
+        let root = root_of(Filesystem::new(filesystem.clone()).expect("the instance must stand"));
         vfs::filename_mkdirat(&Arc::default(), &root, "a").expect("the directory must be made");
         vfs::filename_mkdirat(&Arc::default(), &root, "a/b")
             .expect("the directory beneath it must be made");
         assert_eq!(
             (
                 vfs::filename_renameat2(&Arc::default(), &root, "a", &root, "a/b/a"),
-                hooked.renames.load(Ordering::SeqCst)
+                filesystem.renames.load(Ordering::SeqCst)
             ),
             (Err(Errno::InvalidInput), 0),
             "vfs::filename_renameat2 of a directory into a directory beneath it must answer InvalidInput \
@@ -4423,8 +4408,8 @@ mod tests {
     #[test]
     fn a_filesystem_changing_the_directory_its_own_change_holds_answers_a_deadlock() {
         let root = Arc::new(OnceLock::<Path>::new());
-        let hooked = RunsHooks {
-            making: Some(Box::new({
+        let filesystem = RunsHooks {
+            on_mkdir: Some(Box::new({
                 let root = root.clone();
                 move || match vfs::filename_mkdirat(
                     &Arc::default(),
@@ -4437,7 +4422,7 @@ mod tests {
             })),
             ..RunsHooks::default()
         };
-        let path = root_of(Filesystem::new(hooked).expect("the instance must stand"));
+        let path = root_of(Filesystem::new(filesystem).expect("the instance must stand"));
         root.set(path.clone()).ok();
         assert_eq!(
             vfs::filename_mkdirat(&Arc::default(), &path, "made"),
@@ -4453,8 +4438,8 @@ mod tests {
     #[test]
     fn a_walk_passing_through_a_directory_holds_it_to_find_a_name() {
         let root = Arc::new(OnceLock::<Path>::new());
-        let hooked = RunsHooks {
-            making: Some(Box::new({
+        let filesystem = RunsHooks {
+            on_mkdir: Some(Box::new({
                 let root = root.clone();
                 move || {
                     let start = root.get().expect("the root is set");
@@ -4463,7 +4448,7 @@ mod tests {
             })),
             ..RunsHooks::default()
         };
-        let path = root_of(Filesystem::new(hooked).expect("the instance must stand"));
+        let path = root_of(Filesystem::new(filesystem).expect("the instance must stand"));
         root.set(path.clone()).ok();
         assert_eq!(
             vfs::filename_mkdirat(&Arc::default(), &path, "made"),
@@ -4480,9 +4465,9 @@ mod tests {
     #[test]
     fn a_walk_to_a_name_a_lookup_answered_waits_on_no_directory() {
         let root = Arc::new(OnceLock::<Path>::new());
-        let hooked = RunsHooks {
+        let filesystem = RunsHooks {
             tmpfs: [("kept/x", "x")].into_iter().collect(),
-            making: Some(Box::new({
+            on_mkdir: Some(Box::new({
                 let root = root.clone();
                 move || {
                     let start = root.get().expect("the root is set");
@@ -4491,7 +4476,7 @@ mod tests {
             })),
             ..RunsHooks::default()
         };
-        let path = root_of(Filesystem::new(hooked).expect("the instance must stand"));
+        let path = root_of(Filesystem::new(filesystem).expect("the instance must stand"));
         let dir = dir_at(&path, "kept");
         root.set(path.clone()).ok();
         assert_eq!(
@@ -4513,9 +4498,9 @@ mod tests {
         let counts = count_waits();
         let (tx, rx) = mpsc::channel();
         let tx = Mutex::new(tx);
-        let hooked = RunsHooks {
+        let filesystem = RunsHooks {
             tmpfs: [("a/keep", "x")].into_iter().collect(),
-            renaming: Some(Box::new(move || {
+            on_rename: Some(Box::new(move || {
                 tx.lock().expect("unpoisoned").send(()).ok();
                 // Bounded, so a make that never waits fails the assertion
                 // rather than hanging the test.
@@ -4524,15 +4509,15 @@ mod tests {
             })),
             ..RunsHooks::default()
         };
-        let root = root_of(Filesystem::new(hooked).expect("the instance must stand"));
+        let root = root_of(Filesystem::new(filesystem).expect("the instance must stand"));
         vfs::filename_mkdirat(&Arc::default(), &root, "b").expect("the directory must be made");
-        let replaced = dir_at(&root, "b");
+        let replaced_dir = dir_at(&root, "b");
         let mover =
             thread::spawn(move || vfs::filename_renameat2(&Arc::default(), &root, "a", &root, "b"));
         rx.recv_timeout(crate::sched::testing::MAX_WAIT)
             .expect("the move must reach the Filesystem");
         let mkdir_result = crate::sched::testing::within_max_wait(|| {
-            vfs::filename_mkdirat(&Arc::default(), &replaced, "made")
+            vfs::filename_mkdirat(&Arc::default(), &replaced_dir, "made")
         });
         let rename_result = crate::sched::testing::join("the mover", mover);
         assert_eq!(
@@ -4549,8 +4534,8 @@ mod tests {
         let counts = count_waits();
         let (tx, rx) = mpsc::channel();
         let tx = Mutex::new(tx);
-        let hooked = RunsHooks {
-            removed: Some(Box::new({
+        let filesystem = RunsHooks {
+            on_rmdir: Some(Box::new({
                 let counts = counts.clone();
                 move || {
                     tx.lock().expect("unpoisoned").send(()).ok();
@@ -4564,7 +4549,7 @@ mod tests {
             })),
             ..RunsHooks::default()
         };
-        let root = root_of(Filesystem::new(hooked).expect("the instance must stand"));
+        let root = root_of(Filesystem::new(filesystem).expect("the instance must stand"));
         vfs::filename_mkdirat(&Arc::default(), &root, "d").expect("the directory must be made");
         let remover = {
             let root = root.clone();
@@ -4591,7 +4576,7 @@ mod tests {
     fn every_spelling_of_a_name_holds_its_one_dentry_and_lock() {
         let counts = count_waits();
         let (tx, rx) = mpsc::channel();
-        let renaming: Arc<Hook> = Arc::new(Box::new({
+        let on_rename: Arc<Hook> = Arc::new(Box::new({
             let (counts, tx) = (counts.clone(), Mutex::new(tx));
             move || {
                 tx.lock().expect("unpoisoned").send(()).ok();
@@ -4604,7 +4589,7 @@ mod tests {
         let tmpfs: Tmpfs = [("DIR/F", "x")].into_iter().collect();
         let folds = FoldsToUpper {
             root: kern_path(Arc::new(tmpfs)),
-            renaming,
+            on_rename,
         };
         let root = root_of(Filesystem::new(folds).expect("the instance must stand"));
         let mover = {
@@ -4643,12 +4628,9 @@ mod tests {
     impl wrap::Hook for ReportsUpperCase {
         fn lookup(&self, inner: &dyn InodeOperations, dentry: &Dentry) -> Result<Lookup, Errno> {
             self.lookups.fetch_add(1, Ordering::SeqCst);
-            let stored = dentry.name().to_uppercase();
+            let name = dentry.name().to_uppercase();
             Ok(match inner.lookup(dentry)? {
-                Lookup::Found(inode) if stored != dentry.name() => Lookup::Spelled {
-                    name: stored,
-                    inode,
-                },
+                Lookup::Found(inode) if name != dentry.name() => Lookup::Spelled { name, inode },
                 other => other,
             })
         }
@@ -4661,12 +4643,12 @@ mod tests {
     fn a_name_stored_under_another_spelling_asks_its_filesystem_once() {
         let tmpfs: Tmpfs = [("f", "x")].into_iter().collect();
         let hook = Arc::new(ReportsUpperCase::default());
-        let wrapped = Wrap::new(Arc::new(tmpfs), hook.clone());
-        let root = root_of(Filesystem::new(wrapped).expect("the instance must stand"));
-        let walked = super::filename_lookup(&Arc::default(), &root, "f", false)
+        let filesystem = Wrap::new(Arc::new(tmpfs), hook.clone());
+        let root = root_of(Filesystem::new(filesystem).expect("the instance must stand"));
+        let result = super::filename_lookup(&Arc::default(), &root, "f", false)
             .and_then(|nd| Ok((nd.path()?.name(), nd.file_type()?)));
         assert_eq!(
-            (walked, hook.lookups.load(Ordering::SeqCst)),
+            (result, hook.lookups.load(Ordering::SeqCst)),
             (Ok(("F".to_string(), FileType::RegFile)), 1),
             "vfs::filename_lookup of `f` over a Filesystem storing it as `F` must ask its lookup \
              once and hold the dentry of `F`, as d_add_ci records the entry found"
@@ -4768,8 +4750,8 @@ mod tests {
     fn a_directory_moved_while_a_walk_finds_it_stale_keeps_its_one_dentry() {
         let tmpfs: Tmpfs = [("d/.keep", "")].into_iter().collect();
         let hook = Arc::new(MovesWhileAsked::default());
-        let wrapped = Wrap::new(Arc::new(tmpfs), hook.clone());
-        let root = root_of(Filesystem::new(wrapped).expect("the instance must stand"));
+        let filesystem = Wrap::new(Arc::new(tmpfs), hook.clone());
+        let root = root_of(Filesystem::new(filesystem).expect("the instance must stand"));
         let _ = hook.root.set(root.clone());
         let dir = reach(&root, "d").expect("d is reached");
         let stale = reach(&root, "d").map(|_| ());
@@ -5089,7 +5071,7 @@ mod tests {
             ..write
         };
         vfs::kern_path::filp_open(&cred, &root, "file", &truncate).expect("the file must open");
-        let named = changes
+        let attrs = changes
             .0
             .lock()
             .expect("never poisoned")
@@ -5097,7 +5079,7 @@ mod tests {
             .map(|(attr, _)| (attr.size, attr.mtime))
             .collect::<Vec<_>>();
         assert_eq!(
-            named,
+            attrs,
             [(Some(3), Some(SetTime::Now)), (Some(0), Some(SetTime::Now))],
             "File::truncate and vfs::do_file_open with O_TRUNC must hand setattr the size and a \
              modification time of now, as do_truncate names ATTR_MTIME"
@@ -5777,7 +5759,7 @@ mod tests {
             })
         };
         let (tx, rx) = mpsc::channel();
-        let interrupted = thread::spawn(move || {
+        let interrupted_thread = thread::spawn(move || {
             run_task(None, None, None, || {
                 tx.send(Task::current()).ok();
                 vfs::filename_mkdirat(&Arc::default(), &root, "stopped")
@@ -5788,13 +5770,13 @@ mod tests {
             .expect("the run must start")
             .interrupt();
         crate::sched::testing::wait_until("both waits ending", || {
-            past_deadline.is_finished() && interrupted.is_finished()
+            past_deadline.is_finished() && interrupted_thread.is_finished()
         });
         drop(guard);
         assert_eq!(
             (
                 past_deadline.join().expect("the wait must not panic"),
-                interrupted.join().expect("the wait must not panic"),
+                interrupted_thread.join().expect("the wait must not panic"),
             ),
             (Err(Errno::Interrupted), Err(Errno::Interrupted)),
             "vfs::filename_mkdirat waiting on a directory another thread holds must answer EINTR \
@@ -5811,25 +5793,25 @@ mod tests {
         let root = root_of(Filesystem::new(Tmpfs::new()).expect("the instance must stand"));
         let guard = root.dentry().inode_lock().expect("the test holds the root");
         let (tx, rx) = mpsc::channel();
-        let waiting = thread::spawn(move || {
-            let woken = count_signals();
+        let waiter = thread::spawn(move || {
+            let signals = count_signals();
             run_task(None, None, None, || {
-                tx.send((Task::current(), woken)).ok();
+                tx.send((Task::current(), signals)).ok();
                 vfs::filename_mkdirat(&Arc::default(), &root, "late")
             })
             .0
         });
-        let (task, woken) = rx
+        let (task, signals) = rx
             .recv_timeout(crate::sched::testing::MAX_WAIT)
             .expect("the run must start");
         task.signal();
         wait_until("the wait waking for the signal", || {
-            woken.load(Ordering::SeqCst) > 0
+            signals.load(Ordering::SeqCst) > 0
         });
-        let woke_early = waiting.is_finished();
+        let woke_early = waiter.is_finished();
         drop(guard);
         assert_eq!(
-            (woke_early, join("the signalled wait", waiting)),
+            (woke_early, join("the signalled wait", waiter)),
             (false, Ok(())),
             "a mkdir waiting on a directory another thread holds, its thread signalled and \
              not interrupted, must go on waiting and make the directory once the other \
@@ -5997,14 +5979,19 @@ mod tests {
         crate::sched::testing::wait_until("the move waiting for the rename lock", || {
             waits.load(Ordering::SeqCst) > 0
         });
-        let renamed = vfs::filename_renameat2(&Arc::default(), &root, "a/x", &root, "a/moved");
+        let other_result = vfs::filename_renameat2(&Arc::default(), &root, "a/x", &root, "a/moved");
         resume_tx.send(()).expect("the held move must be waiting");
         crate::sched::testing::join("the owner", owner)
             .unwrap_or_else(|_| panic!("the held move must land"));
         let rename_result = crate::sched::testing::join("the mover", mover);
         let stands = |path| vfs::vfs_fstatat(&cred, &root, path, false).is_ok();
         assert_eq!(
-            (renamed, rename_result, stands("a/moved"), stands("b/y")),
+            (
+                other_result,
+                rename_result,
+                stands("a/moved"),
+                stands("b/y")
+            ),
             (Ok(()), Err(Errno::NotFound), true, false),
             "vfs::filename_renameat2 of `a/x` that waited while another writer renamed it must \
              answer ENOENT and leave `a/moved`, which the Policy refuses, where it stands"
@@ -6016,8 +6003,8 @@ mod tests {
     /// are under way.
     #[derive(Clone, Default)]
     struct AnswersAtOnce {
-        shared: Arc<OnceLock<Arc<Inode>>>,
-        asking: Arc<AtomicUsize>,
+        inode: Arc<OnceLock<Arc<Inode>>>,
+        lookups: Arc<AtomicUsize>,
     }
 
     impl FileSystemType for AnswersAtOnce {
@@ -6036,14 +6023,14 @@ mod tests {
             let dir = Kstat::new(FileType::Dir, 0);
             Ok(match dentry.name().as_str() {
                 "a" | "d" => {
-                    self.asking.fetch_add(1, Ordering::SeqCst);
+                    self.lookups.fetch_add(1, Ordering::SeqCst);
                     crate::sched::testing::wait_until("both lookups under way", || {
-                        self.asking.load(Ordering::SeqCst) == 2
+                        self.lookups.load(Ordering::SeqCst) == 2
                     });
-                    let shared = self
-                        .shared
+                    let inode = self
+                        .inode
                         .get_or_init(|| Inode::new(&dir, Arc::new(self.clone())));
-                    Lookup::Found(shared.clone())
+                    Lookup::Found(inode.clone())
                 }
                 "c" => Lookup::Found(Inode::new(&dir, Arc::new(self.clone()))),
                 _ => Lookup::Absent,
@@ -6081,9 +6068,9 @@ mod tests {
                         );
                     }
                 });
-                let reached = reach(&root, path);
+                let result = reach(&root, path);
                 end_count.fetch_add(1, Ordering::SeqCst);
-                reached
+                result
             })
         });
         let [first, second] = walks

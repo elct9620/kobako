@@ -201,9 +201,9 @@ mod tests {
     #[test]
     fn a_charge_another_process_made_is_not_given_back() {
         let sandbox = OpenConnections::new(Some(1));
-        let mut inherited = try_charge(&sandbox).expect("the count has room");
-        inherited.0.inherit();
-        drop(inherited);
+        let mut charge = try_charge(&sandbox).expect("the count has room");
+        charge.0.inherit();
+        drop(charge);
         assert!(
             try_charge(&sandbox).is_none(),
             "a connection a parent counted must free no room in the forked child that drops it"

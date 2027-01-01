@@ -31,14 +31,14 @@ use kobako_runtime::mount::Access;
 
 use calls::{Call, Rng};
 use kobako::Kobako;
-use linux::{Linux, lacking, mount, on_tmpfs, snapshot_into, umount};
+use linux::{Linux, missing_requirement, mount, on_tmpfs, snapshot_into, umount};
 
 /// Every entry beneath a root, and what it shows.
 pub type Snapshot = BTreeMap<String, String>;
 
 /// The bytes of `content` that are not zero, each run after where it starts, so a
 /// file with a hole shows as briefly as any.
-fn written(content: &[u8]) -> String {
+fn nonzero_runs(content: &[u8]) -> String {
     let mut at = 0;
     let mut out = String::new();
     for run in content.split_inclusive(|byte| *byte == 0) {
@@ -68,7 +68,7 @@ static SERIAL: Mutex<()> = Mutex::new(());
 /// says what the host lacks and holds nothing.
 fn turn() -> Option<MutexGuard<'static, ()>> {
     let turn = SERIAL.lock().unwrap_or_else(PoisonError::into_inner);
-    match lacking() {
+    match missing_requirement() {
         None => Some(turn),
         Some(what) => {
             eprintln!("skipped: this host lacks {what}; run `rake crates:linux_baseline`");
@@ -402,14 +402,14 @@ fn assert_named(name: &str, differences: &BTreeMap<String, Difference>) {
             )
         })
         .collect();
-    let gone: Vec<&String> = expected
+    let stale: Vec<&String> = expected
         .iter()
         .filter(|class| !differences.contains_key(*class))
         .collect();
     assert!(
-        new.is_empty() && gone.is_empty(),
+        new.is_empty() && stale.is_empty(),
         "{name} must answer as Linux does, apart from what linux-baseline-expected.txt names.\nNew \
-         differences:\n{}\nNamed but not reached:\n{gone:?}",
+         differences:\n{}\nNamed but not reached:\n{stale:?}",
         new.join("\n")
     );
 }
@@ -419,20 +419,20 @@ fn assert_named(name: &str, differences: &BTreeMap<String, Difference>) {
 fn assert_holds(
     setup: Setup,
     differences: &BTreeMap<String, Difference>,
-    succeeded: &BTreeSet<String>,
+    ok_kinds: &BTreeSet<String>,
 ) {
     assert_named(setup.name(), differences);
-    let mut owed = vec![
+    let mut kinds = vec![
         "Open", "Close", "Read", "Pread", "Seek", "Fstat", "Fsync", "Readdir", "Stat",
     ];
     if setup.changes() {
-        owed.extend([
+        kinds.extend([
             "Write", "Pwrite", "Truncate", "Mkdir", "Rmdir", "Unlink", "Rename",
         ]);
     }
-    let missing: Vec<_> = owed
+    let missing: Vec<_> = kinds
         .into_iter()
-        .filter(|kind| !succeeded.contains(*kind))
+        .filter(|kind| !ok_kinds.contains(*kind))
         .collect();
     assert!(
         missing.is_empty(),
@@ -444,13 +444,13 @@ fn assert_holds(
 /// Hold `setup` to Linux over `runs` sequences of at most `longest` calls.
 fn holds(setup: Setup, runs: u64, longest: u64) {
     let paths = setup.paths();
-    let Some((differences, succeeded)) = compare(setup, runs, |rng| {
+    let Some((differences, ok_kinds)) = compare(setup, runs, |rng| {
         let length = 1 + rng.random_below(longest);
         (0..length).map(|_| rng.call(&paths)).collect()
     }) else {
         return;
     };
-    assert_holds(setup, &differences, &succeeded);
+    assert_holds(setup, &differences, &ok_kinds);
 }
 
 /// Hold one file of `setup`, holes and all, to Linux.
@@ -477,7 +477,7 @@ fn compare(
     );
     setup.prepare();
     let mut differences = BTreeMap::new();
-    let mut succeeded = BTreeSet::new();
+    let mut ok_kinds = BTreeSet::new();
     for seed in 1..=runs {
         let mut rng = Rng::new(seed);
         let sequence = draw(&mut rng);
@@ -497,7 +497,7 @@ fn compare(
                 break;
             }
             if ours.starts_with("ok") || ours.contains("len=") || ours == "dir" {
-                succeeded.insert(call.kind().to_string());
+                ok_kinds.insert(call.kind().to_string());
             }
         }
         if agreed {
@@ -518,7 +518,7 @@ fn compare(
         drop((kobako, linux));
         setup.finish();
     }
-    Some((differences, succeeded))
+    Some((differences, ok_kinds))
 }
 
 /// Hold `setup` to Linux over `rounds` of racing sequences of at most `longest`
@@ -526,27 +526,27 @@ fn compare(
 fn holds_racing(setup: Setup, rounds: u64, longest: u64) {
     let Some(_turn) = turn() else { return };
     setup.prepare();
-    let mut found = concurrent::Found::default();
+    let mut report = concurrent::Report::default();
     for seed in 1..=rounds {
         let (kobako, linux) = setup.start();
         let kobako: Vec<Kobako> = (0..concurrent::THREADS).map(|_| kobako.another()).collect();
         let linux: Vec<Linux> = (0..concurrent::THREADS).map(|_| linux.another()).collect();
-        drop(concurrent::round(seed, longest, kobako, linux, &mut found));
+        drop(concurrent::round(seed, longest, kobako, linux, &mut report));
         setup.finish();
     }
     assert!(
-        found.broken_by_linux.is_empty(),
+        report.broken_by_linux.is_empty(),
         "{}: Linux itself broke a rule racing calls are held to, so the rule is wrong: {:#?}",
         setup.name(),
-        found.broken_by_linux
+        report.broken_by_linux
     );
-    let answers: Vec<_> = found.kobako.difference(&found.linux).collect();
+    let answers: Vec<_> = report.kobako.difference(&report.linux).collect();
     assert!(
-        answers.is_empty() && found.broken_by_kobako.is_empty(),
+        answers.is_empty() && report.broken_by_kobako.is_empty(),
         "{} racing on one instance must answer only what Linux answers and leave what any \
          interleaving leaves.\nAnswers Linux never gave: {answers:#?}\nBroken at rest: {:#?}",
         setup.name(),
-        found.broken_by_kobako
+        report.broken_by_kobako
     );
 }
 

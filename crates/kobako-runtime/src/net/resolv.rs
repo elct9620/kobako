@@ -198,14 +198,14 @@ mod tests {
             "::1".parse().unwrap(),
             "2001:db8::2".parse().unwrap(),
         ];
-        let sorted = |local: &[IpAddr]| {
+        let sort = |local: &[IpAddr]| {
             let mut addresses: Vec<IpAddr> =
                 vec!["192.0.2.1".parse().unwrap(), "2001:db8::1".parse().unwrap()];
             super::sort_destinations(&mut addresses, local);
             addresses
         };
         assert_eq!(
-            (sorted(&v4_only), sorted(&dual)),
+            (sort(&v4_only), sort(&dual)),
             (
                 vec!["192.0.2.1".parse().unwrap(), "2001:db8::1".parse().unwrap()],
                 vec!["2001:db8::1".parse().unwrap(), "192.0.2.1".parse().unwrap()]

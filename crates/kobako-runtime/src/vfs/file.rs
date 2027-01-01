@@ -884,13 +884,13 @@ mod tests {
             .recv_timeout(crate::sched::testing::MAX_WAIT)
             .expect("the other thread must hold the lock");
         let waits = crate::sched::testing::count_waits();
-        let listed = crate::sched::testing::within_max_wait(|| {
+        let result = crate::sched::testing::within_max_wait(|| {
             file.iterate_dir(&mut DirContext::new(0, &mut |_| true))
         });
         release_tx.send(()).ok();
         crate::sched::testing::join("the owner", owner);
         assert_eq!(
-            (listed, waits.load(Ordering::SeqCst)),
+            (result, waits.load(Ordering::SeqCst)),
             (Err(Errno::NotADirectory), 0),
             "a listing of a file its filesystem gives no way to list must answer ENOTDIR \
              without waiting on the lock another thread holds on it"
@@ -1492,15 +1492,15 @@ mod tests {
         let start = Path::root(mount.mnt());
         let mut root = File::root(mount.mnt(), &Arc::default())
             .unwrap_or_else(|_| panic!("the root must open"));
-        let mut listed = Vec::new();
+        let mut entries = Vec::new();
         root.llseek(2, Whence::Set)
             .unwrap_or_else(|_| panic!("the root must seek past its dots"));
         root.iterate_dir(&mut DirContext::new(0, &mut |emit| {
-            listed.push((emit.name.to_string(), emit.identity));
+            entries.push((emit.name.to_string(), emit.identity));
             true
         }))
         .unwrap_or_else(|_| panic!("the root must list"));
-        listed
+        entries
             .into_iter()
             .map(|(name, identity)| {
                 let stat = vfs_fstatat(&Arc::default(), &start, &name, false)
@@ -1512,11 +1512,11 @@ mod tests {
 
     fn assert_named_alike(label: &str, entries: Vec<(String, Option<Identity>, Option<Identity>)>) {
         assert!(!entries.is_empty(), "{label} must list something");
-        for (name, listed, stat) in entries {
+        for (name, dirent, stat) in entries {
             assert!(
-                listed.is_some() && listed == stat,
+                dirent.is_some() && dirent == stat,
                 "{name} of a {label} through File::iterate_dir must name what vfs_fstatat names, \
-                 not {listed:?} beside {stat:?}"
+                 not {dirent:?} beside {stat:?}"
             );
         }
     }

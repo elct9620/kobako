@@ -69,7 +69,7 @@ impl OverlayFs {
         let upper = parent.beneath(copy.dentry().clone());
         dir.inode.inode_update(&upper);
         #[cfg(test)]
-        super::super::testing::landed();
+        super::super::testing::landed_in_upper();
         let _ = parent.set_timestamps(&parent_times);
         Ok(upper)
     }
@@ -128,7 +128,7 @@ impl OverlayFs {
         let parent_times = target_dir.getattr()?;
         let dentry = target_dir.do_link(&copy, &name)?;
         #[cfg(test)]
-        super::super::testing::landed();
+        super::super::testing::landed_in_upper();
         let _ = target_dir.set_timestamps(&parent_times);
         inode.set_real(target_dir.beneath(dentry));
         Ok(())

@@ -312,7 +312,7 @@ mod tests {
         assert_eq!(
             (
                 try_charge_within(&invocation, &process).is_some(),
-                resolver.cancelled()
+                resolver.cancellations()
             ),
             (true, 1),
             "a lookup dropped while its resolver has not answered must cancel the resolver's \
@@ -462,7 +462,7 @@ mod tests {
             polled_tx: Mutex::new(polled_tx),
             release_rx: Arc::new(Mutex::new(release_rx)),
         });
-        let asking = std::thread::spawn(move || {
+        let asker = std::thread::spawn(move || {
             let lookup =
                 NameLookup::start_holding(&*resolver, "slow.test".into(), Arc::new(charge));
             while lookup.answer().is_none() {}
@@ -485,7 +485,7 @@ mod tests {
             .expect("the datagram goes");
         let heard = rx.recv_timeout(crate::sched::testing::MAX_WAIT).is_ok();
         drop(release_tx);
-        crate::sched::testing::join("the asking thread", asking);
+        crate::sched::testing::join("the asking thread", asker);
         assert!(
             heard,
             "a socket whose peer sent must be woken while another Sandbox's lookup is held in \

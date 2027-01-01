@@ -276,12 +276,12 @@ mod tests {
     // @behavior RT-173 RT-183
     #[test]
     fn a_guest_sees_no_size_for_a_link_and_only_what_its_profile_allows() {
-        let reported = Kstat::new(FileType::Symlink, 42)
+        let stat = Kstat::new(FileType::Symlink, 42)
             .with_identity(7, 9)
             .with_times(Some(SystemTime::now()), None, None);
         let (hermetic, permissive) = (
-            seen_by(Profile::Hermetic, reported),
-            seen_by(Profile::Permissive, reported),
+            seen_by(Profile::Hermetic, stat),
+            seen_by(Profile::Permissive, stat),
         );
         assert_eq!(
             (hermetic.size, permissive.size, hermetic.ino, hermetic.atime),
@@ -291,7 +291,7 @@ mod tests {
              Unix epoch"
         );
         assert!(
-            permissive.ino != 0 && permissive.ino != 9 && permissive.atime == reported.atime,
+            permissive.ino != 0 && permissive.ino != 9 && permissive.atime == stat.atime,
             "a stat through cp_new_stat on the permissive profile must hash the inode number and \
              keep the time"
         );
@@ -302,9 +302,9 @@ mod tests {
     // @behavior RT-283
     #[test]
     fn a_guest_sees_one_device_for_every_entry() {
-        let reported = Kstat::new(FileType::RegFile, 1).with_identity(7, 9);
+        let stat = Kstat::new(FileType::RegFile, 1).with_identity(7, 9);
         assert_eq!(
-            [Profile::Hermetic, Profile::Permissive].map(|profile| seen_by(profile, reported).dev),
+            [Profile::Hermetic, Profile::Permissive].map(|profile| seen_by(profile, stat).dev),
             [0, 0],
             "the stat through cp_new_stat of an entry a Filesystem reports on device 7 must \
              report device 0 on either profile"
@@ -319,12 +319,12 @@ mod tests {
         use std::collections::hash_map::DefaultHasher;
         use std::hash::{Hash, Hasher};
 
-        let reported = Kstat::new(FileType::RegFile, 0).with_identity(7, 9);
-        let identity = Identity::of(&reported);
-        let mut unkeyed = DefaultHasher::new();
+        let stat = Kstat::new(FileType::RegFile, 0).with_identity(7, 9);
+        let identity = Identity::of(&stat);
+        let mut unkeyed_hasher = DefaultHasher::new();
         identity
             .expect("an inode number names an identity")
-            .hash(&mut unkeyed);
+            .hash(&mut unkeyed_hasher);
         let permissive = Cred::default().with_profile(Profile::Permissive);
         let ino = ino_of(&permissive, identity);
         assert_eq!(
@@ -335,7 +335,7 @@ mod tests {
         let ino = ino.expect("a permissive `Cred` hashes every identity");
         assert_ne!(
             ino,
-            unkeyed.finish(),
+            unkeyed_hasher.finish(),
             "ino_of on the permissive profile must not answer a hash anyone can compute from the \
              device and inode numbers"
         );
@@ -348,7 +348,7 @@ mod tests {
     #[test]
     fn a_hermetic_invocation_numbers_entries_in_the_order_it_meets_them() {
         let hermetic = Cred::default();
-        let restricted = hermetic.with_modules(Vec::new());
+        let restricted_cred = hermetic.with_modules(Vec::new());
         let numbers = [9, 3, 9, 5].map(|ino| ino_of(&hermetic, identity(ino)));
         assert_eq!(
             numbers,
@@ -358,7 +358,7 @@ mod tests {
         );
         assert_eq!(
             (
-                ino_of(&restricted, identity(5)),
+                ino_of(&restricted_cred, identity(5)),
                 ino_of(&Cred::default(), identity(5))
             ),
             (Ok(3), Ok(1)),
@@ -414,12 +414,12 @@ mod tests {
     // @behavior RT-193
     #[test]
     fn an_entry_whose_filesystem_keeps_no_count_is_named_once() {
-        let reported = Kstat::new(FileType::RegFile, 0);
+        let stat = Kstat::new(FileType::RegFile, 0);
         assert_eq!(
             (
-                seen_by(Profile::Hermetic, reported).nlink,
-                seen_by(Profile::Permissive, reported).nlink,
-                seen_by(Profile::Permissive, reported.with_nlink(3)).nlink,
+                seen_by(Profile::Hermetic, stat).nlink,
+                seen_by(Profile::Permissive, stat).nlink,
+                seen_by(Profile::Permissive, stat.with_nlink(3)).nlink,
             ),
             (1, 1, 3),
             "the stat through cp_new_stat of an entry reporting no count must show one name on \

@@ -203,11 +203,11 @@ mod tests {
     fn a_walk_of_each_name_past_its_runs_deadline_answers_eintr() {
         let tree = Tree::new("each-name-deadline");
         let dir = tree.dir();
-        let walked = crate::sched::testing::run_task(Some(std::time::Instant::now()), || {
+        let result = crate::sched::testing::run_task(Some(std::time::Instant::now()), || {
             answer(walk_each_name, &dir, "a/b/c")
         });
         assert_eq!(
-            walked,
+            result,
             Err(Errno::Interrupted),
             "a Bind walking a/b/c a name at a time in a run past its deadline must answer EINTR \
              before it opens the next name"

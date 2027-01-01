@@ -276,18 +276,18 @@ fn stray_replies_hold_neither_the_thread_nor_the_deadline() {
     let mut timely = sent_strays_then_the_reply();
     let mut replies = [Some(Reply::Failed), None];
     let deadline = Instant::now() + Duration::from_secs(10);
-    let mut collecting = Box::pin(timely.collect(&mut replies, questions, "app.test", deadline));
-    let first = collecting
+    let mut collect = Box::pin(timely.collect(&mut replies, questions, "app.test", deadline));
+    let first = collect
         .as_mut()
         .poll(&mut std::task::Context::from_waker(std::task::Waker::noop()));
-    let collected = first.is_pending().then(|| wait_for(collecting)).flatten();
+    let timely_result = first.is_pending().then(|| wait_for(collect)).flatten();
 
     assert_eq!(
         (
             result.is_some_and(|result| result.is_ok()),
             past_deadline,
             first.is_pending(),
-            collected.is_some_and(|collected| collected.is_ok()),
+            timely_result.is_some_and(|result| result.is_ok()),
             replies,
         ),
         (
@@ -329,7 +329,7 @@ fn a_server_answers_both_questions() {
 
 #[test]
 fn a_server_answering_one_question_gives_that_answer() {
-    let lookup = |failing: RCODE| {
+    let lookup = |rcode: RCODE| {
         let server = serve_udp(move |query| match rtype_of(query) {
             TYPE::A => Some(reply_to(
                 query,
@@ -337,8 +337,8 @@ fn a_server_answering_one_question_gives_that_answer() {
                 RCODE::NoError,
                 false,
             )),
-            _ if failing == RCODE::NoError => None,
-            _ => Some(reply_to(query, &[], failing, false)),
+            _ if rcode == RCODE::NoError => None,
+            _ => Some(reply_to(query, &[], rcode, false)),
         });
         wait_for(ask(conf_of_silent(vec![server]), "app.test".into())).map(|result| result.ok())
     };
@@ -375,7 +375,7 @@ fn a_question_lost_once_is_asked_again_alone() {
 #[test]
 fn a_silent_server_gives_way_to_the_next() {
     let silent = serve_udp(|_| None);
-    let answering = serve_udp(|query| {
+    let answering_server = serve_udp(|query| {
         let answer = match rtype_of(query) {
             TYPE::A => vec![("app.test", a([93, 184, 216, 34]))],
             _ => Vec::new(),
@@ -384,7 +384,7 @@ fn a_silent_server_gives_way_to_the_next() {
     });
     assert_eq!(
         wait_for(ask(
-            conf_of_silent(vec![silent, answering]),
+            conf_of_silent(vec![silent, answering_server]),
             "app.test".into()
         ))
         .map(|result| result.ok()),
@@ -418,7 +418,7 @@ fn no_server_answering_is_a_temporary_failure_and_an_unaskable_name_no_name() {
 
 #[test]
 fn a_server_the_host_cannot_reach_gives_way_to_the_next() {
-    let answering = serve_udp(|query| {
+    let answering_server = serve_udp(|query| {
         let answer = match rtype_of(query) {
             TYPE::A => vec![("app.test", a([93, 184, 216, 34]))],
             _ => Vec::new(),
@@ -429,7 +429,7 @@ fn a_server_the_host_cannot_reach_gives_way_to_the_next() {
     let unreachable = "[fe80::1]:53".parse().unwrap();
     assert_eq!(
         wait_for(ask(
-            conf_of(vec![unreachable, answering]),
+            conf_of(vec![unreachable, answering_server]),
             "app.test".into()
         )),
         Some(Ok(vec!["93.184.216.34".parse().unwrap()])),
@@ -493,7 +493,7 @@ fn a_cname_chain_is_followed_in_any_order_and_a_loop_ends() {
         RCODE::NoError,
         false,
     );
-    let looped = reply_to(
+    let loop_reply = reply_to(
         &encode_query(8, "loop.test", TYPE::A).unwrap(),
         &[
             ("loop.test", cname("back.test")),
@@ -505,7 +505,7 @@ fn a_cname_chain_is_followed_in_any_order_and_a_loop_ends() {
     assert_eq!(
         (
             reply_of(&reply, 7, "app.test", TYPE::A),
-            reply_of(&looped, 8, "loop.test", TYPE::A)
+            reply_of(&loop_reply, 8, "loop.test", TYPE::A)
         ),
         (
             Some(Reply::Answered(vec!["93.184.216.34".parse().unwrap()])),
@@ -609,13 +609,17 @@ fn a_child_forked_on_the_drawing_thread_draws_query_ids_of_its_own() {
         // SAFETY: the child ends here.
         unsafe { libc::_exit(code) };
     }
-    let parent: [u16; 4] = std::array::from_fn(|_| draw_id());
-    let mut drawn = [0u16; 4];
+    let parent_ids: [u16; 4] = std::array::from_fn(|_| draw_id());
+    let mut child_ids = [0u16; 4];
     let mut status = 0;
     // SAFETY: reading into a buffer this test owns, then reaping the child.
     let read = unsafe {
         libc::close(ends[1]);
-        let read = libc::read(ends[0], drawn.as_mut_ptr().cast(), size_of_val(&drawn));
+        let read = libc::read(
+            ends[0],
+            child_ids.as_mut_ptr().cast(),
+            size_of_val(&child_ids),
+        );
         libc::close(ends[0]);
         libc::waitpid(child, &mut status, 0);
         read
@@ -625,11 +629,11 @@ fn a_child_forked_on_the_drawing_thread_draws_query_ids_of_its_own() {
             usize::try_from(read).ok(),
             libc::WIFEXITED(status) && libc::WEXITSTATUS(status) == 0
         ),
-        (Some(size_of_val(&drawn)), true),
+        (Some(size_of_val(&child_ids)), true),
         "a forked child must draw and send its query IDs"
     );
     assert_ne!(
-        drawn, parent,
+        child_ids, parent_ids,
         "a child forked on the thread that drew query IDs must draw IDs of its own, so workers \
          forked from one server never send the same sequence"
     );

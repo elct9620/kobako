@@ -499,12 +499,12 @@ mod tests {
         let cred = restrict_self(&prepare_creds(&[], None), [&Grant::Egress(egress)])
             .expect("every Mount stands");
         let get = |authority: &str| OutgoingRequest::new("GET", Scheme::Http, authority);
-        let hooked = net.send(&cred, get("refused.example:4567")).err();
+        let hook_error = net.send(&cred, get("refused.example:4567")).err();
         let ipv6 = net.send(&cred, get("[::1]:4567")).err();
         assert_eq!(
             (
                 entry.reads.load(Ordering::SeqCst),
-                hooked,
+                hook_error,
                 entry.lookups.load(Ordering::SeqCst),
                 ipv6,
                 entry.hosts.lock().unwrap().clone()
@@ -543,10 +543,10 @@ mod tests {
             "the request answering, so its dial never settled",
             || exchange.response().is_some(),
         );
-        let dialed = stack.dials();
+        let dials_before = stack.dials();
         let socket = dial(&net, &cred, "127.0.0.1:4568".parse().unwrap());
         assert_eq!(
-            (dialed, socket.err(), stack.dials()),
+            (dials_before, socket.err(), stack.dials()),
             (1, Some(Errno::WouldBlock), 1),
             "a socket's connect after an HTTP request spent the Invocation's connection limit of \
              1 must answer EAGAIN and dial nothing"

@@ -60,7 +60,7 @@ impl Event {
     }
 
     /// The name this call removed.
-    fn removed(&self) -> Option<&str> {
+    fn removed_name(&self) -> Option<&str> {
         match &self.call {
             Call::Unlink(_, path) | Call::Rmdir(_, path) if self.succeeded() => Some(path),
             _ => None,
@@ -69,7 +69,7 @@ impl Event {
 
     /// Whether this call may have put an entry at or beneath `name`.
     fn may_make(&self, name: &str) -> bool {
-        let related = |path: &str| {
+        let is_related = |path: &str| {
             path == name
                 || path.starts_with(&format!("{name}/"))
                 || name.starts_with(&format!("{path}/"))
@@ -78,9 +78,9 @@ impl Event {
             return false;
         }
         match &self.call {
-            Call::Open(open) => open.create && related(&open.path),
-            Call::Mkdir(_, path) => related(path),
-            Call::Rename(_, from, to) => related(from) || related(to),
+            Call::Open(open) => open.create && is_related(&open.path),
+            Call::Mkdir(_, path) => is_related(path),
+            Call::Rename(_, from, to) => is_related(from) || is_related(to),
             _ => false,
         }
     }
@@ -125,7 +125,7 @@ fn sequence(seed: u64, thread: usize, longest: u64) -> Vec<Call> {
 #[derive(Default)]
 struct HeldKinds {
     kinds: [Option<String>; SLOTS],
-    changed: BTreeSet<String>,
+    changes: BTreeSet<String>,
 }
 
 impl HeldKinds {
@@ -142,7 +142,7 @@ impl HeldKinds {
                 if let Some(kind) = &self.kinds[*slot]
                     && kind != first_word(answer)
                 {
-                    self.changed
+                    self.changes
                         .insert(format!("a {kind} descriptor came to report {answer}"));
                 }
             }
@@ -160,7 +160,7 @@ fn first_word(answer: &str) -> &str {
 fn race<S: Side>(sides: Vec<S>, sequences: &[Vec<Call>]) -> (Vec<S>, Vec<Event>, BTreeSet<String>) {
     let clock = AtomicU64::new(0);
     let start = Barrier::new(sides.len());
-    let (mut left, mut events, mut changed) = (Vec::new(), Vec::new(), BTreeSet::new());
+    let (mut left, mut events, mut changes) = (Vec::new(), Vec::new(), BTreeSet::new());
     thread::scope(|scope| {
         let threads: Vec<_> = sides
             .into_iter()
@@ -188,41 +188,42 @@ fn race<S: Side>(sides: Vec<S>, sequences: &[Vec<Call>]) -> (Vec<S>, Vec<Event>,
                         let answer = side.run(&call);
                         kinds.note(&mut side, &call, &answer);
                     }
-                    (side, events, kinds.changed)
+                    (side, events, kinds.changes)
                 })
             })
             .collect();
         for thread in threads {
-            let (side, done, changes) = thread.join().expect("a racing thread must not panic");
+            let (side, thread_events, thread_changes) =
+                thread.join().expect("a racing thread must not panic");
             left.push(side);
-            events.extend(done);
-            changed.extend(changes);
+            events.extend(thread_events);
+            changes.extend(thread_changes);
         }
     });
-    (left, events, changed)
+    (left, events, changes)
 }
 
 /// What no interleaving allows of what stands once every call returned: an entry
 /// its own stat refuses, a descriptor that no longer answers, and a name removed
 /// that stands with nothing having made it since the removal began.
 fn broken_rules<S: Side>(sides: &mut [S], events: &[Event]) -> BTreeSet<String> {
-    let mut broken = BTreeSet::new();
+    let mut violations = BTreeSet::new();
     for side in sides.iter_mut() {
         for slot in 0..SLOTS {
             let answer = side.run(&Call::Fstat(slot));
             if answer.starts_with('E') && answer != "EBADF" {
-                broken.insert(format!("a held descriptor answers {answer} at rest"));
+                violations.insert(format!("a held descriptor answers {answer} at rest"));
             }
         }
     }
     let tree = sides[0].snapshot();
     for (path, description) in &tree {
         if description.starts_with('E') || description.contains("unreadable") {
-            broken.insert(format!("{path} is listed but answers {description}"));
+            violations.insert(format!("{path} is listed but answers {description}"));
         }
     }
     for removal in events {
-        let Some(name) = removal.removed() else {
+        let Some(name) = removal.removed_name() else {
             continue;
         };
         let remade = events
@@ -232,17 +233,17 @@ fn broken_rules<S: Side>(sides: &mut [S], events: &[Event]) -> BTreeSet<String> 
             .keys()
             .find(|path| *path == name || path.starts_with(&format!("{name}/")));
         if let (false, Some(path)) = (remade, stands) {
-            broken.insert(format!(
+            violations.insert(format!(
                 "{path} stands after its removal, with nothing making it"
             ));
         }
     }
-    broken
+    violations
 }
 
 /// What one setup found over its rounds.
 #[derive(Default)]
-pub struct Found {
+pub struct Report {
     pub kobako: BTreeSet<String>,
     pub linux: BTreeSet<String>,
     pub broken_by_kobako: BTreeSet<String>,
@@ -255,22 +256,22 @@ pub fn round(
     longest: u64,
     kobako: Vec<Kobako>,
     linux: Vec<Linux>,
-    found: &mut Found,
+    report: &mut Report,
 ) -> (Vec<Kobako>, Vec<Linux>) {
     let sequences: Vec<Vec<Call>> = (0..kobako.len())
         .map(|thread| sequence(seed, thread, longest))
         .collect();
-    let (mut kobako, ours, changed) = race(kobako, &sequences);
-    found.broken_by_kobako.extend(changed);
-    found
+    let (mut kobako, ours, changes) = race(kobako, &sequences);
+    report.broken_by_kobako.extend(changes);
+    report
         .broken_by_kobako
         .extend(broken_rules(&mut kobako, &ours));
-    found.kobako.extend(ours.iter().map(class));
-    let (mut linux, theirs, changed) = race(linux, &sequences);
-    found.broken_by_linux.extend(changed);
-    found
+    report.kobako.extend(ours.iter().map(class));
+    let (mut linux, theirs, changes) = race(linux, &sequences);
+    report.broken_by_linux.extend(changes);
+    report
         .broken_by_linux
         .extend(broken_rules(&mut linux, &theirs));
-    found.linux.extend(theirs.iter().map(class));
+    report.linux.extend(theirs.iter().map(class));
     (kobako, linux)
 }

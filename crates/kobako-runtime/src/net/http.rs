@@ -1853,7 +1853,7 @@ mod tests {
 
     /// The exchange's head, then its whole body.
     fn read_response(exchange: &Exchange) -> Result<(ResponseHead, Vec<u8>), HttpError> {
-        let head = settled(exchange)?;
+        let head = wait_for_head(exchange)?;
         let mut body = Vec::new();
         let mut buf = [0; 64];
         let mut result = None;
@@ -1914,7 +1914,7 @@ mod tests {
         let mut request = OutgoingRequest::new("GET", Scheme::Https, "127.0.0.1:443");
         request.path_with_query = "/".to_string();
         let exchange = net.send(&cred, request).expect("the endpoint admits it");
-        let answer = settled(&exchange);
+        let answer = wait_for_head(&exchange);
         assert_eq!(
             (answer.err(), stack.dials()),
             (Some(HttpError::TlsProtocol), 0),
@@ -2059,7 +2059,7 @@ mod tests {
         first.release();
         let next = net.send(&cred, greeting_request("api.example.com"));
         assert_eq!(
-            (next.is_ok(), stack.cancelled()),
+            (next.is_ok(), stack.cancellations()),
             (true, 1),
             "with an open_connection_limit of 1, a request sent after one released while its \
              authority still resolves must find room at once, the released request's query \
@@ -2315,7 +2315,7 @@ mod tests {
         /// How the client reads the close: TLS tells one sent with no closure
         /// alert from a plain connection's end.
         end: Option<io::ErrorKind>,
-        received: Arc<Mutex<Vec<u8>>>,
+        received_bytes: Arc<Mutex<Vec<u8>>>,
         /// Whether the last write was taken, as every other one waits.
         takes: bool,
     }
@@ -2327,7 +2327,7 @@ mod tests {
             buf: &mut ReadBuf<'_>,
         ) -> Poll<io::Result<()>> {
             let this = self.get_mut();
-            if this.received.lock().unwrap().is_empty() {
+            if this.received_bytes.lock().unwrap().is_empty() {
                 return Poll::Pending;
             }
             if this.response.is_empty() {
@@ -2353,7 +2353,10 @@ mod tests {
                 return Poll::Pending;
             }
             let n = buf.len().min(4096);
-            this.received.lock().unwrap().extend_from_slice(&buf[..n]);
+            this.received_bytes
+                .lock()
+                .unwrap()
+                .extend_from_slice(&buf[..n]);
             Poll::Ready(Ok(n))
         }
 
@@ -2394,11 +2397,11 @@ mod tests {
         response: &'static [u8],
         end: Option<io::ErrorKind>,
     ) -> (Result<usize, HttpError>, usize) {
-        let received = Arc::new(Mutex::new(Vec::new()));
+        let received_bytes = Arc::new(Mutex::new(Vec::new()));
         let server = ClosesItsSide {
             response,
             end,
-            received: received.clone(),
+            received_bytes: received_bytes.clone(),
             takes: false,
         };
         let request = hyper::Request::post("/").body(Pages(256)).unwrap();
@@ -2428,7 +2431,7 @@ mod tests {
                 Poll::Pending => None,
             })
             .expect("an exchange whose server takes a page each time must end");
-        let count = received
+        let count = received_bytes
             .lock()
             .unwrap()
             .iter()
@@ -2453,14 +2456,14 @@ mod tests {
     #[test]
     fn a_response_ended_short_with_no_closure_alert_fails_as_tls() {
         let short = b"HTTP/1.1 200 OK\r\ncontent-length: 50\r\n\r\nhello";
-        let unbounded = b"HTTP/1.1 200 OK\r\n\r\nhello";
-        let unalerted = Some(io::ErrorKind::UnexpectedEof);
+        let unbounded_response = b"HTTP/1.1 200 OK\r\n\r\nhello";
+        let eof = Some(io::ErrorKind::UnexpectedEof);
         assert_eq!(
             [
                 post_to_a_closed_side(short, None).0,
-                post_to_a_closed_side(short, unalerted).0,
-                post_to_a_closed_side(unbounded, unalerted).0,
-                post_to_a_closed_side(b"", unalerted).0,
+                post_to_a_closed_side(short, eof).0,
+                post_to_a_closed_side(unbounded_response, eof).0,
+                post_to_a_closed_side(b"", eof).0,
             ],
             [
                 Err(HttpError::ResponseIncomplete),
@@ -2762,9 +2765,9 @@ mod tests {
         let body = |answer: Result<(ResponseHead, Vec<u8>), HttpError>| {
             answer.map(|(_, body)| String::from_utf8_lossy(&body).into_owned())
         };
-        let sized =
+        let sized_bodies =
             answers_of_heads(["content-length : 2", "content-length:\r\n 2"], "hi!").map(body);
-        let chunked = answers_of_heads(
+        let chunked_bodies = answers_of_heads(
             [
                 "transfer-encoding : chunked",
                 "transfer-encoding:\r\n chunked",
@@ -2774,7 +2777,7 @@ mod tests {
         )
         .map(body);
         assert_eq!(
-            (sized, chunked),
+            (sized_bodies, chunked_bodies),
             (
                 [Ok("hi".to_string()), Ok("hi".to_string())],
                 [
@@ -2849,8 +2852,8 @@ mod tests {
                 .with_addresses(vec![crate::egress::Addresses::Local]),
         );
         let egress = Egress::new("web", Arc::new(entry)).unwrap();
-        let recorded = Arc::new(RecordsAuthority::default());
-        let at_default = Invocation::for_egress(&egress, Arc::new(HostInet), recorded.clone());
+        let seam = Arc::new(RecordsAuthority::default());
+        let at_default = Invocation::for_egress(&egress, Arc::new(HostInet), seam.clone());
         let _ = at_default.send(&cred, greeting_request("LOCALHOST:80"));
         assert_eq!(
             (
@@ -2858,7 +2861,7 @@ mod tests {
                     .iter()
                     .find(|line| line.to_ascii_lowercase().starts_with("host:"))
                     .cloned(),
-                recorded.0.lock().unwrap().clone()
+                seam.0.lock().unwrap().clone()
             ),
             (
                 Some(format!("host: localhost:{port}")),
@@ -2971,12 +2974,12 @@ mod tests {
                 .with_addresses(vec![crate::egress::Addresses::Local]),
         );
         let egress = Egress::new("web", Arc::new(entry)).unwrap();
-        let recorded = Arc::new(RecordsAuthority::default());
-        let net = Invocation::for_egress(&egress, Arc::new(HostInet), recorded.clone());
+        let seam = Arc::new(RecordsAuthority::default());
+        let net = Invocation::for_egress(&egress, Arc::new(HostInet), seam.clone());
         let cred = prepare_creds(&[], None);
         let sent = net.send(&cred, greeting_request("127.1")).is_ok();
         assert_eq!(
-            (sent, recorded.0.lock().unwrap().clone()),
+            (sent, seam.0.lock().unwrap().clone()),
             (true, vec!["127.0.0.1".to_string()]),
             "a guest's request to the authority 127.1 must pass an endpoint naming 127.0.0.1, \
              and name its server as that address"
@@ -3260,7 +3263,7 @@ mod tests {
 
         /// How often the source was asked, how many credential headers each
         /// request the seam was handed carried, and the dials the host saw.
-        fn seen(&self) -> (usize, Vec<usize>, usize) {
+        fn counts(&self) -> (usize, Vec<usize>, usize) {
             (
                 self.credential_calls.load(Ordering::SeqCst),
                 self.seam
@@ -3281,7 +3284,7 @@ mod tests {
         let endpoint = BoundEndpoint::new();
         let answers = ["CONNECT", "connect"].map(|method| endpoint.send(method, b""));
         assert_eq!(
-            (answers, endpoint.seen()),
+            (answers, endpoint.counts()),
             ([Some(HttpError::Denied); 2], (0, Vec::new(), 0)),
             "a request whose method is CONNECT, in any case, must answer Denied with no \
              credential asked and nothing sent, its target never being authority-form"
@@ -3294,8 +3297,8 @@ mod tests {
     fn a_trace_request_takes_the_rewrites_but_no_credential() {
         let endpoint = BoundEndpoint::new();
         let answers = ["TRACE", "trace", "GET"].map(|method| endpoint.send(method, b""));
-        let (credential_calls, credentials, _) = endpoint.seen();
-        let traced = endpoint
+        let (credential_calls, credentials, _) = endpoint.counts();
+        let headers = endpoint
             .seam
             .0
             .lock()
@@ -3308,7 +3311,7 @@ mod tests {
             ("x-trace".to_string(), b"1".to_vec()),
         ];
         assert_eq!(
-            (answers, credential_calls, credentials, traced),
+            (answers, credential_calls, credentials, headers),
             (
                 [None; 3],
                 1,
@@ -3327,7 +3330,7 @@ mod tests {
         let endpoint = BoundEndpoint::new();
         let answers = ["TRACE", "trace"].map(|method| endpoint.send(method, b"content"));
         assert_eq!(
-            (answers, endpoint.seen()),
+            (answers, endpoint.counts()),
             ([Some(HttpError::Denied); 2], (0, Vec::new(), 0)),
             "a TRACE request carrying a body, in any case, must answer Denied with no \
              credential asked and nothing sent"
@@ -3375,7 +3378,7 @@ mod tests {
     #[test]
     fn a_request_policy_sees_the_request_and_refuses_it_unsent() {
         let port = 8080;
-        type Seen = (
+        type RequestParts = (
             String,
             String,
             String,
@@ -3384,7 +3387,7 @@ mod tests {
             Vec<(String, Vec<u8>)>,
             Option<Vec<u8>>,
         );
-        let requests: Arc<Mutex<Vec<Seen>>> = Arc::default();
+        let requests: Arc<Mutex<Vec<RequestParts>>> = Arc::default();
         let mut entry = Builder::default();
         entry
             .endpoint(Endpoint::new("127.0.0.1", port).unwrap())
@@ -3425,8 +3428,8 @@ mod tests {
             request.body = body;
             net.send(&cred, request).err()
         };
-        let finished = send(RequestBody::from_bytes(b"{}"));
-        let streaming = send(RequestBody::new());
+        let finished_error = send(RequestBody::from_bytes(b"{}"));
+        let streaming_error = send(RequestBody::new());
         let probe = vec![
             ("x-probe".to_string(), b"one".to_vec()),
             ("x-probe".to_string(), b"two".to_vec()),
@@ -3444,8 +3447,8 @@ mod tests {
         };
         assert_eq!(
             (
-                finished,
-                streaming,
+                finished_error,
+                streaming_error,
                 requests.lock().unwrap().clone(),
                 stack.dials()
             ),
@@ -3485,12 +3488,12 @@ mod tests {
     ) -> Vec<(String, Vec<u8>)> {
         send_bound(scheme, host, path, &[(header, value)])
             .expect("an endpoint names the authority")
-            .map(|request| exposed(&request))
+            .map(|request| exposed_credentials(&request))
             .unwrap_or_default()
     }
 
     /// The credential headers `request` carries, each with its value exposed.
-    fn exposed(request: &OutgoingRequest) -> Vec<(String, Vec<u8>)> {
+    fn exposed_credentials(request: &OutgoingRequest) -> Vec<(String, Vec<u8>)> {
         request
             .credentials
             .iter()
@@ -3559,8 +3562,8 @@ mod tests {
         if let Ok(exchange) = &result {
             let _ = read_response(exchange);
         }
-        let recorded = seam.0.lock().unwrap().pop();
-        result.map(|_| recorded)
+        let request = seam.0.lock().unwrap().pop();
+        result.map(|_| request)
     }
 
     // @behavior NW-220
@@ -3664,7 +3667,7 @@ mod tests {
     #[test]
     fn a_credentials_header_replaces_every_value_the_guest_sent_in_it() {
         let secret = crate::egress::Secret::new("Bearer s3cret");
-        let masked = format!("{secret:?}");
+        let debug = format!("{secret:?}");
         let mut request = OutgoingRequest::new("GET", Scheme::Https, "api.example.com:443");
         request.path_with_query = "/".to_string();
         request.headers = vec![
@@ -3687,7 +3690,7 @@ mod tests {
                 header("authorization"),
                 header("x-echo"),
                 request.headers().len(),
-                masked
+                debug
             ),
             (
                 vec![b"Bearer s3cret".to_vec()],
@@ -3734,7 +3737,7 @@ mod tests {
     /// An entry for `exact.example.com` on 443 and 80, allowing GET on
     /// `/api/**`, with `rewrites` and `credentials` bound to it, beside an
     /// entry for `other.example.com` on 443.
-    fn rewriting(
+    fn entry_with(
         rewrites: Vec<Arc<dyn crate::egress::HeaderRewrite>>,
         credentials: Vec<Arc<dyn crate::egress::Credential>>,
     ) -> Builder {
@@ -3772,7 +3775,7 @@ mod tests {
     ) -> Result<(Headers, Headers), HttpError> {
         let request = send_through(entries, scheme, host, "/api/repos", headers)?
             .expect("the seam is handed an admitted request");
-        Ok((request.headers.clone(), exposed(&request)))
+        Ok((request.headers.clone(), exposed_credentials(&request)))
     }
 
     // @behavior NW-273
@@ -3786,7 +3789,7 @@ mod tests {
             ("accept", b"*/*"),
         ];
         let under = |scheme, host| {
-            let entry = rewriting(
+            let entry = entry_with(
                 vec![rewrite(&[
                     ("X-Request-Id", Some("42")),
                     ("x-forwarded-for", None),
@@ -3797,11 +3800,11 @@ mod tests {
             other.endpoint(Endpoint::new("other.example.com", 443).unwrap());
             sent_under(vec![entry, other], scheme, host, guest).map(|(headers, _)| headers)
         };
-        let rewritten = vec![
+        let rewritten_headers = vec![
             ("accept".to_string(), b"*/*".to_vec()),
             ("x-request-id".to_string(), b"42".to_vec()),
         ];
-        let untouched = guest
+        let guest_headers = guest
             .iter()
             .map(|(name, value)| (name.to_ascii_lowercase(), value.to_vec()))
             .collect::<Vec<_>>();
@@ -3811,7 +3814,11 @@ mod tests {
                 under(Scheme::Http, "exact.example.com"),
                 under(Scheme::Https, "other.example.com"),
             ],
-            [Ok(rewritten.clone()), Ok(rewritten), Ok(untouched)],
+            [
+                Ok(rewritten_headers.clone()),
+                Ok(rewritten_headers),
+                Ok(guest_headers)
+            ],
             "a header rewrite must set its header once in place of every value the guest sent \
              and remove the one it removes, over HTTP and HTTPS alike, and leave a request to \
              an endpoint its entry does not hold as the guest sent it"
@@ -3834,9 +3841,9 @@ mod tests {
             .iter()
             .flat_map(|name| {
                 [
-                    answer(rewriting(vec![rewrite(&[(name, Some("x"))])], Vec::new())),
-                    answer(rewriting(vec![rewrite(&[(name, None)])], Vec::new())),
-                    answer(rewriting(Vec::new(), vec![sets(&[(name, "x")])])),
+                    answer(entry_with(vec![rewrite(&[(name, Some("x"))])], Vec::new())),
+                    answer(entry_with(vec![rewrite(&[(name, None)])], Vec::new())),
+                    answer(entry_with(Vec::new(), vec![sets(&[(name, "x")])])),
                 ]
             })
             .collect::<Vec<_>>();
@@ -3853,7 +3860,7 @@ mod tests {
     fn two_writers_of_one_header_refuse_the_request() {
         let answer = |rewrites, credentials| {
             sent_under(
-                vec![rewriting(rewrites, credentials)],
+                vec![entry_with(rewrites, credentials)],
                 Scheme::Https,
                 "exact.example.com",
                 &[("authorization", b"Bearer kobako-token")],
@@ -3902,7 +3909,7 @@ mod tests {
     fn a_written_value_goes_without_the_blanks_around_it() {
         let under = |value: &str| {
             sent_under(
-                vec![rewriting(
+                vec![entry_with(
                     vec![rewrite(&[("x-team", Some(value))])],
                     vec![sets(&[("x-key", value)])],
                 )],
@@ -3959,7 +3966,7 @@ mod tests {
                 )]))
             });
         let result = sent_under(
-            vec![rewriting(
+            vec![entry_with(
                 vec![rewrite(&[("x-tenant", Some("acme"))])],
                 vec![credential],
             )],
@@ -3992,7 +3999,7 @@ mod tests {
                 .boxed_unsync(),
             connection: Connection::default(),
         };
-        let filtered = without_secrets(
+        let response = without_secrets(
             response,
             &[
                 crate::egress::Secret::new("Bearer s3cret"),
@@ -4000,7 +4007,7 @@ mod tests {
             ],
         );
         assert_eq!(
-            filtered.head.headers,
+            response.head.headers,
             vec![
                 ("x-echo".to_string(), b"kobako-token".to_vec()),
                 ("content-type".to_string(), b"text/plain".to_vec()),
@@ -4027,9 +4034,9 @@ mod tests {
         let exchange = net
             .send(&prepare_creds(&[], None), request)
             .expect("an endpoint names the authority");
-        let failed = settled(&exchange).err();
+        let error = wait_for_head(&exchange).err();
         assert_eq!(
-            (wrote, failed, body.is_drained(), body.write(b"more")),
+            (wrote, error, body.is_drained(), body.write(b"more")),
             (
                 Ok(5),
                 Some(HttpError::Internal),
@@ -4047,10 +4054,10 @@ mod tests {
         let read = body
             .finished_bytes()
             .expect("a body built whole is finished");
-        let mut streamed = Box::pin(StreamedBody(body.clone()));
-        let (hint, ended) = (streamed.size_hint().exact(), streamed.is_end_stream());
+        let mut stream = Box::pin(StreamedBody(body.clone()));
+        let (hint, ended) = (stream.size_hint().exact(), stream.is_end_stream());
         let mut cx = Context::from_waker(Waker::noop());
-        let data = match streamed.as_mut().poll_frame(&mut cx) {
+        let data = match stream.as_mut().poll_frame(&mut cx) {
             Poll::Ready(Some(Ok(frame))) => frame.into_data().ok(),
             _ => None,
         };
@@ -4180,18 +4187,18 @@ mod tests {
     // @behavior NW-256
     #[test]
     fn one_look_at_a_request_reads_its_connection_at_most_128_times() {
-        const SENT: usize = 16 * 1024;
+        const SENT_LEN: usize = 16 * 1024;
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         let (start_tx, start_rx) = std::sync::mpsc::channel::<()>();
         let (done_tx, done_rx) = std::sync::mpsc::channel::<()>();
         let peer = thread::spawn(move || {
             let (mut stream, _) = listener.accept().unwrap();
-            let informational = b"HTTP/1.1 102 Processing\r\n\r\n".repeat(SENT);
+            let informational = b"HTTP/1.1 102 Processing\r\n\r\n".repeat(SENT_LEN);
             // Sent once the request connected, so no look before the
             // measured ones reads it.
             let _ = start_rx.recv_timeout(Duration::from_secs(10));
-            stream.write_all(&informational[..SENT]).unwrap();
+            stream.write_all(&informational[..SENT_LEN]).unwrap();
             let _ = done_rx.recv_timeout(Duration::from_secs(10));
         });
         let mut entry = Builder::default();
@@ -4220,7 +4227,7 @@ mod tests {
         // stays readable for each look that follows.
         let upstreams = net.tcp_sockets().to_vec();
         crate::sched::testing::wait_until("the reactor queueing every byte the peer sent", || {
-            upstreams.iter().any(|upstream| upstream.unread() == SENT)
+            upstreams.iter().any(|upstream| upstream.inq() == SENT_LEN)
         });
         let (mut most, mut last) = (0, reads.load(Ordering::SeqCst));
         let give_up = Instant::now() + crate::sched::testing::MAX_WAIT;
@@ -4232,7 +4239,7 @@ mod tests {
                 let now = reads.load(Ordering::SeqCst);
                 most = most.max(now - last);
                 last = now;
-                (now >= SENT).then_some(())
+                (now >= SENT_LEN).then_some(())
             },
         );
         let _ = done_tx.send(());
@@ -4242,7 +4249,7 @@ mod tests {
             (Ok(Some(())), 128),
             "a request whose connection holds 16 KiB read a byte at a time must read at most 128 \
              times in each look, and wake its own wait until every byte is read, got {} of \
-             {SENT} bytes",
+             {SENT_LEN} bytes",
             reads.load(Ordering::SeqCst)
         );
     }
@@ -4277,7 +4284,7 @@ mod tests {
     // @behavior NW-256
     #[test]
     fn a_wait_for_room_in_a_request_body_wakes_to_the_look_its_budget_cut_short() {
-        const SENT: usize = 1024;
+        const SENT_LEN: usize = 1024;
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         let (start_tx, start_rx) = std::sync::mpsc::channel::<()>();
@@ -4286,7 +4293,7 @@ mod tests {
             let (mut stream, _) = listener.accept().unwrap();
             // Sent once the body is full, so no look before the wait reads it.
             let _ = start_rx.recv_timeout(Duration::from_secs(10));
-            stream.write_all(&[b'x'; SENT]).unwrap();
+            stream.write_all(&[b'x'; SENT_LEN]).unwrap();
             let _ = done_rx.recv_timeout(Duration::from_secs(10));
         });
         let mut entry = Builder::default();
@@ -4296,7 +4303,7 @@ mod tests {
                 .with_addresses(vec![crate::egress::Addresses::Local]),
         );
         let egress = Egress::new("web", Arc::new(entry)).unwrap();
-        let seam = Arc::new(ReadsThenTakesTheBody(SENT));
+        let seam = Arc::new(ReadsThenTakesTheBody(SENT_LEN));
         let net = Invocation::for_egress(&egress, Arc::new(HostInet), seam);
         let body = RequestBody::new();
         let mut request = greeting_request(&format!("127.0.0.1:{port}"));
@@ -4317,7 +4324,7 @@ mod tests {
         let _ = start_tx.send(());
         let upstreams = net.tcp_sockets().to_vec();
         crate::sched::testing::wait_until("the reactor queueing every byte the peer sent", || {
-            upstreams.iter().any(|upstream| upstream.unread() == SENT)
+            upstreams.iter().any(|upstream| upstream.inq() == SENT_LEN)
         });
         let file = body.alloc_file(&creds);
         let give_up = Instant::now() + crate::sched::testing::MAX_WAIT;
@@ -4330,7 +4337,7 @@ mod tests {
         assert_eq!(
             room,
             Ok(Some(())),
-            "a guest waiting for room in a full request body, whose seam reads {SENT} queued \
+            "a guest waiting for room in a full request body, whose seam reads {SENT_LEN} queued \
              bytes a byte at a time before it takes the body, must wake to each look its \
              budget cut short until the seam takes the body"
         );
@@ -4339,7 +4346,7 @@ mod tests {
     /// The answer `exchange` settles on, once it settles. Ten seconds is far
     /// past any timeout these tests set, so an exchange still unsettled then
     /// is one no timeout was left to end.
-    fn settled(exchange: &Exchange) -> Result<ResponseHead, HttpError> {
+    fn wait_for_head(exchange: &Exchange) -> Result<ResponseHead, HttpError> {
         let give_up = std::time::Instant::now() + Duration::from_secs(10);
         loop {
             match exchange.response() {
@@ -4367,7 +4374,7 @@ mod tests {
         // Each request's network lives as long as the test: the Invocation's
         // end aborts what it still holds.
         let nets = std::cell::RefCell::new(Vec::new());
-        let timed = |seam: Arc<dyn Outbound>, timeouts: Timeouts| {
+        let send_with = |seam: Arc<dyn Outbound>, timeouts: Timeouts| {
             let mut entry = Builder::default();
             entry.endpoint(
                 Endpoint::new("127.0.0.1", port)
@@ -4385,14 +4392,14 @@ mod tests {
             exchange
         };
         let at_once = Some(Duration::ZERO);
-        let unconnected = timed(
+        let unconnected_exchange = send_with(
             Arc::new(NeverAnswers),
             Timeouts {
                 connect: at_once,
                 ..Timeouts::default()
             },
         );
-        let unanswered = timed(
+        let unanswered_exchange = send_with(
             Arc::new(DialsThenWaits),
             Timeouts {
                 first_byte: at_once,
@@ -4400,13 +4407,13 @@ mod tests {
             },
         );
         let start = Instant::now();
-        let unset = timed(Arc::new(NeverAnswers), Timeouts::default());
+        let unset = send_with(Arc::new(NeverAnswers), Timeouts::default());
         let unset_bound = unset
             .deadline()
             .map(|at| at.saturating_duration_since(start).as_secs());
-        let unset_head = timed(Arc::new(DialsThenWaits), Timeouts::default());
+        let unset_head = send_with(Arc::new(DialsThenWaits), Timeouts::default());
         let give_up = Instant::now() + Duration::from_secs(10);
-        let connected = loop {
+        let connected_at = loop {
             // Each look moves the request on, as its guest's poll does.
             let _ = unset_head.response();
             match unset_head.connected_at.get() {
@@ -4422,11 +4429,11 @@ mod tests {
         };
         let unset_head_bound = unset_head
             .deadline()
-            .map(|at| at.saturating_duration_since(connected).as_secs());
+            .map(|at| at.saturating_duration_since(connected_at).as_secs());
         assert_eq!(
             (
-                settled(&unconnected).err(),
-                settled(&unanswered).err(),
+                wait_for_head(&unconnected_exchange).err(),
+                wait_for_head(&unanswered_exchange).err(),
                 unset_bound,
                 unset.response(),
                 unset_head_bound,
@@ -4503,7 +4510,7 @@ mod tests {
         exchange: Arc<Exchange>,
         body: Arc<RequestBody>,
         peer: std::net::TcpStream,
-        received: Vec<u8>,
+        received_bytes: Vec<u8>,
         net: Invocation,
     }
 
@@ -4564,7 +4571,7 @@ mod tests {
                 exchange,
                 body,
                 peer,
-                received: Vec::new(),
+                received_bytes: Vec::new(),
                 net,
             }
         }
@@ -4573,7 +4580,7 @@ mod tests {
         fn read_a_page(&mut self) {
             let mut page = [0; 4096];
             if let Ok(n) = self.peer.read(&mut page) {
-                self.received.extend_from_slice(&page[..n]);
+                self.received_bytes.extend_from_slice(&page[..n]);
             }
         }
 
@@ -4617,8 +4624,11 @@ mod tests {
             self.exchange.release();
             drop(self.net);
             self.peer.set_nonblocking(false).unwrap();
-            let _ = self.peer.read_to_end(&mut self.received);
-            self.received.iter().filter(|&&byte| byte == b'x').count()
+            let _ = self.peer.read_to_end(&mut self.received_bytes);
+            self.received_bytes
+                .iter()
+                .filter(|&&byte| byte == b'x')
+                .count()
         }
     }
 
@@ -4782,7 +4792,7 @@ mod tests {
         let exchange = net
             .send(&cred, request)
             .expect("the endpoint names the authority");
-        let head = settled(&exchange).map(|head| head.status);
+        let head = wait_for_head(&exchange).map(|head| head.status);
         let mut buf = [0; 8];
         let read = exchange.read(&mut buf);
         let readable = exchange.alloc_body_file(&cred).poll(None) == PollMask::IN;
@@ -4791,7 +4801,7 @@ mod tests {
         let unset = net
             .send(&cred, greeting_request(&format!("127.0.0.1:{port}")))
             .expect("the endpoint names the authority");
-        let unset_head = settled(&unset).map(|head| head.status);
+        let unset_head = wait_for_head(&unset).map(|head| head.status);
         let unset_bound = unset
             .deadline()
             .map(|at| at.saturating_duration_since(start).as_secs());
@@ -4837,7 +4847,7 @@ mod tests {
                 greeting_request(&format!("127.0.0.1:{port}")),
             )
             .expect("the endpoint names the authority");
-        let head = settled(&exchange).map(|head| head.status);
+        let head = wait_for_head(&exchange).map(|head| head.status);
         let mut buf = [0; 8];
         let give_up = Instant::now() + Duration::from_secs(10);
         let part = loop {
@@ -4850,9 +4860,9 @@ mod tests {
         };
         // The guest is busy with the part, looking at nothing.
         thread::sleep(Duration::from_millis(5));
-        let looked = Instant::now();
+        let start = Instant::now();
         let next = exchange.read(&mut buf);
-        let looked_by = Instant::now();
+        let end = Instant::now();
         thread::sleep(Duration::from_millis(5));
         let due = exchange.deadline().expect("the guest waits for a part");
         exchange.release();
@@ -4863,7 +4873,7 @@ mod tests {
             "a body whose server holds its rest back must read the part that came, then nothing yet"
         );
         assert!(
-            (looked + DEFAULT_TIMEOUT..=looked_by + DEFAULT_TIMEOUT).contains(&due),
+            (start + DEFAULT_TIMEOUT..=end + DEFAULT_TIMEOUT).contains(&due),
             "the timeout between a body's parts must run from the guest's first look that found \
              nothing, neither from the part before it nor from a later look"
         );

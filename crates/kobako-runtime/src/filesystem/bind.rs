@@ -2052,9 +2052,9 @@ mod tests {
         let path = std::ffi::CString::new(host.0.as_os_str().as_encoded_bytes())
             .expect("the host path holds no NUL");
         // SAFETY: `path` is NUL-terminated and outlives the call.
-        let added =
+        let wd =
             unsafe { libc::inotify_add_watch(watch.as_raw_fd(), path.as_ptr(), libc::IN_OPEN) };
-        assert!(added >= 0, "the host directory must be watched");
+        assert!(wd >= 0, "the host directory must be watched");
         let read = OpenHow {
             read: true,
             ..OpenHow::default()
@@ -2062,10 +2062,9 @@ mod tests {
         let err = open_in(&dir, "pipe", &read, false).err();
         let mut events = [0u8; 256];
         // SAFETY: `events` is writable for its whole length.
-        let reported =
-            unsafe { libc::read(watch.as_raw_fd(), events.as_mut_ptr().cast(), events.len()) };
+        let n = unsafe { libc::read(watch.as_raw_fd(), events.as_mut_ptr().cast(), events.len()) };
         assert_eq!(
-            (err, reported),
+            (err, n),
             (Some(Errno::PermissionDenied), -1),
             "a FIFO a Bind is asked to open must be refused as permission denied with no open \
              of it reported to a watch on its host directory"
@@ -2078,7 +2077,7 @@ mod tests {
     fn a_directory_reports_a_fifo_as_one() {
         let host = make_fifo_host("fifo-type");
         let directory = bind_host(&host.0);
-        let listed: Vec<_> = directory
+        let entry_types: Vec<_> = directory
             .iterate_dir()
             .expect("the directory must list")
             .into_iter()
@@ -2087,7 +2086,7 @@ mod tests {
         assert_eq!(
             (
                 directory.vfs_lstat("pipe").map(|stat| stat.file_type),
-                listed
+                entry_types
             ),
             (Ok(FileType::Fifo), vec![FileType::Fifo]),
             "a FIFO beneath a Bind, looked up and listed through the VFS, must answer a FIFO"
@@ -2228,7 +2227,7 @@ mod tests {
     fn a_directory_answers_a_host_failure_as_the_error_naming_it() {
         let host = HostDir::new("directory-names");
         let directory = bind_host(&host.0);
-        let created = directory.open_or_create(
+        let result = directory.open_or_create(
             &"x".repeat(300),
             &OpenHow {
                 write: true,
@@ -2236,7 +2235,7 @@ mod tests {
             },
         );
         assert_eq!(
-            created.map(drop),
+            result.map(drop),
             Err(Errno::InvalidFilename),
             "a name past the host's limit created through Bind::open must fail as \
              InvalidFilename, not as an unnamed failure"
@@ -2417,9 +2416,9 @@ mod tests {
         deepest
             .write("key", "x")
             .expect("the host file must be written");
-        let reached = walk::walk(&top, &names).map(|dir| dir.exists("key"));
+        let result = walk::walk(&top, &names).map(|dir| dir.exists("key"));
         assert_eq!(
-            reached.ok(),
+            result.ok(),
             Some(true),
             "a Bind's walk to a directory 6000 bytes beneath the one it holds must reach it, past \
              what the host takes in one call"
@@ -2540,13 +2539,13 @@ mod tests {
         )
         .expect("/data is a guest path");
         let root = crate::vfs::Path::root(mount.mnt());
-        let renamed = crate::vfs::filename_renameat2(&Arc::default(), &root, "a", &root, "A");
-        let stored: Vec<_> = fs::read_dir(&host.0)
+        let result = crate::vfs::filename_renameat2(&Arc::default(), &root, "a", &root, "A");
+        let names: Vec<_> = fs::read_dir(&host.0)
             .expect("the host directory must list")
             .map(|entry| entry.expect("the entry must read").file_name())
             .collect();
         assert_eq!(
-            (renamed, stored),
+            (result, names),
             (Ok(()), vec![std::ffi::OsString::from("a")]),
             "a rename of `a` to `A` on a Bind of a host that folds case must succeed and leave \
              `a` spelled as it was, since both spellings name one entry"
@@ -2702,7 +2701,7 @@ mod tests {
         fs::write(host.0.join("target"), "hello").expect("the host file must be written");
         crate::filesystem::testing::symlink("target", host.0.join("link"));
         let directory = bind_host(&host.0);
-        let listed = directory
+        let entry_type = directory
             .iterate_dir()
             .expect("the host directory must list")
             .into_iter()
@@ -2711,7 +2710,7 @@ mod tests {
         assert_eq!(
             (
                 directory.vfs_lstat("link").map(|stat| stat.file_type),
-                listed
+                entry_type
             ),
             (Ok(FileType::Symlink), Some(FileType::Symlink)),
             "a host link beneath a Bind, looked up through vfs_lstat and listed through \
@@ -2910,11 +2909,11 @@ mod tests {
         fs::create_dir(host.0.join("dir")).expect("the host directory must be made");
         let expected = host_identity(&host.0.join("dir"));
         let directory = bind_host(&host.0);
-        let reported = directory
+        let stat = directory
             .vfs_lstat("dir")
             .expect("the directory must stand");
         assert_eq!(
-            (reported.dev, reported.ino),
+            (stat.dev, stat.ino),
             expected,
             "a host directory beneath a Bind looked up through vfs_lstat must carry the device \
              and inode numbers the host reports"

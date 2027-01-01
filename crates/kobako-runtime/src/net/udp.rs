@@ -681,7 +681,7 @@ mod tests {
     fn a_udp_shutdown_keeps_reads_nonblocking_and_refuses_sends_as_linux() {
         let peer = UdpSocket::bind("127.0.0.1:0").unwrap();
         let sock = connected_socket(peer.local_addr().unwrap());
-        let unconnected = UdpSock::new();
+        let unconnected_sock = UdpSock::new();
         let before = sock.recvmsg(&mut [0; 4]);
         sock.shutdown(Shutdown::Read)
             .expect("a connected socket shuts down");
@@ -698,7 +698,7 @@ mod tests {
                 read,
                 result,
                 sock.poll(None).contains(PollMask::HUP),
-                unconnected.shutdown(Shutdown::Both)
+                unconnected_sock.shutdown(Shutdown::Both)
             ),
             (
                 Err(Errno::WouldBlock),
@@ -735,12 +735,12 @@ mod tests {
     fn a_failure_answers_before_the_datagram_it_holds() {
         let (sock, _peer) = readable_socket();
         sock.state().inet.err = Some(Errno::ConnectionRefused);
-        let polled = sock.poll(None);
+        let mask = sock.poll(None);
         let mut buf = [0; 8];
         let first = sock.recvmsg(&mut buf);
         let second = sock.recvmsg(&mut buf).map(|(n, _)| buf[..n].to_vec());
         assert_eq!(
-            (polled, first, second),
+            (mask, first, second),
             (
                 PollMask::IN | PollMask::OUT | PollMask::ERR,
                 Err(Errno::ConnectionRefused),
@@ -898,7 +898,7 @@ mod tests {
         peer.send_to(b"whole", local).unwrap();
         wait_until_queued(&sock);
         sock.pump(&mut sock.state());
-        let queued = sock.state().receive_queue[0].0.as_ptr();
+        let ptr = sock.state().receive_queue[0].0.as_ptr();
         let mut read = None;
         sock.read_skb(&mut |datagram, from| {
             read = Some((datagram.as_ptr(), datagram, from));
@@ -908,7 +908,7 @@ mod tests {
         assert_eq!(
             (read, sock.state().rmem_alloc),
             (
-                Some((queued, b"whole".to_vec(), peer.local_addr().unwrap())),
+                Some((ptr, b"whole".to_vec(), peer.local_addr().unwrap())),
                 0
             ),
             "a UDP datagram through read_skb must be the one its queue held, handed over with \
@@ -934,16 +934,16 @@ mod tests {
             "the two datagrams must reach the socket's queue"
         );
         let mut read = 0;
-        let mut aborting = None;
+        let mut aborter = None;
         let batch = sock.read_skb(&mut |_, _| {
             read += 1;
-            aborting.get_or_insert_with(|| {
+            aborter.get_or_insert_with(|| {
                 let sock = sock.clone();
                 std::thread::spawn(move || sock.abort())
             });
             ControlFlow::Continue(())
         });
-        aborting
+        aborter
             .expect("a datagram was read")
             .join()
             .expect("the abort returns");
@@ -1054,10 +1054,10 @@ mod tests {
         second
             .set_read_timeout(Some(Duration::from_secs(5)))
             .unwrap();
-        let heard = second.recv_from(&mut [0; 8]).map(|(n, _)| n).ok();
+        let recv_len = second.recv_from(&mut [0; 8]).map(|(n, _)| n).ok();
         sock.release();
         assert_eq!(
-            (again, result.is_ok(), heard, mock.dialed_addresses()),
+            (again, result.is_ok(), recv_len, mock.dialed_addresses()),
             (Ok(()), true, Some(4), vec![to_first, to_second]),
             "a UDP socket under a Mock, connected again to an IPv4 address its route sends to an \
              IPv6 peer, must connect and reach that peer, as a fresh socket of the routed \
@@ -1129,15 +1129,15 @@ mod tests {
         };
         let budget = ConnectionBudget::new(None);
         let once = sock.dial(&stack, at(&first), at(&first), &cap, &budget);
-        let first_heard = heard_by(&first);
+        let first_port = heard_by(&first);
         let again = sock.dial(&stack, at(&second), at(&second), &cap, &budget);
-        let second_heard = heard_by(&second);
+        let second_port = heard_by(&second);
         sock.release();
         assert_eq!(
             (
                 once,
                 again,
-                first_heard.is_some() && first_heard == second_heard
+                first_port.is_some() && first_port == second_port
             ),
             (Ok(()), Ok(()), true),
             "a UDP socket's connect to a second peer under a cap of one must keep the charge the \
@@ -1212,18 +1212,18 @@ mod tests {
         let stack: Arc<dyn Stack> = Arc::new(RefusesRepoint);
         let (cap, budget) = (OpenConnections::new(Some(1)), ConnectionBudget::new(None));
         let sock = UdpSock::new();
-        let heard = peers.each_ref().map(|peer| {
+        let results = peers.each_ref().map(|peer| {
             let at = peer.local_addr().unwrap();
-            let dialed = sock.dial(&stack, at, at, &cap, &budget);
+            let result = sock.dial(&stack, at, at, &cap, &budget);
             wait_for(|table| sock.poll(table), PollMask::OUT);
             let sent = sock.sendmsg(b"ping").is_ok();
             peer.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
-            let heard = peer.recv_from(&mut [0; 8]).map(|(n, _)| n).ok();
-            (dialed, sent, heard)
+            let recv_len = peer.recv_from(&mut [0; 8]).map(|(n, _)| n).ok();
+            (result, sent, recv_len)
         });
         sock.release();
         assert_eq!(
-            heard,
+            results,
             [(); 2].map(|()| (Ok(()), true, Some(4))),
             "a UDP socket's connect to a second peer the host cannot repoint its socket at must \
              succeed and reach that peer, still within a cap of one connection"
@@ -1237,8 +1237,8 @@ mod tests {
         let sock = connected_socket(peer.local_addr().unwrap());
         wait_for(|table| sock.poll(table), PollMask::OUT);
         sock.sendmsg(b"ping").unwrap();
-        let mut heard = [0; 16];
-        let (n, from) = peer.recv_from(&mut heard).unwrap();
+        let mut request = [0; 16];
+        let (n, from) = peer.recv_from(&mut request).unwrap();
         peer.send_to(b"PONG", from).unwrap();
         wait_for(|table| sock.poll(table), PollMask::IN);
         let mut answer = [0; 2];
@@ -1246,7 +1246,7 @@ mod tests {
         let rest = sock.recvmsg(&mut [0; 2]);
         sock.release();
         assert_eq!(
-            (&heard[..n], &answer[..read], rest),
+            (&request[..n], &answer[..read], rest),
             (&b"ping"[..], &b"PO"[..], Err(Errno::WouldBlock)),
             "a UDP socket must send a datagram to its peer and read one back per read, cut to the \
              buffer, with the rest of it gone"

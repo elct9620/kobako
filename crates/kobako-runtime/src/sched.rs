@@ -749,11 +749,11 @@ pub(crate) mod testing {
         }
     }
 
-    /// Wait until `arrived`, sleeping a millisecond between looks so the thread
+    /// Wait until `holds`, sleeping a millisecond between looks so the thread
     /// awaited has the CPU, and fail the test with `what` past `MAX_WAIT`.
-    pub(crate) fn wait_until(what: &str, mut arrived: impl FnMut() -> bool) {
+    pub(crate) fn wait_until(what: &str, mut holds: impl FnMut() -> bool) {
         let start = Instant::now();
-        while !arrived() {
+        while !holds() {
             assert!(
                 start.elapsed() < MAX_WAIT,
                 "{what} did not happen within {MAX_WAIT:?}"
@@ -815,7 +815,7 @@ pub(crate) mod testing {
         static COUNTS: RefCell<Option<Arc<AtomicUsize>>> = const { RefCell::new(None) };
         static SIGNALS: RefCell<Option<Arc<AtomicUsize>>> = const { RefCell::new(None) };
         static ON_SIGNAL: PausePoint = const { PausePoint::new() };
-        static NAMED: RefCell<Option<super::Task>> = const { RefCell::new(None) };
+        static NAMED_TASK: RefCell<Option<super::Task>> = const { RefCell::new(None) };
         static WAITS_INTERRUPTIBLE: Cell<bool> = const { Cell::new(false) };
     }
 
@@ -855,7 +855,7 @@ pub(crate) mod testing {
         }
 
         fn current(&self) -> Option<super::Task> {
-            NAMED.with(|named| named.borrow().clone())
+            NAMED_TASK.with(|task| task.borrow().clone())
         }
     }
 
@@ -863,9 +863,9 @@ pub(crate) mod testing {
     /// this thread carries out.
     pub(crate) fn naming<T>(task: &super::Task, run: impl FnOnce() -> T) -> T {
         PARKER.get_or_init(|| Box::new(CountsWaits));
-        NAMED.with(|named| *named.borrow_mut() = Some(task.clone()));
+        NAMED_TASK.set(Some(task.clone()));
         let answer = run();
-        NAMED.with(|named| *named.borrow_mut() = None);
+        NAMED_TASK.set(None);
         answer
     }
 
@@ -975,18 +975,18 @@ mod tests {
         // The run is placed a minute after its start, so no stall of the test
         // decides either answer: half a minute stands on each side.
         const SINCE_START: Duration = Duration::from_secs(60);
-        let (ran, paused) = run_task(None, Some(SINCE_START / 2), None, || {
+        let (before_pause, after_pause) = run_task(None, Some(SINCE_START / 2), None, || {
             let current = Task::current();
             if let Some((start, _)) = current.state().cpu_timeout.as_mut() {
                 *start -= SINCE_START;
             }
-            let ran = fatal_signal();
+            let before_pause = fatal_signal();
             current.state().pauses.total = SINCE_START;
-            (ran, fatal_signal())
+            (before_pause, fatal_signal())
         })
         .0;
         assert_eq!(
-            (ran, paused, stop_if_fatal()),
+            (before_pause, after_pause, stop_if_fatal()),
             (Some(FatalSignal::CpuTimeout), None, Ok(())),
             "a run a minute old under a cpu timeout of half a minute must be to stop, go on \
              where it paused for that whole minute, and leave the thread's next call running"
@@ -996,12 +996,12 @@ mod tests {
     // @behavior RT-431
     #[test]
     fn a_frontends_answer_for_who_runs_stands_over_the_threads_own() {
-        let named = Task::default();
-        let carried = Task::default();
-        let id = testing::naming(&named, || carried.carry(current));
+        let named_task = Task::default();
+        let carried_task = Task::default();
+        let id = testing::naming(&named_task, || carried_task.carry(current));
         assert_eq!(
-            (id, carried.carry(current)),
-            (named.state().id, carried.state().id),
+            (id, carried_task.carry(current)),
+            (named_task.state().id, carried_task.state().id),
             "a lock asking who runs must read the task the registered Parker names over \
              the one the thread carries, and the carried one once the Parker names none"
         );
@@ -1034,7 +1034,7 @@ mod tests {
     #[test]
     fn a_resume_inside_a_pause_counts_as_running() {
         let start = Instant::now();
-        let mut resumed = Duration::ZERO;
+        let mut resumed_time = Duration::ZERO;
         let (_, pauses) = run_task(None, None, None, || {
             pause(|| {
                 std::thread::sleep(NAP);
@@ -1043,15 +1043,15 @@ mod tests {
                 resume(|| {
                     let at = Instant::now();
                     std::thread::sleep(NAP);
-                    resumed = at.elapsed();
+                    resumed_time = at.elapsed();
                 });
             })
         });
         let elapsed = start.elapsed();
         assert!(
-            pauses.total >= NAP && pauses.total <= elapsed - resumed,
+            pauses.total >= NAP && pauses.total <= elapsed - resumed_time,
             "a run that resumed inside its pause must count only the paused part, \
-             got {:?} of {elapsed:?} with {resumed:?} resumed",
+             got {:?} of {elapsed:?} with {resumed_time:?} resumed",
             pauses.total
         );
     }

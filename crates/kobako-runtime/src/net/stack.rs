@@ -122,20 +122,20 @@ pub(crate) mod testing {
     /// then never answers, counting the queries dropped.
     pub(crate) struct StallsLookups {
         tx: Mutex<mpsc::Sender<()>>,
-        cancelled: Arc<AtomicUsize>,
+        cancellations: Arc<AtomicUsize>,
     }
 
     impl StallsLookups {
         pub(crate) fn new(tx: mpsc::Sender<()>) -> Self {
             Self {
                 tx: Mutex::new(tx),
-                cancelled: Arc::default(),
+                cancellations: Arc::default(),
             }
         }
 
         /// How many queries were dropped unanswered.
-        pub(crate) fn cancelled(&self) -> usize {
-            self.cancelled.load(Ordering::SeqCst)
+        pub(crate) fn cancellations(&self) -> usize {
+            self.cancellations.load(Ordering::SeqCst)
         }
     }
 
@@ -148,7 +148,7 @@ pub(crate) mod testing {
     impl Resolver for StallsLookups {
         fn resolve(&self, _name: &str) -> crate::net::Resolving {
             let _ = self.tx.lock().unwrap().send(());
-            Box::pin(NeverAnswers(self.cancelled.clone()))
+            Box::pin(NeverAnswers(self.cancellations.clone()))
         }
     }
 

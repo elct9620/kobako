@@ -250,7 +250,7 @@ impl OverlayFs {
         };
         old_upperdir.do_rename(old_name, &new_upperdir, new_name, flags)?;
         #[cfg(test)]
-        super::super::testing::landed();
+        super::super::testing::landed_in_upper();
         // The move landed, and a whiteout over nothing changes no answer, so one
         // that cannot go stays, as `ovl_rename` takes no answer from the
         // `ovl_cleanup` that ends it.
@@ -278,12 +278,12 @@ mod tests {
         work.do_mkdir("dir").expect("the directory must be made");
         let dir = work.open_dir("dir").expect("the directory must open");
         let guard = dir.dentry().inode_lock().expect("the lock must be taken");
-        let hidden = fs.cleanup_and_whiteout(&dir, "name");
+        let result = fs.cleanup_and_whiteout(&dir, "name");
         drop(guard);
         let left = work.entries().expect("the workdir must list");
         let left: Vec<_> = left.into_iter().map(|entry| entry.name).collect();
         assert_eq!(
-            (hidden.is_err(), left),
+            (result.is_err(), left),
             (true, vec!["dir".to_string()]),
             "a removal through an Overlay whose directory cannot be asked must fail and leave \
              nothing it built in the upper"

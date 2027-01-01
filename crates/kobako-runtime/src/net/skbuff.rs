@@ -123,14 +123,9 @@ mod tests {
         queue.push(&bytes[..5000]);
         queue.push(&bytes[5000..]);
         let mut buf = [0; 7000];
-        let copied = queue.read_into(&mut buf);
+        let n = queue.read_into(&mut buf);
         assert_eq!(
-            (
-                &buf[..copied],
-                queue.len(),
-                queue.buffers.len(),
-                queue.front()
-            ),
+            (&buf[..n], queue.len(), queue.buffers.len(), queue.front()),
             (&bytes[..7000], 3000, 1, &bytes[7000..]),
             "a queue of two 5000-byte buffers read 7000 bytes into must answer them in order, \
              keep only the buffer still partly unread, and answer its rest first"
@@ -151,28 +146,29 @@ mod tests {
                 push(&mut queue, chunk);
                 rest = left;
             }
-            let spent = queue
+            let size = queue
                 .buffers
                 .iter()
                 .map(|buffer| buffer.capacity() + size_of::<Vec<u8>>())
                 .sum::<usize>();
             let mut read = vec![0; bytes.len()];
             let whole = queue.read_into(&mut read) == bytes.len() && read == bytes;
-            (whole, spent)
+            (whole, size)
         };
-        let linked: fn(&mut SkBuffHead, &[u8]) = |queue, bytes| queue.push_buffer(bytes.to_vec());
-        let spent = [
+        let push_buffer: fn(&mut SkBuffHead, &[u8]) =
+            |queue, bytes| queue.push_buffer(bytes.to_vec());
+        let results = [
             spent_by(SkBuffHead::push, &[1]),
             spent_by(SkBuffHead::push, &[1, MAX_JOINED_BUFFER]),
             spent_by(SkBuffHead::push, &[3, 2100]),
-            spent_by(linked, &[1]),
+            spent_by(push_buffer, &[1]),
         ];
         assert!(
-            spent
+            results
                 .iter()
-                .all(|&(whole, spent)| whole && spent < bytes.len() + 4096),
+                .all(|&(whole, size)| whole && size < bytes.len() + 4096),
             "64 KiB queued a byte at a time, or a few bytes between larger pushes, must read \
-             back whole and in order and spend under 4 KiB beside its bytes; got {spent:?}"
+             back whole and in order and spend under 4 KiB beside its bytes; got {results:?}"
         );
     }
 }
