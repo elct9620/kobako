@@ -46,7 +46,7 @@ impl OverlayFs {
             entries: Vec::new(),
             upper_whiteouts: false,
         };
-        let mut seen: HashSet<String> = HashSet::new();
+        let mut name_set: HashSet<String> = HashSet::new();
         let mut above = ListedNames::default();
         for (index, dir) in level.iter().enumerate() {
             let Some(dir) = dir else { continue };
@@ -57,7 +57,7 @@ impl OverlayFs {
                 // reads `DT_CHR` before asking.
                 let whiteout = entry.file_type == FileType::Chrdev && dir.is_whiteout(&entry.name);
                 merged.upper_whiteouts |= whiteout && index == UPPER;
-                if !seen.insert(entry.name.clone()) || whiteout {
+                if !name_set.insert(entry.name.clone()) || whiteout {
                     continue;
                 }
                 if !above.may_answer_for(&entry.name) || self.shows(level, index, &entry.name)? {

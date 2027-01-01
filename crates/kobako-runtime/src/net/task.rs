@@ -113,8 +113,8 @@ impl Task {
     pub(crate) fn poll(&self) {
         let mut future = self.future();
         self.budget.renew();
-        let ended = future.as_mut().is_some_and(|running| {
-            running
+        let ended = future.as_mut().is_some_and(|future| {
+            future
                 .as_mut()
                 .poll(&mut Context::from_waker(&self.waker))
                 .is_ready()

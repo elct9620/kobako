@@ -133,7 +133,7 @@ impl Fields {
     /// and the list keeps within `MAX_FIELD_SIZE`; no values removes them.
     pub fn set(&self, name: &str, values: Vec<Vec<u8>>) -> Result<(), FieldError> {
         let name = to_field_name(name)?;
-        let added = values
+        let pairs = values
             .into_iter()
             .map(|value| Ok((name.clone(), to_field_value(value)?)))
             .collect::<Result<Vec<_>, FieldError>>()?;
@@ -144,7 +144,7 @@ impl Fields {
             .filter(|(entry, _)| *entry != name)
             .cloned()
             .collect::<Vec<_>>();
-        entries.extend(added);
+        entries.extend(pairs);
         let room = total_room_of(&entries);
         if room > MAX_FIELD_SIZE {
             return Err(FieldError::TooLarge);
@@ -826,10 +826,10 @@ impl Exchange {
         let _ = request.body.exchange.set(Arc::downgrade(&exchange));
         // The body closes with the task however it ends, since a request that
         // failed before its connection opened never streamed it.
-        let streamed = StreamedBody(request.body.clone());
+        let body = StreamedBody(request.body.clone());
         let response = seam.send_request(request, connector);
         let work = async move {
-            let _streamed = streamed;
+            let _body = body;
             match response.await {
                 Ok(response) => {
                     {
@@ -1352,13 +1352,15 @@ where
         .await
         .map_err(|err| HttpError::from_hyper(&err))?;
     let failure = Arc::new(OnceLock::new());
-    let failed = failure.clone();
     let mut connection = Connection {
-        task: Some(Box::pin(async move {
-            if let Err(err) = connection.await
-                && let Some(code) = HttpError::from_connection_under(&err)
-            {
-                let _ = failed.set(code);
+        task: Some(Box::pin({
+            let failure = failure.clone();
+            async move {
+                if let Err(err) = connection.await
+                    && let Some(code) = HttpError::from_connection_under(&err)
+                {
+                    let _ = failure.set(code);
+                }
             }
         })),
         eof,
@@ -1501,18 +1503,18 @@ impl<T: AsyncRead + AsyncWrite + Unpin> hyper::rt::Read for HyperIo<T> {
         if this.pending_eof.is_none() {
             // SAFETY: `ReadBuf` only writes initialized bytes into the cursor's
             // spare capacity, and `advance` counts no more than it wrote.
-            let filled = unsafe {
+            let result = unsafe {
                 let mut read = ReadBuf::uninit(buf.as_mut());
                 let answer = ready!(Pin::new(&mut this.stream).poll_read(cx, &mut read));
                 answer.map(|()| read.filled().len())
             };
-            match filled {
+            match result {
                 Ok(0) => this.pending_eof = Some(Ok(())),
                 Err(err) if err.kind() == io::ErrorKind::UnexpectedEof => {
                     this.pending_eof = Some(Err(io::Error::new(err.kind(), MissingCloseNotify)));
                 }
-                Ok(filled) => {
-                    unsafe { buf.advance(filled) };
+                Ok(n) => {
+                    unsafe { buf.advance(n) };
                     return Poll::Ready(Ok(()));
                 }
                 Err(err) => return Poll::Ready(Err(err)),
@@ -1633,14 +1635,14 @@ impl HttpError {
     /// so what arrived is not all the server sent.
     fn from_connection_under(err: &hyper::Error) -> Option<Self> {
         let err = std::error::Error::source(err)?.downcast_ref::<io::Error>()?;
-        let carried = err.get_ref()?;
-        if carried.is::<MissingCloseNotify>() {
+        let inner = err.get_ref()?;
+        if inner.is::<MissingCloseNotify>() {
             return Some(Self::TlsProtocol);
         }
-        if carried.is::<rustls::Error>() {
+        if inner.is::<rustls::Error>() {
             return Some(Self::from_tls(err));
         }
-        let CarriedErrno(errno) = carried.downcast_ref()?;
+        let CarriedErrno(errno) = inner.downcast_ref()?;
         Self::from_open_connection(errno)
     }
 

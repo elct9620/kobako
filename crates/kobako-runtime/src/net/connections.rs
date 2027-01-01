@@ -104,7 +104,7 @@ pub(super) fn try_charge_within(
 /// nothing, when any is full, as `pids_try_charge` charges each level up the
 /// hierarchy and cancels those it charged at the first one past its limit.
 pub(super) fn try_charge_each(owners: Vec<Arc<OpenConnections>>) -> Option<ConnectionCharge> {
-    for (charged, owner) in owners.iter().enumerate() {
+    for (index, owner) in owners.iter().enumerate() {
         let limit = *owner.limit.lock().unwrap_or_else(PoisonError::into_inner);
         let fits = owner.count.with(|count| {
             let count = count.get_or_insert(0);
@@ -113,7 +113,7 @@ pub(super) fn try_charge_each(owners: Vec<Arc<OpenConnections>>) -> Option<Conne
             fits
         });
         if !fits {
-            for owner in &owners[..charged] {
+            for owner in &owners[..index] {
                 owner.cancel();
             }
             return None;

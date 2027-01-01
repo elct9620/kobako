@@ -103,8 +103,7 @@ fn payload_of(exit: &SpanExit<'_>) -> Vec<(Key, Value)> {
                 .then(|| (Key::Owned(key.to_owned()), value_of(field)))
         })
         .collect();
-    let skipped = exit.fields.len() - payload.len();
-    let dropped_fields = i64::try_from(skipped)
+    let dropped_fields = i64::try_from(exit.fields.len() - payload.len())
         .unwrap_or(i64::MAX)
         .saturating_add(i64::from(exit.dropped_fields));
     if dropped_fields > 0 {

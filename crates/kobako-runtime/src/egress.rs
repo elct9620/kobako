@@ -562,10 +562,10 @@ fn glob_matches<'a>(pattern: &'a str, path: &'a str, read: fn(&'a str) -> Cow<'a
                 segment += 1;
             }
             _ => match last_any {
-                Some((resume, taken)) => {
-                    last_any = Some((resume, taken + 1));
-                    at = resume;
-                    segment = taken + 1;
+                Some((back_at, back_segment)) => {
+                    last_any = Some((back_at, back_segment + 1));
+                    at = back_at;
+                    segment = back_segment + 1;
                 }
                 None => return false,
             },

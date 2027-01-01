@@ -151,7 +151,7 @@ impl<T: std::os::fd::AsRawFd> CloseOnFork<T> {
 /// Take `fd`'s mark off `fds`.
 #[cfg(unix)]
 fn unmark(fds: &mut Vec<std::os::fd::RawFd>, fd: std::os::fd::RawFd) {
-    if let Some(at) = fds.iter().position(|&marked| marked == fd) {
+    if let Some(at) = fds.iter().position(|&other| other == fd) {
         fds.swap_remove(at);
     }
 }

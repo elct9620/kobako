@@ -251,10 +251,10 @@ mod tests {
         }
 
         let mut reach = Reach::default();
-        let mut seen = std::collections::HashSet::new();
+        let mut index_set = std::collections::HashSet::new();
         let mut pending = vec![start.unwrap_or_else(|| panic!("the module exports {name}"))];
         while let Some(index) = pending.pop() {
-            if !seen.insert(index) {
+            if !index_set.insert(index) {
                 continue;
             }
             match imports.get(index as usize) {

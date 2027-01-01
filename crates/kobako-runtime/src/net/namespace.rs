@@ -43,7 +43,7 @@ impl Translations {
     ) -> impl Iterator<Item = (u32, IpAddr)> + 'a {
         (0u32..)
             .zip(&self.entries)
-            .filter(move |(_, (known, _))| known == name)
+            .filter(move |(_, (entry, _))| entry == name)
             .map(|(offset, (_, real))| (offset, *real))
     }
 }
