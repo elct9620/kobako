@@ -125,15 +125,15 @@ mod tests {
         let mut guest = invocation(Profile::Permissive);
         // A byte of host entropy is zero one time in 256, so each source is
         // drawn until it answers non-zero; the constant stream never does.
-        let drawn = (0..64).fold([0u64; 6], |acc, _| {
+        let values = (0..64).fold([0u64; 6], |acc, _| {
             let next = every_entropy_source(&mut guest);
             std::array::from_fn(|i| acc[i] | next[i])
         });
         assert!(
-            drawn.iter().all(|value| *value != 0),
+            values.iter().all(|value| *value != 0),
             "a permissive guest's get-random-bytes, get-random-u64, their insecure pair, and \
              insecure-seed must each be drawn from host entropy, not the constant stream; got \
-             {drawn:?}"
+             {values:?}"
         );
     }
 
@@ -226,11 +226,11 @@ mod tests {
                 .env(ALONE, "1")
                 .output()
                 .expect("the test binary must run again");
-            let printed = String::from_utf8_lossy(&rerun.stdout);
+            let stdout = String::from_utf8_lossy(&rerun.stdout);
             assert!(
-                rerun.status.success() && printed.contains("test result: ok. 1 passed"),
+                rerun.status.success() && stdout.contains("test result: ok. 1 passed"),
                 "a forked child's permissive guest must read an insecure-seed apart from its \
-                 parent's, the rerun alone passing this one test; it printed:\n{printed}{}",
+                 parent's, the rerun alone passing this one test; it printed:\n{stdout}{}",
                 String::from_utf8_lossy(&rerun.stderr)
             );
             return;
@@ -267,12 +267,12 @@ mod tests {
             unsafe { libc::_exit(code) };
         }
         let parent = draw();
-        let mut drawn = [0u8; 16];
+        let mut seed = [0u8; 16];
         let mut status = 0;
         // SAFETY: reading into a buffer this test owns, then reaping the child.
         let read = unsafe {
             libc::close(ends[1]);
-            let read = libc::read(ends[0], drawn.as_mut_ptr().cast(), drawn.len());
+            let read = libc::read(ends[0], seed.as_mut_ptr().cast(), seed.len());
             libc::close(ends[0]);
             libc::waitpid(child, &mut status, 0);
             read
@@ -286,7 +286,7 @@ mod tests {
             "a forked child must build a permissive context and draw its insecure-seed"
         );
         assert_ne!(
-            drawn, parent,
+            seed, parent,
             "a forked child's permissive guest must read an insecure-seed apart from its parent's"
         );
     }

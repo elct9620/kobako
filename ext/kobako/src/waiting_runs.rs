@@ -49,15 +49,15 @@ mod tests {
     #[test]
     fn a_wait_a_forked_child_inherits_takes_nothing_off_the_childs_own_count() {
         let waiting_runs = Arc::default();
-        let inherited = WaitingRunGuard::new(&waiting_runs);
+        let parent_guard = WaitingRunGuard::new(&waiting_runs);
         // SAFETY: the child counts and exits, touching no Ruby.
         let child = unsafe { libc::fork() };
         if child == 0 {
             let _own = WaitingRunGuard::new(&waiting_runs);
-            drop(inherited);
-            let counted = c_int::try_from(waiting_runs.count()).unwrap_or(c_int::MAX);
+            drop(parent_guard);
+            let count = c_int::try_from(waiting_runs.count()).unwrap_or(c_int::MAX);
             // SAFETY: the child exits at once.
-            unsafe { libc::_exit(counted) };
+            unsafe { libc::_exit(count) };
         }
         let mut status: c_int = 0;
         // SAFETY: reaping the child this test forked.

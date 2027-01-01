@@ -318,7 +318,7 @@ mod tests {
     }
 
     /// The Call `message` reaches the host as, marked with `block_given`.
-    fn sent(message: CallMessage, block_given: bool) -> Result<Vec<u8>, DecodeError> {
+    fn call_bytes(message: CallMessage, block_given: bool) -> Result<Vec<u8>, DecodeError> {
         let bytes = message.into_bytes(block_given);
         match crate::envelope::Upcall::decode(&bytes)? {
             crate::envelope::Upcall::Call(call) => {
@@ -342,7 +342,7 @@ mod tests {
                     Ok::<_, EncodeError>(message)
                 })?;
             assert_eq!(
-                sent(message, block_given)?,
+                call_bytes(message, block_given)?,
                 b"\x92\x90\x80",
                 "a payload a guest writes into a CallMessage must reach the host as the Call's \
                  payload"
@@ -364,7 +364,7 @@ mod tests {
                 .clone()
                 .write(|_| Ok::<_, EncodeError>(rewrite.clone()))?;
             assert_eq!(
-                sent(message, false)?,
+                call_bytes(message, false)?,
                 payload,
                 "a CallMessage whose codec returned {rewrite:02x?} must still reach the method it \
                  was made for, since the routing is the transport's to decide"

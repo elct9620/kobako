@@ -315,7 +315,7 @@ fn a_guest_built_against_an_earlier_wasi_0_2_links() {
         .into_store(engine)
         .expect("the Store must open");
     store.set_epoch_deadline(NO_TIMEOUT_EPOCH_DELTA);
-    let drawn = component::linker()
+    let value = component::linker()
         .expect("host imports must link")
         .instantiate(&mut store, &earlier)
         .and_then(|instance| {
@@ -323,9 +323,9 @@ fn a_guest_built_against_an_earlier_wasi_0_2_links() {
                 .get_typed_func::<(), (u64,)>(&mut store, "draw")?
                 .call(&mut store, ())
         })
-        .map(|(drawn,)| drawn);
+        .map(|(value,)| value);
     assert_eq!(
-        drawn.map_err(|err| format!("{err:#}")),
+        value.map_err(|err| format!("{err:#}")),
         Ok(0),
         "a guest importing wasi:random/random@0.2.0 must link to the host's WASI 0.2 and \
          draw a hermetic run's constant stream"
@@ -377,7 +377,7 @@ fn a_guest_links_any_stable_function_of_an_offered_interface() {
         .expect("the Store must open");
     store.set_epoch_deadline(NO_TIMEOUT_EPOCH_DELTA);
     let linker = component::linker().expect("host imports must link");
-    let served = linker
+    let result = linker
         .instantiate(&mut store, &server)
         .map_err(|err| format!("link: {err:#}"))
         .and_then(|instance| {
@@ -389,7 +389,7 @@ fn a_guest_links_any_stable_function_of_an_offered_interface() {
     let unlinked = linker.instantiate(&mut store, &unstable).is_err();
     assert_eq!(
         (
-            served.is_err_and(|err| !err.starts_with("link: ")
+            result.is_err_and(|err| !err.starts_with("link: ")
                 && err.contains("does not offer outgoing-response")),
             unlinked,
         ),

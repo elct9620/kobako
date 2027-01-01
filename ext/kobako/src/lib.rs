@@ -151,25 +151,25 @@ mod tests {
     /// pending, which is run afterwards so it ends with the `Thread`.
     fn wraps_with_an_interrupt_pending(ruby: &Ruby) -> bool {
         testing::leave_the_gvl();
-        let wrapped = catch_unwind(AssertUnwindSafe(|| {
+        let result = catch_unwind(AssertUnwindSafe(|| {
             ruby.obj_wrap(Probe);
         }));
         let _ = ruby.thread_check_ints();
-        wrapped.is_ok()
+        result.is_ok()
     }
 
     #[ruby_test]
     fn a_wrapped_object_is_made_with_an_interrupt_pending() {
         let ruby = Ruby::get().unwrap();
         define_wrapped::<Probe>(&ruby, testing::kobako(&ruby), "Probe").unwrap();
-        let wrapped = testing::interrupted_at(
+        let result = testing::interrupted_at(
             &ruby,
             &testing::OUTSIDE_THE_GVL,
             wraps_with_an_interrupt_pending,
         )
         .and_then(bool::try_convert);
         assert_eq!(
-            wrapped.ok(),
+            result.ok(),
             Some(true),
             "the first object of a class defined through define_wrapped must wrap on a Thread \
              holding a pending Thread#raise, with no Ruby call left to raise it"

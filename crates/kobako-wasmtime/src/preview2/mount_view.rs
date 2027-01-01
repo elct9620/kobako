@@ -350,12 +350,12 @@ fn time(now: bool) -> NewTimestamp {
 }
 
 /// A Mount at `/` over `filesystem`.
-fn mounted(filesystem: Arc<dyn FileSystemType>, access: Access) -> Grant {
+fn root_mount(filesystem: Arc<dyn FileSystemType>, access: Access) -> Grant {
     grant(filesystem, access, None)
 }
 
 /// A Mount at `/` over `filesystem` whose `policy` decides.
-fn judged(
+fn root_mount_with_policy(
     filesystem: Arc<dyn FileSystemType>,
     access: Access,
     policy: Arc<dyn for<'a> Policy<MountRequest<'a>>>,
@@ -382,7 +382,7 @@ fn beneath(host: &LinkedBeneath, overlay: bool) -> Guest {
     } else {
         directory
     };
-    Guest::new(&[mounted(filesystem, Access::ReadWrite)])
+    Guest::new(&[root_mount(filesystem, Access::ReadWrite)])
 }
 
 /// A host directory of its own holding `file.txt` as a link to `target`,
@@ -427,7 +427,7 @@ fn a_guest_holding_a_mount_holds_one_preopen_the_root() {
 // @behavior RT-076
 #[test]
 fn a_guest_reads_a_file_beneath_a_mount() {
-    let mut guest = Guest::new(&[mounted(
+    let mut guest = Guest::new(&[root_mount(
         tmpfs_holding(&[("file.txt", "granted")]),
         Access::Read,
     )]);
@@ -442,7 +442,7 @@ fn a_guest_reads_a_file_beneath_a_mount() {
 #[test]
 fn a_guest_writes_a_file_beneath_a_read_write_mount() {
     let tmpfs = Arc::new(Tmpfs::new());
-    let mut guest = Guest::new(&[mounted(tmpfs.clone(), Access::ReadWrite)]);
+    let mut guest = Guest::new(&[root_mount(tmpfs.clone(), Access::ReadWrite)]);
     assert_eq!(
         guest.write_file("file.txt", b"hello"),
         Ok(5),
@@ -459,7 +459,7 @@ fn a_guest_writes_a_file_beneath_a_read_write_mount() {
 // @behavior RT-079
 #[test]
 fn a_dotdot_at_the_guests_root_stays_there() {
-    let mut guest = Guest::new(&[mounted(
+    let mut guest = Guest::new(&[root_mount(
         tmpfs_holding(&[("file.txt", "granted")]),
         Access::Read,
     )]);
@@ -474,7 +474,7 @@ fn a_dotdot_at_the_guests_root_stays_there() {
 // @behavior RT-080
 #[test]
 fn a_policy_refusing_an_open_answers_access_denied() {
-    let mut guest = Guest::new(&[judged(
+    let mut guest = Guest::new(&[root_mount_with_policy(
         tmpfs_holding(&[("file.txt", "granted")]),
         Access::Read,
         Arc::new(Refuses("/file.txt")),
@@ -490,7 +490,11 @@ fn a_policy_refusing_an_open_answers_access_denied() {
 #[test]
 fn a_policy_cannot_widen_a_mounts_access() {
     let tmpfs = Arc::new(Tmpfs::new());
-    let mut guest = Guest::new(&[judged(tmpfs.clone(), Access::Read, Arc::new(AllowsAll))]);
+    let mut guest = Guest::new(&[root_mount_with_policy(
+        tmpfs.clone(),
+        Access::Read,
+        Arc::new(AllowsAll),
+    )]);
     assert_eq!(
         (
             guest.write_file("file.txt", b"hello"),
@@ -506,7 +510,7 @@ fn a_policy_cannot_widen_a_mounts_access() {
 #[test]
 fn every_invocation_reaches_the_filesystem_its_mount_holds() {
     let tmpfs = Arc::new(Tmpfs::new());
-    let grants = [mounted(tmpfs, Access::ReadWrite)];
+    let grants = [root_mount(tmpfs, Access::ReadWrite)];
     assert_eq!(
         Guest::new(&grants).write_file("file.txt", b"hello"),
         Ok(5),

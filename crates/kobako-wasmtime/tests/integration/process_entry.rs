@@ -36,15 +36,15 @@ fn a_process_reads_its_arguments_and_its_input_and_writes_the_host_apps_pipe() {
             None,
         )
         .expect("the invocation must start");
-    let mut printed = String::new();
+    let mut stdout = String::new();
     drain
-        .read_to_string(&mut printed)
+        .read_to_string(&mut stdout)
         .expect("the guest's output reads to its end");
     let Completion::Outcome(outcome) = snapshot.completion else {
         panic!("the invocation must answer rather than trap");
     };
     assert_eq!(
-        (outcome, printed),
+        (outcome, stdout),
         (Outcome::Ok(vec![0x00].into()), "hello world\n".to_string()),
         "Driver::invoke of Entry::Main must hand the guest its arguments and the Host App's \
          stdin, write its stdout into the Host App's pipe, and answer exit status 0"

@@ -379,14 +379,14 @@ mod tests {
     // @behavior T-402
     #[test]
     fn a_block_failure_let_go_after_a_later_one_names_its_own_yield() {
-        let raised = || {
+        let error_reply = || {
             Ok(YieldReply::Error(ErrorRecord {
                 name: "ArgumentError".into(),
                 message: "bad".into(),
                 backtrace: Vec::new(),
             }))
         };
-        let mut raw = RepliesFromScript::new(vec![raised(), raised()]);
+        let mut raw = RepliesFromScript::new(vec![error_reply(), error_reply()]);
         let mut block = Yielder::new(&mut raw);
         let faults = [(); 2].map(|()| Fault::from(block.call_payload(&[]).unwrap_err()));
 

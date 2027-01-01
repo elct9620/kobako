@@ -239,11 +239,11 @@ mod tests {
     #[test]
     fn an_ok_yield_reply_reads_its_value_where_it_arrived() -> Result<(), DecodeError> {
         let message = vec![tag::OK, 0x2a, 0x2b];
-        let arrived = message.as_ptr();
+        let ptr = message.as_ptr();
         match YieldReply::decode(message)? {
             YieldReply::Ok(value) => assert_eq!(
                 value.as_ptr(),
-                arrived.wrapping_add(1),
+                ptr.wrapping_add(1),
                 "a block's value must be read in the Yield Reply it arrived in, not a copy"
             ),
             other => panic!("expected the ok arm, got {other:?}"),

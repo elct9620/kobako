@@ -68,7 +68,7 @@ fn a_listing_goes_on_over_the_entries_it_began_with() {
     let bind = Arc::new(Bind::new(&dir).expect("the host directory must open"));
     let mut guest = Guest::new(&[grant(bind.clone(), Access::ReadWrite, None)]);
     let root = guest.root();
-    let begun = guest
+    let listing = guest
         .host()
         .read_directory(root.handle())
         .into_answer()
@@ -78,7 +78,7 @@ fn a_listing_goes_on_over_the_entries_it_began_with() {
     let mut gone_on = Vec::new();
     while let Some(entry) = guest
         .host()
-        .read_directory_entry(again(&begun))
+        .read_directory_entry(again(&listing))
         .into_answer()
         .expect("read-directory-entry must answer the guest")
         .expect("the listing must go on")
@@ -106,7 +106,7 @@ fn a_listing_goes_on_over_the_entries_it_began_with() {
 // @behavior RT-301
 #[test]
 fn a_listing_failing_once_it_has_handed_entries_answers_the_error() {
-    let mut guest = Guest::new(&[mounted(Arc::new(FailsPastTheDots), Access::Read)]);
+    let mut guest = Guest::new(&[root_mount(Arc::new(FailsPastTheDots), Access::Read)]);
     let root = guest.root();
     assert_eq!(
         guest.list(root),
@@ -122,13 +122,13 @@ fn a_listing_failing_once_it_has_handed_entries_answers_the_error() {
 // @behavior RT-212
 #[test]
 fn a_listing_refuses_a_name_no_directory_can_hold() {
-    let listed = |bad: &'static str| {
-        let mut guest = Guest::new(&[mounted(Arc::new(ListsNames(bad)), Access::Read)]);
+    let list = |bad: &'static str| {
+        let mut guest = Guest::new(&[root_mount(Arc::new(ListsNames(bad)), Access::Read)]);
         let root = guest.root();
         guest.list(root)
     };
     assert_eq!(
-        (listed("../escape"), listed("")),
+        (list("../escape"), list("")),
         (Err(ErrorCode::Io), Err(ErrorCode::Io)),
         "read-directory through wasi:filesystem of a Filesystem listing `ok` and then a name \
          with a `/` or an empty one must answer io, handing over no name"
@@ -140,7 +140,7 @@ fn a_listing_refuses_a_name_no_directory_can_hold() {
 // @behavior RT-115
 #[test]
 fn a_path_above_the_directory_it_is_opened_beneath_is_refused() {
-    let mut guest = Guest::new(&[mounted(
+    let mut guest = Guest::new(&[root_mount(
         tmpfs_holding(&[("file.txt", "granted"), ("dir/inner.txt", "beneath")]),
         Access::Read,
     )]);
@@ -248,7 +248,7 @@ fn answer_once_moved_away(
     call: impl FnOnce(&mut Guest, Descriptor) -> Result<(), ErrorCode>,
 ) -> Result<(), ErrorCode> {
     let tmpfs = file_and_directory();
-    let mut guest = Guest::new(&[judged(
+    let mut guest = Guest::new(&[root_mount_with_policy(
         tmpfs.clone(),
         Access::ReadWrite,
         Arc::new(AllowsAll),
@@ -329,7 +329,7 @@ fn a_directory_moved_beneath_another_mount_of_its_instance_is_reached_beneath_a_
 fn a_directory_descriptor_holds_its_directory_while_open() {
     let tmpfs = file_and_directory();
     let reuses = Wrap::new(tmpfs.clone(), Arc::new(ReusesInodes::default()));
-    let mut guest = Guest::new(&[judged(
+    let mut guest = Guest::new(&[root_mount_with_policy(
         reuses.clone(),
         Access::ReadWrite,
         Arc::new(AllowsAll),
@@ -352,7 +352,7 @@ fn a_directory_descriptor_holds_its_directory_while_open() {
 /// A guest holding `dir` opened beneath a Mount with a Policy, over a
 /// Filesystem reporting no identity for anything it holds.
 fn guest_holding_dir_without_identity() -> (Guest, Descriptor) {
-    let mut guest = Guest::new(&[judged(
+    let mut guest = Guest::new(&[root_mount_with_policy(
         Wrap::new(file_and_directory(), Arc::new(NamesNoIdentity)),
         Access::ReadWrite,
         Arc::new(AllowsAll),
@@ -395,8 +395,10 @@ fn a_directory_without_an_identity_still_reports_itself_beneath_a_policy() {
 // @behavior RT-190
 #[test]
 fn a_full_table_answers_io_whatever_the_path_names() {
-    let mut guest =
-        Guest::with_open_file_limit(Some(4), &[mounted(file_and_directory(), Access::ReadWrite)]);
+    let mut guest = Guest::with_open_file_limit(
+        Some(4),
+        &[root_mount(file_and_directory(), Access::ReadWrite)],
+    );
     let too_long = "x".repeat(PATH_MAX);
     let answers = ["missing/../file.txt", "", "file.txt\0", too_long.as_str()].map(|path| {
         guest
@@ -419,8 +421,10 @@ fn reopens_beside<S>(
     make: fn(&mut Invocation, Resource<SharedFile>) -> Resource<S>,
     drop: fn(&mut Invocation, Resource<S>) -> wasmtime::Result<()>,
 ) -> [Result<(), ErrorCode>; 2] {
-    let mut guest =
-        Guest::with_open_file_limit(Some(5), &[mounted(file_and_directory(), Access::ReadWrite)]);
+    let mut guest = Guest::with_open_file_limit(
+        Some(5),
+        &[root_mount(file_and_directory(), Access::ReadWrite)],
+    );
     let both = DescriptorFlags::READ | DescriptorFlags::WRITE;
     let file = guest
         .open("file.txt", OpenFlags::empty(), both)
@@ -473,7 +477,7 @@ fn a_file_a_stream_keeps_open_counts_until_the_stream_goes() {
 // @behavior RT-464
 #[test]
 fn a_directory_hands_out_no_read_stream() {
-    let mut guest = Guest::new(&[mounted(file_and_directory(), Access::Read)]);
+    let mut guest = Guest::new(&[root_mount(file_and_directory(), Access::Read)]);
     let root = guest.root();
     let answer = guest
         .host()
@@ -494,7 +498,7 @@ fn a_directory_hands_out_no_read_stream() {
 // @behavior RT-465
 #[test]
 fn a_time_past_what_a_clock_counts_is_invalid() {
-    let mut guest = Guest::new(&[mounted(file_and_directory(), Access::ReadWrite)]);
+    let mut guest = Guest::new(&[root_mount(file_and_directory(), Access::ReadWrite)]);
     let file = guest
         .open("file.txt", OpenFlags::empty(), DescriptorFlags::WRITE)
         .expect("file.txt must open to write");
@@ -527,7 +531,7 @@ fn a_time_past_what_a_clock_counts_is_invalid() {
 #[test]
 fn a_directory_listing_takes_an_open_file() {
     let mut guest =
-        Guest::with_open_file_limit(Some(5), &[mounted(file_and_directory(), Access::Read)]);
+        Guest::with_open_file_limit(Some(5), &[root_mount(file_and_directory(), Access::Read)]);
     let root = guest.root();
     let mut begin = || {
         guest
@@ -539,9 +543,9 @@ fn a_directory_listing_takes_an_open_file() {
     let first = begin().expect("one file is left");
     let past = begin().map(|_| ());
     HostDirectoryEntryStream::drop(guest.host(), first).expect("the listing drops");
-    let freed = guest.list(root).map(|names| names.is_empty());
+    let after_drop = guest.list(root).map(|names| names.is_empty());
     assert_eq!(
-        (past, freed),
+        (past, after_drop),
         (Err(ErrorCode::Io), Ok(false)),
         "read-directory with one file left under the open file limit must take it, answer io, \
          the code wasi:filesystem gives EMFILE, for a second listing, and list again once the \
@@ -594,8 +598,8 @@ fn hashes_once_another_removes_the_file(
     path: &str,
 ) -> [Result<(), ErrorCode>; 2] {
     let tmpfs = file_and_directory();
-    let mut guest = Guest::new(&[mounted(tmpfs.clone(), Access::Read)]);
-    let mut other = Guest::new(&[mounted(tmpfs, Access::ReadWrite)]);
+    let mut guest = Guest::new(&[root_mount(tmpfs.clone(), Access::Read)]);
+    let mut other = Guest::new(&[root_mount(tmpfs, Access::ReadWrite)]);
     let root = guest.root();
     let dir = if in_root {
         root
@@ -613,7 +617,7 @@ fn hashes_once_another_removes_the_file(
 // @behavior RT-467
 #[test]
 fn a_listed_entrys_metadata_hash_comes_from_the_listing_once() {
-    let gone = Err(ErrorCode::NoEntry);
+    let no_entry = Err(ErrorCode::NoEntry);
     assert_eq!(
         [
             hashes_once_another_removes_the_file(true, PathFlags::empty(), "file.txt"),
@@ -621,7 +625,12 @@ fn a_listed_entrys_metadata_hash_comes_from_the_listing_once() {
             hashes_once_another_removes_the_file(true, PathFlags::empty(), "other.txt"),
             hashes_once_another_removes_the_file(false, PathFlags::empty(), "file.txt"),
         ],
-        [[Ok(()), gone], [gone; 2], [gone; 2], [gone; 2]],
+        [
+            [Ok(()), no_entry],
+            [no_entry; 2],
+            [no_entry; 2],
+            [no_entry; 2]
+        ],
         "metadata-hash-at of the name read-directory-entry just handed, removed since by \
          another guest, must answer once from the listing and no-entry after; following links, \
          another name, and another directory must answer no-entry at once"
@@ -631,7 +640,7 @@ fn a_listed_entrys_metadata_hash_comes_from_the_listing_once() {
 // @behavior RT-467
 #[test]
 fn a_guest_reads_its_own_removal_of_a_listed_entry_at_once() {
-    let mut guest = Guest::new(&[mounted(file_and_directory(), Access::ReadWrite)]);
+    let mut guest = Guest::new(&[root_mount(file_and_directory(), Access::ReadWrite)]);
     let root = guest.root();
     list_up_to_the_file(&mut guest, root);
     guest
@@ -648,7 +657,7 @@ fn a_guest_reads_its_own_removal_of_a_listed_entry_at_once() {
 // @behavior RT-429
 #[test]
 fn a_listed_entrys_metadata_hash_is_the_one_a_walk_answers() {
-    let mut guest = Guest::new(&[mounted(file_and_directory(), Access::Read)]);
+    let mut guest = Guest::new(&[root_mount(file_and_directory(), Access::Read)]);
     let root = guest.root();
     let stream = guest
         .host()
@@ -664,7 +673,7 @@ fn a_listed_entrys_metadata_hash_is_the_one_a_walk_answers() {
         .expect("the listing must go on")
         .expect("the root must list an entry")
         .name;
-    let [listed, walked] = [(); 2].map(|()| {
+    let [from_listing, from_walk] = [(); 2].map(|()| {
         guest
             .host()
             .metadata_hash_at(root.handle(), PathFlags::empty(), name.clone())
@@ -673,7 +682,7 @@ fn a_listed_entrys_metadata_hash_is_the_one_a_walk_answers() {
             .map(|hash| (hash.lower, hash.upper))
     });
     assert_eq!(
-        listed, walked,
+        from_listing, from_walk,
         "metadata-hash-at of an entry just listed must answer the hash a walk to it answers, \
          so a guest tells the entry apart by one number"
     );
@@ -700,7 +709,7 @@ fn a_directory_moved_back_to_its_path_is_reached_through_its_descriptor_again() 
 #[test]
 fn a_directory_beneath_a_mount_with_a_policy_does_not_move() {
     let tmpfs = tmpfs_holding(&[("dir/secret", "x")]);
-    let mut guest = Guest::new(&[judged(
+    let mut guest = Guest::new(&[root_mount_with_policy(
         tmpfs.clone(),
         Access::ReadWrite,
         Arc::new(AllowsAll),
@@ -732,8 +741,8 @@ fn a_directory_beneath_a_mount_with_a_policy_does_not_move() {
 #[test]
 fn an_append_lands_after_another_writers_append() {
     let tmpfs = tmpfs_with("file.txt", "granted");
-    let shared = Wrap::new(tmpfs.clone(), Arc::new(AppendsMeanwhile));
-    let mut guest = Guest::new(&[mounted(shared, Access::ReadWrite)]);
+    let filesystem = Wrap::new(tmpfs.clone(), Arc::new(AppendsMeanwhile));
+    let mut guest = Guest::new(&[root_mount(filesystem, Access::ReadWrite)]);
     let file = guest
         .open("file.txt", OpenFlags::empty(), DescriptorFlags::WRITE)
         .expect("file.txt must open to write");
@@ -760,14 +769,14 @@ fn an_append_lands_after_another_writers_append() {
 // @behavior RT-468
 #[test]
 fn two_guests_writing_zeroes_at_once_have_the_host_hold_one_lot() {
-    let noted = Arc::new(Mutex::new(Vec::new()));
+    let writes = Arc::new(Mutex::new(Vec::new()));
     let results = thread::scope(|scope| {
         [(); 2]
             .map(|()| {
-                let hook = Arc::new(NotesTwoWrites(noted.clone()));
+                let hook = Arc::new(NotesTwoWrites(writes.clone()));
                 scope.spawn(move || {
-                    let shared = Wrap::new(tmpfs_with("file.txt", "granted"), hook);
-                    let mut guest = Guest::new(&[mounted(shared, Access::ReadWrite)]);
+                    let filesystem = Wrap::new(tmpfs_with("file.txt", "granted"), hook);
+                    let mut guest = Guest::new(&[root_mount(filesystem, Access::ReadWrite)]);
                     let file = guest
                         .open("file.txt", OpenFlags::empty(), DescriptorFlags::WRITE)
                         .expect("file.txt must open to write")
@@ -782,9 +791,9 @@ fn two_guests_writing_zeroes_at_once_have_the_host_hold_one_lot() {
             })
             .map(|guest| guest.join().unwrap())
     });
-    let noted = noted.lock().unwrap();
+    let writes = writes.lock().unwrap();
     assert_eq!(
-        (results, noted.len(), noted.first() == noted.last()),
+        (results, writes.len(), writes.first() == writes.last()),
         ([true; 2], 2, true),
         "output-stream.write-zeroes from two guests at once must write from the same zeroes, so \
          no guest has the host hold more by asking, as memory_limit bounds none of them"
@@ -795,7 +804,7 @@ fn two_guests_writing_zeroes_at_once_have_the_host_hold_one_lot() {
 #[test]
 fn a_file_takes_as_many_zeroes_as_its_permit_and_no_more() {
     let tmpfs = tmpfs_with("file.txt", "granted");
-    let mut guest = Guest::new(&[mounted(tmpfs.clone(), Access::ReadWrite)]);
+    let mut guest = Guest::new(&[root_mount(tmpfs.clone(), Access::ReadWrite)]);
     let file = guest
         .open("file.txt", OpenFlags::empty(), DescriptorFlags::WRITE)
         .expect("file.txt must open to write")
@@ -830,11 +839,11 @@ fn blocking_on_nothing(
     answer: fn() -> Result<usize, Errno>,
     deadline: Duration,
 ) -> [Result<bool, FatalSignal>; 2] {
-    let shared = Wrap::new(
+    let filesystem = Wrap::new(
         tmpfs_with("file.txt", "granted"),
         Arc::new(MovesNothing(answer)),
     );
-    let mut guest = Guest::new(&[mounted(shared, Access::ReadWrite)]);
+    let mut guest = Guest::new(&[root_mount(filesystem, Access::ReadWrite)]);
     let both = DescriptorFlags::READ | DescriptorFlags::WRITE;
     let file = guest
         .open("file.txt", OpenFlags::empty(), both)
@@ -890,8 +899,8 @@ fn writes_past_the_deadline(
 ) -> usize {
     let hook = TakesAByte::default();
     let writes = hook.0.clone();
-    let shared = Wrap::new(tmpfs_with("file.txt", "granted"), Arc::new(hook));
-    let mut guest = Guest::new(&[mounted(shared, Access::ReadWrite)]);
+    let filesystem = Wrap::new(tmpfs_with("file.txt", "granted"), Arc::new(hook));
+    let mut guest = Guest::new(&[root_mount(filesystem, Access::ReadWrite)]);
     let file = guest
         .open("file.txt", OpenFlags::empty(), DescriptorFlags::WRITE)
         .expect("file.txt must open to write")
@@ -1001,7 +1010,7 @@ fn a_stat_following_no_link_reports_the_link_itself() {
 
 /// One Tmpfs read-write, as an invocation on each profile is handed it.
 fn tmpfs_grant(tmpfs: &Arc<Tmpfs>) -> [Grant; 1] {
-    [mounted(tmpfs.clone(), Access::ReadWrite)]
+    [root_mount(tmpfs.clone(), Access::ReadWrite)]
 }
 
 // @behavior RT-156
@@ -1016,16 +1025,16 @@ fn the_permissive_profile_sees_the_times_a_filesystem_keeps() {
         Ok(5),
         "the write must succeed"
     );
-    let modified = guest
+    let mtime = guest
         .lstat("file.txt")
         .expect("the stat must succeed")
         .data_modification_timestamp
         .as_ref()
         .map(seconds_and_nanoseconds);
     assert!(
-        modified >= Some((before.as_secs(), before.subsec_nanos())),
+        mtime >= Some((before.as_secs(), before.subsec_nanos())),
         "stat-at of a file written beneath a Mount through wasi:filesystem on the permissive \
-         profile must report a modification time no earlier than the write, not {modified:?}"
+         profile must report a modification time no earlier than the write, not {mtime:?}"
     );
 }
 

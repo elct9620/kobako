@@ -21,7 +21,7 @@ use kobako::{Error, Options, Profile, RunPayload, Sandbox};
 struct AnswersOneOutcome {
     payload: Vec<u8>,
     profile: Profile,
-    bound: Arc<Mutex<Vec<Vec<String>>>>,
+    paths: Arc<Mutex<Vec<Vec<String>>>>,
 }
 
 impl AnswersOneOutcome {
@@ -29,7 +29,7 @@ impl AnswersOneOutcome {
         AnswersOneOutcome {
             payload,
             profile,
-            bound: Arc::new(Mutex::new(Vec::new())),
+            paths: Arc::new(Mutex::new(Vec::new())),
         }
     }
 }
@@ -44,7 +44,7 @@ impl Runtime for AnswersOneOutcome {
         _recorder: Option<Arc<dyn kobako_runtime::Recorder>>,
     ) -> Result<Snapshot, kobako_runtime::error::InvokeError> {
         let preamble = Preamble::decode(&preamble.bytes()?).expect("a Preamble the SDK sealed");
-        self.bound.lock().unwrap().push(preamble.bindings.paths);
+        self.paths.lock().unwrap().push(preamble.bindings.paths);
         Ok(Snapshot::new(
             Completion::Outcome(Outcome::Ok(self.payload.clone().into())),
             Capture::default(),
@@ -62,7 +62,7 @@ impl Runtime for AnswersOneOutcome {
 #[test]
 fn an_injected_runtime_drives_an_invocation_the_sandbox_set_up() {
     let engine = AnswersOneOutcome::new(vec![0x2a], Profile::Hermetic);
-    let bound = engine.bound.clone();
+    let paths = engine.paths.clone();
     let mut sandbox = Sandbox::with_runtime(engine, Profile::Hermetic)
         .expect("a hermetic engine meets the floor");
     sandbox.bind_fillable("MyService::KV").unwrap();
@@ -72,7 +72,7 @@ fn an_injected_runtime_drives_an_invocation_the_sandbox_set_up() {
         .unwrap();
 
     assert_eq!(
-        (execution.payload().unwrap(), bound.lock().unwrap().len()),
+        (execution.payload().unwrap(), paths.lock().unwrap().len()),
         (&[0x2a][..], 1),
         "a Sandbox over a caller's engine must drive that engine once per invocation \
          and hand back the outcome it produced"
@@ -83,14 +83,14 @@ fn an_injected_runtime_drives_an_invocation_the_sandbox_set_up() {
 #[test]
 fn an_injected_runtime_carries_the_registrations_the_sandbox_sealed() {
     let engine = AnswersOneOutcome::new(Vec::new(), Profile::Hermetic);
-    let bound = engine.bound.clone();
+    let paths = engine.paths.clone();
     let mut sandbox = Sandbox::with_runtime(engine, Profile::Hermetic).unwrap();
     sandbox.bind_fillable("MyService::KV").unwrap();
 
     sandbox.eval("1").unwrap();
 
     assert_eq!(
-        bound.lock().unwrap()[0],
+        paths.lock().unwrap()[0],
         vec!["MyService::KV".to_string()],
         "an engine behind the contract must be handed the sealed catalog's bindings, \
          since registration is the Sandbox's and never the engine's"

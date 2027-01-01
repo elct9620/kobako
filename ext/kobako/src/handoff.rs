@@ -726,7 +726,7 @@ impl QueuedRun {
 
     /// A queued run no guest thread was handed to, whatever threads are free.
     #[cfg(all(test, unix))]
-    pub(crate) fn unserved(caller: Arc<RunParker>) -> Arc<Self> {
+    pub(crate) fn without_guest(caller: Arc<RunParker>) -> Arc<Self> {
         Arc::new(Self {
             caller,
             guest: Mutex::new(None),
@@ -900,9 +900,9 @@ mod tests {
     fn a_wait_spins_for_as_long_as_its_threads_last_waits_sized_before_it_sleeps() {
         let given_up = |window| {
             let mailbox = silent_mailbox(window);
-            let begun = Instant::now();
+            let start = Instant::now();
             assert!(mailbox.take_within(Duration::ZERO).is_none());
-            (begun.elapsed(), IDLE_WINDOW.with(Cell::get))
+            (start.elapsed(), IDLE_WINDOW.with(Cell::get))
         };
         let (_, window) = given_up(Window::new());
         assert_eq!(
@@ -910,11 +910,11 @@ mod tests {
             Window::new(),
             "a wait given up with no spin must leave the next one sleeping at once"
         );
-        let (spun, window) = given_up(open_window());
+        let (elapsed, window) = given_up(open_window());
         assert!(
-            spun >= OPEN_FOR,
+            elapsed >= OPEN_FOR,
             "a wait whose last ones were met soon must spin for {OPEN_FOR:?} before it gives up, \
-             and took {spun:?}"
+             and took {elapsed:?}"
         );
         assert_ne!(
             window,
@@ -926,17 +926,17 @@ mod tests {
     #[test]
     fn a_wait_counts_once_from_its_first_sleep_until_it_goes_however_often_it_sleeps() {
         let waiting_runs = Arc::<WaitingRuns>::default();
-        let counted = || waiting_runs.count();
+        let count = || waiting_runs.count();
         let wait = CountedWait::new(waiting_runs.clone());
-        let before = counted();
+        let before = count();
         wait.count_sleep();
-        let asleep = counted();
+        let asleep = count();
         wait.count_sleep();
-        let asleep_again = counted();
+        let asleep_again = count();
         drop(wait);
         drop(CountedWait::new(waiting_runs.clone()));
         assert_eq!(
-            [before, asleep, asleep_again, counted()],
+            [before, asleep, asleep_again, count()],
             [0, 1, 1, 0],
             "a wait must count among the runs waiting from its first sleep through each \
              later one, and no longer once it goes; one that never slept must count nothing"

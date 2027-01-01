@@ -96,24 +96,24 @@ mod tests {
         let _: bool = ruby.eval("GC.disable").unwrap();
         let before = bytes_ruby_counts(&ruby);
 
-        let (allocation, unreported) = std::thread::spawn(|| {
+        let (allocation, unreported_bytes) = std::thread::spawn(|| {
             let allocation = black_box(Vec::<u8>::with_capacity(LARGE));
             (allocation, UNREPORTED_BYTES.load(Ordering::Relaxed))
         })
         .join()
         .unwrap();
         assert!(
-            unreported > MOST_OF_LARGE,
+            unreported_bytes > MOST_OF_LARGE,
             "a thread that is not Ruby's must leave the {LARGE} bytes it allocated unreported, as \
-             Ruby may be freeing its counters; it left {unreported}"
+             Ruby may be freeing its counters; it left {unreported_bytes}"
         );
 
         drop(black_box(Box::new(0_u64)));
-        let counted = bytes_ruby_counts(&ruby) - before;
+        let growth = bytes_ruby_counts(&ruby) - before;
         assert!(
-            counted > MOST_OF_LARGE,
+            growth > MOST_OF_LARGE,
             "the next allocation on a Thread of Ruby's must report the {LARGE} bytes another \
-             thread allocated; GC.stat(:malloc_increase_bytes) grew by {counted}"
+             thread allocated; GC.stat(:malloc_increase_bytes) grew by {growth}"
         );
         drop(allocation);
         let _: bool = ruby.eval("GC.enable").unwrap();

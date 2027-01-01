@@ -132,7 +132,7 @@ mod tests {
     use super::*;
     use kobako_codec::msgpack::{from_slice, to_vec};
 
-    fn nested(levels: usize) -> Value {
+    fn nest(levels: usize) -> Value {
         (0..levels).fold(Value::Nil, |inner, _| Value::Array(vec![inner]))
     }
 
@@ -157,7 +157,7 @@ mod tests {
     fn a_value_nested_to_the_cap_round_trips() {
         // The write-side guard mirrors the read-side boundary, so the two
         // paths agree on which structures are legal.
-        let value = nested(MAX_NESTING_DEPTH);
+        let value = nest(MAX_NESTING_DEPTH);
         assert_eq!(
             to_vec(&value).and_then(|bytes| from_slice(&bytes)),
             Ok(value),
@@ -171,7 +171,7 @@ mod tests {
         // One level past the cap fails as a clean wire error instead of
         // recursing until the stack overflows.
         assert_eq!(
-            to_vec(&nested(MAX_NESTING_DEPTH + 1)),
+            to_vec(&nest(MAX_NESTING_DEPTH + 1)),
             Err(Error::Malformed("nesting exceeds maximum depth")),
             "a value nested one past the cap must be refused before it is written"
         );

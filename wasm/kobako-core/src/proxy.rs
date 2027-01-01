@@ -255,9 +255,12 @@ mod tests {
 
     /// Helper: install a one-shot loopback that captures the request
     /// bytes and returns a canned Reply.
-    fn install_canned(captured: std::sync::Arc<std::sync::Mutex<Vec<u8>>>, reply_bytes: Vec<u8>) {
+    fn install_canned(
+        request_bytes: std::sync::Arc<std::sync::Mutex<Vec<u8>>>,
+        reply_bytes: Vec<u8>,
+    ) {
         let hook: LoopbackFn = Box::new(move |req: &[u8]| {
-            captured.lock().unwrap().extend_from_slice(req);
+            request_bytes.lock().unwrap().extend_from_slice(req);
             reply_bytes.clone()
         });
         set_loopback(Some(hook));
@@ -270,9 +273,9 @@ mod tests {
     // @behavior T-176
     #[test]
     fn dispatch_returns_the_ok_body_uninterpreted() -> Result<(), envelope::EncodeError> {
-        let captured = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let request_bytes = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
         install_canned(
-            captured.clone(),
+            request_bytes.clone(),
             CallReply::Ok(OkMessage::from(OPAQUE)).encode()?,
         );
 
@@ -296,7 +299,7 @@ mod tests {
         })
         .encode()?;
         assert_eq!(
-            *captured.lock().unwrap(),
+            *request_bytes.lock().unwrap(),
             expected,
             "the bytes dispatch writes must be a call upcall carrying the payload verbatim"
         );
@@ -307,9 +310,9 @@ mod tests {
     #[test]
     fn a_handle_target_rides_the_envelope_rather_than_the_payload()
     -> Result<(), envelope::EncodeError> {
-        let captured = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let request_bytes = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
         install_canned(
-            captured.clone(),
+            request_bytes.clone(),
             CallReply::Ok(OkMessage::from(&[][..])).encode()?,
         );
 
@@ -317,7 +320,7 @@ mod tests {
         clear_loopback();
 
         assert!(out.is_ok(), "a Handle-targeted call must reach the host");
-        let message = captured.lock().unwrap().clone();
+        let message = request_bytes.lock().unwrap().clone();
         assert_eq!(
             message[0..6],
             [0x04, 1, 0, 0, 0, 7],
@@ -331,9 +334,9 @@ mod tests {
     #[test]
     fn the_fault_arm_hands_back_its_body_for_the_caller_to_read()
     -> Result<(), envelope::EncodeError> {
-        let captured = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let request_bytes = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
         let fault = envelope::Fault::new(envelope::FaultKind::Undefined, "no such method");
-        install_canned(captured, CallReply::Fault(fault.clone()).encode()?);
+        install_canned(request_bytes, CallReply::Fault(fault.clone()).encode()?);
 
         let out = dispatch(message(Target::Path("MyService::KV"), "get", &[]), false);
         clear_loopback();
@@ -350,10 +353,10 @@ mod tests {
     // @behavior T-179
     #[test]
     fn a_reply_the_envelope_cannot_frame_is_a_wire_fault() {
-        let captured = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let request_bytes = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
         // A tag the envelope does not define, so the failure is caught
         // before any payload byte is read.
-        install_canned(captured, vec![0x7f]);
+        install_canned(request_bytes, vec![0x7f]);
 
         let out = dispatch(message(Target::Path("G::M"), "x", &[]), false);
         clear_loopback();
@@ -367,9 +370,9 @@ mod tests {
     // @behavior OB-056
     #[test]
     fn a_host_serving_no_spans_is_asked_once() -> Result<(), envelope::EncodeError> {
-        let captured = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let request_bytes = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
         install_canned(
-            captured.clone(),
+            request_bytes.clone(),
             CallReply::Unsupported(envelope::Unsupported::new("no spans")).encode()?,
         );
 
@@ -383,7 +386,7 @@ mod tests {
             "enter_span on a host answering unsupported must answer None, so the block runs unmarked"
         );
         assert_eq!(
-            *captured.lock().unwrap(),
+            *request_bytes.lock().unwrap(),
             Upcall::SpanEntry(SpanEntry { label: "a" }).encode()?,
             "enter_span must send one span request to a host that answered unsupported, and \
              none after"
@@ -393,9 +396,9 @@ mod tests {
 
     #[test]
     fn a_span_entry_answers_the_id_the_host_gave() -> Result<(), envelope::EncodeError> {
-        let captured = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let request_bytes = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
         install_canned(
-            captured,
+            request_bytes,
             CallReply::Ok(OkMessage::from(&7u32.to_be_bytes()[..])).encode()?,
         );
 

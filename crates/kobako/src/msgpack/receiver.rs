@@ -239,10 +239,10 @@ mod tests {
     // @behavior T-126
     #[test]
     fn the_seam_forwards_the_wrapped_receivers_narrowing() {
-        let bound = EchoesArgument.into_receiver();
+        let receiver = EchoesArgument.into_receiver();
 
         assert!(
-            bound.responds_to_guest("echo") && !bound.responds_to_guest("label"),
+            receiver.responds_to_guest("echo") && !receiver.responds_to_guest("label"),
             "a narrowed ValueReceiver at the seam must keep its own answer, since the \
              predicate is forwarded unchanged"
         );

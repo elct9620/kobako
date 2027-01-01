@@ -194,10 +194,10 @@ fn a_mocks_held_name_answers_once_its_hold_ends() {
     let hold = mock.hold("held.test").unwrap();
     let (waits_tx, waits_rx) = mpsc::channel();
     let (done_tx, done_rx) = mpsc::channel();
-    let running = mock.clone();
+    let stack = mock.clone();
     thread::spawn(move || {
         let _ = waits_tx.send(support::count_waits());
-        let _ = done_tx.send(connect_each(&running, &["held.test"]));
+        let _ = done_tx.send(connect_each(&stack, &["held.test"]));
     });
     let waits = waits_rx
         .recv_timeout(support::MAX_WAIT)
@@ -226,10 +226,10 @@ fn a_mocks_held_name_answers_once_its_hold_ends() {
 // @behavior NW-211
 #[test]
 fn a_host_apps_own_stack_and_resolver_dial_and_resolve_beneath_the_rules() {
-    let recorded = Arc::new(RecordsCalls::default());
+    let calls = Arc::new(RecordsCalls::default());
     let Some(driver) = support::bundled_driver_with(|config| {
-        config.stack = recorded.clone();
-        config.resolver = recorded.clone();
+        config.stack = calls.clone();
+        config.resolver = calls.clone();
     }) else {
         return;
     };
@@ -257,8 +257,8 @@ fn a_host_apps_own_stack_and_resolver_dial_and_resolve_beneath_the_rules() {
     assert_eq!(
         (
             String::from_utf8(snapshot.stdout.bytes).unwrap(),
-            recorded.names.lock().unwrap().clone(),
-            recorded.addrs.lock().unwrap().clone(),
+            calls.names.lock().unwrap().clone(),
+            calls.addrs.lock().unwrap().clone(),
         ),
         (
             r#"["Errno::ECONNREFUSED", "Errno::EACCES"]"#.to_string(),

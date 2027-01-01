@@ -87,11 +87,11 @@ impl<H: Hook> FileSystemType for Wrap<H> {
             }));
         }
         if let Some(root) = sb.root().and_then(|root| root.inode()) {
-            let wrapped = WrapInode {
+            let inode = WrapInode {
                 inner: root.ops().clone(),
                 hook: self.hook.clone(),
             };
-            sb.d_make_root(root.with_ops(Arc::new(wrapped)));
+            sb.d_make_root(root.with_ops(Arc::new(inode)));
         }
         Ok(())
     }

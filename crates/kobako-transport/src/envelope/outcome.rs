@@ -152,11 +152,11 @@ mod tests {
     #[test]
     fn an_ok_outcome_reads_its_value_where_it_arrived() -> Result<(), DecodeError> {
         let message = vec![0x10, 0x2a, 0x2b];
-        let arrived = message.as_ptr();
+        let ptr = message.as_ptr();
         match Outcome::decode(message)? {
             Outcome::Ok(value) => assert_eq!(
                 value.as_ptr(),
-                arrived.wrapping_add(1),
+                ptr.wrapping_add(1),
                 "an ok Outcome's value must be read in the message it arrived in, not a copy"
             ),
             other => panic!("expected the ok arm, got {other:?}"),

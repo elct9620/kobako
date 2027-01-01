@@ -32,7 +32,7 @@ struct AnswersCompiles {
     panics: bool,
     gate: Option<WaitsForRelease>,
     compiles: Arc<Mutex<usize>>,
-    replayed: Replays,
+    replays: Replays,
 }
 
 /// A compile that says it began, then waits for its release, as an engine
@@ -55,10 +55,7 @@ impl Runtime for AnswersCompiles {
         _recorder: Option<Arc<dyn kobako_runtime::Recorder>>,
     ) -> Result<Snapshot, kobako_runtime::error::InvokeError> {
         let preamble = Preamble::decode(&preamble.bytes()?).expect("a Preamble the SDK sealed");
-        self.replayed
-            .lock()
-            .unwrap()
-            .push(preamble.snippets.entries);
+        self.replays.lock().unwrap().push(preamble.snippets.entries);
         Ok(Snapshot::new(
             Completion::Outcome(Outcome::Ok(vec![0xc0].into())),
             Capture::default(),
@@ -85,16 +82,16 @@ impl Runtime for AnswersCompiles {
 /// A Sandbox over `engine` preloading one source snippet, with the
 /// counters the engine shares.
 fn preload_snippet(engine: AnswersCompiles) -> (Sandbox, Arc<Mutex<usize>>, Replays) {
-    let (compiles, replayed) = (engine.compiles.clone(), engine.replayed.clone());
+    let (compiles, replays) = (engine.compiles.clone(), engine.replays.clone());
     let mut sandbox = Sandbox::with_runtime(engine, Profile::Hermetic).unwrap();
     sandbox.preload("Alpha", "A = 1").unwrap();
-    (sandbox, compiles, replayed)
+    (sandbox, compiles, replays)
 }
 
 /// Two invocations of a Sandbox preloading one source snippet: how many
 /// compiles it asked for, and the snippet table each invocation replayed.
 fn invoked_twice(answer: Option<Vec<Vec<u8>>>) -> (usize, Vec<Vec<Snippet>>) {
-    let (sandbox, compiles, replayed) = preload_snippet(AnswersCompiles {
+    let (sandbox, compiles, replays) = preload_snippet(AnswersCompiles {
         answer,
         ..AnswersCompiles::default()
     });
@@ -103,8 +100,8 @@ fn invoked_twice(answer: Option<Vec<Vec<u8>>>) -> (usize, Vec<Vec<Snippet>>) {
     sandbox.eval("A").unwrap();
 
     let compiles = *compiles.lock().unwrap();
-    let replayed = replayed.lock().unwrap().clone();
-    (compiles, replayed)
+    let replays = replays.lock().unwrap().clone();
+    (compiles, replays)
 }
 
 fn alpha_source() -> Snippet {
@@ -147,7 +144,7 @@ fn source_nothing_compiled_keeps_replaying_and_is_not_compiled_again() {
 // @behavior S-195
 #[test]
 fn a_compile_that_panics_leaves_the_source_replaying() {
-    let (sandbox, _, replayed) = preload_snippet(AnswersCompiles {
+    let (sandbox, _, replays) = preload_snippet(AnswersCompiles {
         panics: true,
         ..AnswersCompiles::default()
     });
@@ -159,7 +156,7 @@ fn a_compile_that_panics_leaves_the_source_replaying() {
         (
             first.is_err(),
             second.is_ok(),
-            replayed.lock().unwrap().clone()
+            replays.lock().unwrap().clone()
         ),
         (true, true, vec![vec![alpha_source()]]),
         "a Sandbox whose engine panics compiling its preloaded source through Sandbox::eval must \
@@ -179,7 +176,7 @@ const MAX_WAIT: Duration = Duration::from_secs(10);
 fn a_compile_holds_up_no_other_invocation_of_its_sandbox() {
     let (started_tx, started_rx) = mpsc::channel();
     let (release_tx, release_rx) = mpsc::channel();
-    let (sandbox, compiles, replayed) = preload_snippet(AnswersCompiles {
+    let (sandbox, compiles, replays) = preload_snippet(AnswersCompiles {
         answer: Some(vec![b"RITE\x00alpha".to_vec()]),
         gate: Some(WaitsForRelease {
             started_tx,
@@ -212,7 +209,7 @@ fn a_compile_holds_up_no_other_invocation_of_its_sandbox() {
             second_ok,
             first_ok,
             *compiles.lock().unwrap(),
-            replayed.lock().unwrap().clone()
+            replays.lock().unwrap().clone()
         ),
         (
             Some(true),

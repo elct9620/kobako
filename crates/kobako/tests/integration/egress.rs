@@ -20,7 +20,7 @@ type ReceivedEntries = Arc<Mutex<Vec<Vec<(String, Vec<String>)>>>>;
 /// entry an invocation receives.
 #[derive(Default)]
 struct RecordsEgress {
-    received: ReceivedEntries,
+    entries: ReceivedEntries,
 }
 
 impl Runtime for RecordsEgress {
@@ -42,7 +42,7 @@ impl Runtime for RecordsEgress {
                 _ => None,
             })
             .collect();
-        self.received.lock().unwrap().push(entries);
+        self.entries.lock().unwrap().push(entries);
         Ok(Snapshot::new(
             Completion::Outcome(Outcome::Ok(vec![0xc0].into())),
             Capture::default(),
@@ -91,10 +91,10 @@ impl Entry for Reaches {
 
 fn sandbox() -> (Sandbox, ReceivedEntries) {
     let runtime = RecordsEgress::default();
-    let received = runtime.received.clone();
+    let entries = runtime.entries.clone();
     let sandbox = Sandbox::with_runtime(runtime, Profile::Hermetic)
         .expect("a hermetic engine meets the floor");
-    (sandbox, received)
+    (sandbox, entries)
 }
 
 fn invoke(sandbox: &Sandbox) {
@@ -139,7 +139,7 @@ fn a_name_given_twice_is_refused() {
 // @behavior NW-003
 #[test]
 fn a_name_and_a_mount_path_never_meet() {
-    let (mut sandbox, received) = sandbox();
+    let (mut sandbox, entries) = sandbox();
     let filesystem = Filesystem::new(Tmpfs::default()).expect("an empty Tmpfs stands");
     sandbox.mount("/data", filesystem, Access::Read).unwrap();
     sandbox
@@ -147,7 +147,7 @@ fn a_name_and_a_mount_path_never_meet() {
         .unwrap();
     invoke(&sandbox);
     assert_eq!(
-        received.lock().unwrap()[0],
+        entries.lock().unwrap()[0],
         vec![("/data".to_string(), vec!["api.example.com".to_string()])],
         "Sandbox::egress named as a mounted path must stand beside the Mount"
     );
@@ -170,7 +170,7 @@ fn a_runtime_presenting_no_network_refuses_the_entry() {
 // @behavior NW-005
 #[test]
 fn a_context_cannot_replace_a_name_never_declared() {
-    let (sandbox, received) = sandbox();
+    let (sandbox, entries) = sandbox();
     let result = sandbox.run_with("App", RunPayload::from_bytes(Vec::new()), |ctx| {
         ctx.egress("other", Arc::new(Reaches("api.example.com")))
     });
@@ -181,7 +181,7 @@ fn a_context_cannot_replace_a_name_never_declared() {
                 kind: ArgumentKind::Undeclared,
                 ..
             })
-        ) && received.lock().unwrap().is_empty(),
+        ) && entries.lock().unwrap().is_empty(),
         "Context::egress of a name the Sandbox never gave must be refused before the guest \
          runs"
     );
@@ -190,7 +190,7 @@ fn a_context_cannot_replace_a_name_never_declared() {
 // @behavior NW-006
 #[test]
 fn a_context_replaces_an_entry_for_its_invocation_only() {
-    let (mut sandbox, received) = sandbox();
+    let (mut sandbox, entries) = sandbox();
     sandbox
         .egress("api", Arc::new(Reaches("api.example.com")))
         .unwrap();
@@ -201,9 +201,9 @@ fn a_context_replaces_an_entry_for_its_invocation_only() {
         .unwrap();
     invoke(&sandbox);
     let hosts = |run: &Vec<(String, Vec<String>)>| run[0].1.clone();
-    let received = received.lock().unwrap();
+    let entries = entries.lock().unwrap();
     assert_eq!(
-        (hosts(&received[0]), hosts(&received[1])),
+        (hosts(&entries[0]), hosts(&entries[1])),
         (
             vec!["staging.example.com".to_string()],
             vec!["api.example.com".to_string()]
@@ -216,7 +216,7 @@ fn a_context_replaces_an_entry_for_its_invocation_only() {
 // @behavior NW-111
 #[test]
 fn a_context_replaces_an_entry_with_what_a_builder_adds() {
-    let (mut sandbox, received) = sandbox();
+    let (mut sandbox, entries) = sandbox();
     sandbox
         .egress("api", Arc::new(Reaches("api.example.com")))
         .unwrap();
@@ -228,7 +228,7 @@ fn a_context_replaces_an_entry_with_what_a_builder_adds() {
         })
         .unwrap();
     assert_eq!(
-        received.lock().unwrap()[0][0].1,
+        entries.lock().unwrap()[0][0].1,
         vec![
             "staging.example.com".to_string(),
             "extra.example.com".to_string()
@@ -241,7 +241,7 @@ fn a_context_replaces_an_entry_with_what_a_builder_adds() {
 // @behavior NW-217
 #[test]
 fn a_builder_alone_gives_an_egress_entry() {
-    let (mut sandbox, received) = sandbox();
+    let (mut sandbox, entries) = sandbox();
     sandbox
         .egress_with("api", |net| {
             net.endpoint(Endpoint::new("api.example.com", 443).expect("a host and a port stand"));
@@ -249,7 +249,7 @@ fn a_builder_alone_gives_an_egress_entry() {
         .unwrap();
     invoke(&sandbox);
     assert_eq!(
-        received.lock().unwrap()[0],
+        entries.lock().unwrap()[0],
         vec![("api".to_string(), vec!["api.example.com".to_string()])],
         "Sandbox::egress_with given only a builder must give the invocation an entry holding the \
          builder's endpoints alone"

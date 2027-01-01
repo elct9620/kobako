@@ -6,7 +6,7 @@ use super::*;
 /// A guest holding a file open to read, whose Filesystem has no operation
 /// to sync it.
 fn holding_a_file() -> (Guest, Descriptor) {
-    let mut guest = Guest::new(&[mounted(Arc::new(HoldsRefusingClose), Access::Read)]);
+    let mut guest = Guest::new(&[root_mount(Arc::new(HoldsRefusingClose), Access::Read)]);
     let file = guest
         .open("file", OpenFlags::empty(), DescriptorFlags::READ)
         .expect("the file must open");
@@ -39,7 +39,7 @@ fn a_path_call_starting_from_a_file_is_not_a_directory() {
 // @behavior RT-455
 #[test]
 fn two_descriptors_are_the_same_object_when_they_open_one_file() {
-    let mut guest = Guest::new(&[mounted(
+    let mut guest = Guest::new(&[root_mount(
         tmpfs_holding(&[("f", "x"), ("g", "y")]),
         Access::Read,
     )]);
@@ -69,8 +69,8 @@ fn a_descriptor_reports_how_far_it_was_opened_to_sync() {
     let every = DescriptorFlags::DATA_INTEGRITY_SYNC
         | DescriptorFlags::FILE_INTEGRITY_SYNC
         | DescriptorFlags::REQUESTED_WRITE_SYNC;
-    let mut guest = Guest::new(&[mounted(tmpfs_holding(&[("f", "x")]), Access::ReadWrite)]);
-    let mut reported = |sync| {
+    let mut guest = Guest::new(&[root_mount(tmpfs_holding(&[("f", "x")]), Access::ReadWrite)]);
+    let mut sync_flags = |sync| {
         let file = guest
             .open("f", OpenFlags::empty(), DescriptorFlags::WRITE | sync)
             .expect("the file must open");
@@ -84,9 +84,9 @@ fn a_descriptor_reports_how_far_it_was_opened_to_sync() {
     };
     assert_eq!(
         [
-            reported(DescriptorFlags::DATA_INTEGRITY_SYNC),
-            reported(DescriptorFlags::FILE_INTEGRITY_SYNC),
-            reported(DescriptorFlags::REQUESTED_WRITE_SYNC)
+            sync_flags(DescriptorFlags::DATA_INTEGRITY_SYNC),
+            sync_flags(DescriptorFlags::FILE_INTEGRITY_SYNC),
+            sync_flags(DescriptorFlags::REQUESTED_WRITE_SYNC)
         ],
         [DescriptorFlags::DATA_INTEGRITY_SYNC, every, every],
         "get-flags must report data-integrity-sync alone for a file open-at opened with it, and \

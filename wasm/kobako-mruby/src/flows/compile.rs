@@ -152,13 +152,13 @@ mod tests {
     // @behavior MR-022
     #[test]
     fn one_snippet_that_does_not_compile_fails_the_whole_compile() {
-        let failed = compile_fresh(&[source("Fine", "1"), source("Broken", "def (")])
+        let panic = compile_fresh(&[source("Fine", "1"), source("Broken", "def (")])
             .expect_err("a snippet that does not parse must fail the compile");
 
         assert_eq!(
             (
-                failed.error.name.as_str(),
-                failed.error.message.starts_with("(snippet:Broken):")
+                panic.error.name.as_str(),
+                panic.error.message.starts_with("(snippet:Broken):")
             ),
             ("SyntaxError", true),
             "a snippet that does not parse through compile must fail the whole compile as a \
@@ -170,11 +170,11 @@ mod tests {
     #[test]
     fn a_snippet_whose_bytecode_would_not_read_back_fails_the_whole_compile() {
         let half = "x".repeat(32_768);
-        let joined = format!("P = %q({half}) + %q({half})");
-        let compiled = compile_fresh(&[source("Fine", "1"), source("Joined", &joined)]);
+        let script = format!("P = %q({half}) + %q({half})");
+        let result = compile_fresh(&[source("Fine", "1"), source("Joined", &script)]);
 
         assert_eq!(
-            compiled.map_err(|failed| failed.error.name),
+            result.map_err(|panic| panic.error.name),
             Err("ScriptError".to_string()),
             "a snippet whose joined string literal reaches 64 KiB must fail the whole compile \
              as mruby's loader refuses its bytecode, since that bytecode would not replay"

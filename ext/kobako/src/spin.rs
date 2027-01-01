@@ -158,9 +158,9 @@ mod tests {
             Window(Window::MAX / 2),
             "a wait met long after its spin must halve the next spin"
         );
-        let closed = (0..12).fold(open, |window, _| window.resize(LATE));
+        let window = (0..12).fold(open, |window, _| window.resize(LATE));
         assert_eq!(
-            closed,
+            window,
             Window(Duration::ZERO),
             "waits met long after their spin must end the spinning"
         );
@@ -180,12 +180,12 @@ mod tests {
     fn a_spin_ends_once_its_window_passes_with_nothing_handed_over() {
         let spinners = Spinners::new();
         let filled = AtomicBool::new(false);
-        let begun = Instant::now();
+        let start = Instant::now();
         spinners.spin(&filled, Window(Window::MAX));
-        let spun = begun.elapsed();
+        let elapsed = start.elapsed();
         assert!(
-            spun >= Window::MAX,
-            "a spin must last its window when nothing is handed over, and lasted {spun:?}"
+            elapsed >= Window::MAX,
+            "a spin must last its window when nothing is handed over, and lasted {elapsed:?}"
         );
         assert_eq!(
             spinners.count.load(Ordering::Acquire),
@@ -242,7 +242,7 @@ mod tests {
 
         let spinners = Spinners::new();
         let filled = AtomicBool::new(false);
-        let given: Vec<i64> = (0..8)
+        let switch_counts: Vec<i64> = (0..8)
             .map(|_| {
                 let before = switches();
                 spinners.spin(&filled, Window(Window::MAX));
@@ -254,10 +254,10 @@ mod tests {
 
         // A virtual machine paused for a whole window can end a spin before
         // its first look, so one spin alone settles nothing.
-        let gave = given.iter().filter(|&&times| times > 0).count();
+        let gave = switch_counts.iter().filter(|&&times| times > 0).count();
         assert!(
-            gave > given.len() / 2,
-            "most spins must leave their CPU to a thread waiting to run there, and left it {given:?} times"
+            gave > switch_counts.len() / 2,
+            "most spins must leave their CPU to a thread waiting to run there, and left it {switch_counts:?} times"
         );
     }
 
@@ -265,10 +265,10 @@ mod tests {
     fn a_spin_ends_at_once_where_something_was_handed_over() {
         let spinners = Spinners::new();
         let filled = AtomicBool::new(true);
-        let begun = Instant::now();
+        let start = Instant::now();
         spinners.spin(&filled, Window(Duration::from_secs(5)));
         assert!(
-            begun.elapsed() < Duration::from_secs(1),
+            start.elapsed() < Duration::from_secs(1),
             "a spin must end as soon as what it looks for is there"
         );
     }

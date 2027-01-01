@@ -413,7 +413,7 @@ mod tests {
 
     /// What a Service's yield raised, or `None` where it answered.
     fn raised_at_a_yield(ruby: &Ruby, release: bool) -> Option<String> {
-        let (raised, _, _) = crate::caller::run(ruby, release, &Arc::default(), || {
+        let (message, _, _) = crate::caller::run(ruby, release, &Arc::default(), || {
             Ok(|| {
                 crate::gvl::reenter(|| {
                     let yielder_stack = Arc::<YielderStack>::default();
@@ -428,7 +428,7 @@ mod tests {
             })
         })
         .expect("a run whose guest only yields ends");
-        raised
+        message
     }
 
     // @behavior S-343
@@ -442,10 +442,10 @@ mod tests {
         let release = testing::interrupted_at(&ruby, &AS_A_BLOCK_RUNS, |ruby| {
             raised_at_a_yield(ruby, true)
         });
-        for (gvl, raised) in [(":hold", hold), (":release", release)] {
-            let raised = raised.and_then(Option::<String>::try_convert);
+        for (gvl, result) in [(":hold", hold), (":release", release)] {
+            let message = result.and_then(Option::<String>::try_convert);
             assert_eq!(
-                raised.ok().flatten().as_deref(),
+                message.ok().flatten().as_deref(),
                 Some("late"),
                 "a Thread#raise into a Thread running Sandbox#eval with gvl: {gvl}, landing as the \
                  block a Service yields to answers, must raise at that yield, not let the Service go on"

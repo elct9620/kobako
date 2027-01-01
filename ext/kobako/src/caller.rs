@@ -470,7 +470,7 @@ mod tests {
         testing::kobako(&ruby);
         let parker = RunParker::new(&ruby, false).expect("a parker opens");
         let caller_id = run::CallerId::current(&ruby).expect("the Fiber takes a number");
-        let queued_run = handoff::QueuedRun::unserved(Arc::new(parker));
+        let queued_run = handoff::QueuedRun::without_guest(Arc::new(parker));
         let waiter = RunWaiter {
             guards: Mutex::new(Some((
                 WaitingRunGuard::new(&Arc::default()),

@@ -1173,7 +1173,7 @@ mod tests {
         ]
         .map(|answer| answer.into_answer().unwrap());
         let copy = HostFields::clone(&mut guest, again(&headers)).unwrap();
-        let copied = guest
+        let result = guest
             .delete(copy, "x-kind".to_string())
             .into_answer()
             .unwrap();
@@ -1186,11 +1186,11 @@ mod tests {
             ) && matches!(
                 changes,
                 [Err(HeaderError::Immutable), Err(HeaderError::InvalidSyntax)]
-            ) && copied.is_ok()
+            ) && result.is_ok()
                 && x_kind == [b"test".to_vec()],
             "outgoing-request must read back the method, scheme, authority, and path set on it, \
              and its headers must refuse a change as immutable once the name reads, while a \
-             clone of them changes and leaves them be; got {parts:?}, {changes:?}, {copied:?}, \
+             clone of them changes and leaves them be; got {parts:?}, {changes:?}, {result:?}, \
              {x_kind:?}"
         );
     }
@@ -1672,14 +1672,14 @@ mod tests {
         let stream = HostOutgoingBody::write(&mut guest, again(&body))
             .unwrap()
             .expect("the stream is handed out once");
-        let dropped = HostOutgoingBody::drop(&mut guest, own(&body)).is_err();
-        let finished = HostOutgoingBody::finish(&mut guest, own(&body), None).is_err();
+        let drop_traps = HostOutgoingBody::drop(&mut guest, own(&body)).is_err();
+        let finish_traps = HostOutgoingBody::finish(&mut guest, own(&body), None).is_err();
         HostOutputStream::drop(&mut guest, own(&stream)).unwrap();
         let after = HostOutgoingBody::finish(&mut guest, body, None)
             .into_answer()
             .unwrap();
         assert_same!(
-            (dropped, finished, after),
+            (drop_traps, finish_traps, after),
             (true, true, Ok(())),
             "outgoing-body.drop and finish must trap while the body's output-stream lives, \
              and finish once the stream is dropped"
@@ -1919,14 +1919,14 @@ mod tests {
             Ok::<_, wasmtime::Error>((most, unready, guest.status(again(&response))?))
         })
         .expect("the request answers");
-        let received = server.join().unwrap();
+        let bytes = server.join().unwrap();
         assert!(
-            most <= 64 * 1024 && unready && status == 204 && received == data,
+            most <= 64 * 1024 && unready && status == 204 && bytes == data,
             "an 8 MiB request body to a server that reads it late must be permitted at \
              most one 64 KiB socket buffer at a time, poll unready while the buffer is full, and \
              reach the server whole and in order; permitted at most {most}, unready {unready}, \
              status {status}, the server read {} bytes",
-            received.len()
+            bytes.len()
         );
     }
 
@@ -1955,10 +1955,10 @@ mod tests {
                     .unwrap()
                     .expect("a trailer appends");
             }
-            let finished = HostOutgoingBody::finish(guest, body, Some(trailers))
+            let result = HostOutgoingBody::finish(guest, body, Some(trailers))
                 .into_answer()
                 .unwrap();
-            (finished, future)
+            (result, future)
         };
         let (result, future) = finished_with(&mut guest, Some(("cookie", b"session=1")));
         let result = (result, settled_error(&mut guest, &future));
@@ -2199,11 +2199,11 @@ mod tests {
                 .expect("the guest makes a request")
                 .0
         };
-        let (named, unnamed) = (request(), request());
+        let (first, second) = (request(), request());
         // The call answered first, as the trap leaves the instance unenterable.
-        let without = call::<(i32, i32, i32), ()>(&mut store, &instance, "handle", (unnamed, 0, 0));
+        let without = call::<(i32, i32, i32), ()>(&mut store, &instance, "handle", (first, 0, 0));
         let with_options =
-            call::<(i32, i32, i32), ()>(&mut store, &instance, "handle", (named, 1, 7));
+            call::<(i32, i32, i32), ()>(&mut store, &instance, "handle", (second, 1, 7));
         assert!(
             with_options.is_err() && without.is_ok(),
             "outgoing-handler.handle naming request-options the guest was never handed must trap \
@@ -2309,9 +2309,9 @@ mod tests {
             .body(again(&request))
             .unwrap()
             .expect("the body is handed out once");
-        let handled = guest.handle(request, None).into_answer().unwrap();
+        let result = guest.handle(request, None).into_answer().unwrap();
         assert!(
-            handled.is_ok(),
+            result.is_ok(),
             "with one file left past the standard streams, outgoing-handler.handle of a request \
              whose body the guest holds must send it on the file the two share"
         );

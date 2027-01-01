@@ -138,14 +138,14 @@ mod tests {
     fn every_invocation_shares_the_preamble_sealed_with_the_table() {
         let mut snippets = Snippets::default();
         snippets.register_source("Helper", "X = 1").unwrap();
-        let first = sealed_bytes(&snippets);
+        let source_preamble = sealed_bytes(&snippets);
         let _ = snippets.bytecode_table.set(envelope::Snippets {
             entries: vec![Snippet::Bytecode { body: vec![0x01] }],
         });
-        let compiled = sealed_bytes(&snippets);
+        let bytecode_preamble = sealed_bytes(&snippets);
         assert!(
-            !std::sync::Arc::ptr_eq(&first, &compiled)
-                && std::sync::Arc::ptr_eq(&compiled, &sealed_bytes(&snippets)),
+            !std::sync::Arc::ptr_eq(&source_preamble, &bytecode_preamble)
+                && std::sync::Arc::ptr_eq(&bytecode_preamble, &sealed_bytes(&snippets)),
             "invocations after a compile must send the bytecode's Preamble, each sharing \
              the bytes sealed once rather than encoding them again"
         );
