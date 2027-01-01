@@ -21,7 +21,7 @@ fn topmost_presence(
         };
         match presence_of(dir, name)? {
             Presence::Nothing => {}
-            shown => return Ok(Some((index, shown))),
+            presence => return Ok(Some((index, presence))),
         }
     }
     Ok(None)

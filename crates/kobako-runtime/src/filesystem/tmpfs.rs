@@ -175,9 +175,9 @@ impl State {
     /// Hold `node` under `name`, a change to the directory's content.
     fn insert(&mut self, name: &str, node: Node) {
         node.touch_changed();
-        if let Some(replaced) = self.hold(name, node) {
-            replaced.drop_name();
-            replaced.touch_changed();
+        if let Some(old) = self.hold(name, node) {
+            old.drop_name();
+            old.touch_changed();
         }
         self.times.touch();
     }
@@ -344,17 +344,18 @@ struct Space {
 }
 
 /// How much of one thing is used, counted against the limit the Host App
-/// set, as shmem counts `used_blocks` against `max_blocks`.
+/// set, as a `page_counter` holds its `usage` against its `max` and shmem
+/// counts `used_blocks` against `max_blocks`.
 struct Counter {
     limit: AtomicUsize,
-    used: AtomicUsize,
+    usage: AtomicUsize,
 }
 
 impl Counter {
     fn new(limit: Option<usize>) -> Self {
         Self {
             limit: AtomicUsize::new(limit.unwrap_or(usize::MAX)),
-            used: AtomicUsize::new(0),
+            usage: AtomicUsize::new(0),
         }
     }
 
@@ -366,9 +367,9 @@ impl Counter {
     /// Count `amount` more, refusing when it would pass the limit.
     fn take(&self, amount: usize) -> Result<(), Errno> {
         let limit = self.limit.load(Ordering::Relaxed);
-        self.used
-            .try_update(Ordering::Relaxed, Ordering::Relaxed, |used| {
-                used.checked_add(amount).filter(|&total| total <= limit)
+        self.usage
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |usage| {
+                usage.checked_add(amount).filter(|&total| total <= limit)
             })
             .map(drop)
             .map_err(|_| Errno::StorageFull)
@@ -376,11 +377,11 @@ impl Counter {
 
     /// Count `amount` more without refusing, for what the Host App seeds.
     fn add(&self, amount: usize) {
-        self.used.fetch_add(amount, Ordering::Relaxed);
+        self.usage.fetch_add(amount, Ordering::Relaxed);
     }
 
     fn give(&self, amount: usize) {
-        self.used.fetch_sub(amount, Ordering::Relaxed);
+        self.usage.fetch_sub(amount, Ordering::Relaxed);
     }
 }
 
@@ -1613,7 +1614,7 @@ mod tests {
             );
             assert_eq!(
                 (
-                    tmpfs.tree.space.bytes.used.load(Ordering::Relaxed),
+                    tmpfs.tree.space.bytes.usage.load(Ordering::Relaxed),
                     data.pages.allocated()
                 ),
                 (data.pages.held_bytes(), data.pages.held_bytes()),

@@ -229,7 +229,7 @@ pub(super) struct OverlayFs {
     temp: Arc<AtomicU64>,
     /// Names in `work` whose cleanup a run's end cut short, taken out before
     /// the next change is built there.
-    unfinished: Arc<Mutex<Vec<String>>>,
+    tempnames: Arc<Mutex<Vec<String>>>,
 }
 
 impl OverlayFs {
@@ -261,7 +261,7 @@ impl OverlayFs {
             roots,
             work,
             temp: Arc::default(),
-            unfinished: Arc::default(),
+            tempnames: Arc::default(),
         })
     }
 
@@ -304,8 +304,8 @@ impl OverlayFs {
     /// the next change.
     fn tempname(&self) -> Result<(&OverlayPath, String), Errno> {
         let work = self.work.as_ref().ok_or(Errno::ReadOnlyFilesystem)?;
-        let unfinished = std::mem::take(&mut *self.unfinished());
-        for temp in unfinished {
+        let tempnames = std::mem::take(&mut *self.tempnames());
+        for temp in tempnames {
             self.cleanup_temp(work, &temp);
         }
         let next = self.temp.fetch_add(1, Ordering::Relaxed);
@@ -320,12 +320,12 @@ impl OverlayFs {
     pub(super) fn cleanup_temp(&self, work: &OverlayPath, temp: &str) {
         let outcome = ovl_cleanup_whiteouts(work, temp).and_then(|()| ovl_cleanup(work, temp));
         if matches!(outcome, Err(Errno::Interrupted | Errno::Restart)) {
-            self.unfinished().push(temp.to_string());
+            self.tempnames().push(temp.to_string());
         }
     }
 
-    fn unfinished(&self) -> std::sync::MutexGuard<'_, Vec<String>> {
-        self.unfinished
+    fn tempnames(&self) -> std::sync::MutexGuard<'_, Vec<String>> {
+        self.tempnames
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }

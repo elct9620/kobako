@@ -55,8 +55,8 @@ impl DirEmit<'_> {
         let entry = DirEntry::new(self.name, self.file_type);
         match self.identity {
             Some(identity) => {
-                let named = identity.onto(Kstat::new(self.file_type, 0));
-                entry.with_identity(named.dev, named.ino)
+                let stat = identity.onto(Kstat::new(self.file_type, 0));
+                entry.with_identity(stat.dev, stat.ino)
             }
             None => entry,
         }

@@ -95,19 +95,19 @@ impl Pages {
     pub(super) fn write(&mut self, start: u64, buf: &[u8]) -> Result<(), TryReserveError> {
         let range = start..start + buf.len() as u64;
         let size = self.size.max(range.end);
-        let mut made = Vec::new();
+        let mut pages = Vec::new();
         for index in self.missing(&range) {
-            made.try_reserve(1)?;
-            made.push(Page::new(index, page_len(index, size), start, buf)?);
+            pages.try_reserve(1)?;
+            pages.push(Page::new(index, page_len(index, size), start, buf)?);
         }
-        self.pages.try_reserve(made.len())?;
+        self.pages.try_reserve(pages.len())?;
         self.grow(size)?;
         let Range { start: from, end } = self.positions_in(&range);
         for page in &mut self.pages[from..end] {
             page.write(start, buf);
         }
-        let count = made.len();
-        self.pages.extend(made);
+        let count = pages.len();
+        self.pages.extend(pages);
         self.pages[end..].rotate_right(count);
         self.pages[from..end + count].sort_unstable_by_key(|page| page.index);
         Ok(())
@@ -173,9 +173,9 @@ impl Pages {
 
     /// Where the pages `range` touches stand among those held.
     fn positions_in(&self, range: &Range<u64>) -> Range<usize> {
-        let touched = indices(range);
+        let indices = indices(range);
         let at = |bound| self.pages.partition_point(|page| page.index < bound);
-        at(touched.start)..at(touched.end)
+        at(indices.start)..at(indices.end)
     }
 
     /// The pages `range` touches that are holes.

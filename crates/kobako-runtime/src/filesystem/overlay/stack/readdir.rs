@@ -18,14 +18,14 @@ struct MergedEntries {
 /// them may answer for under another spelling.
 #[derive(Default)]
 struct ListedNames {
-    folded: HashSet<String>,
+    names: HashSet<String>,
     beyond_ascii: bool,
 }
 
 impl ListedNames {
     fn insert(&mut self, name: &str) {
         self.beyond_ascii |= !name.is_ascii();
-        self.folded.insert(name.to_lowercase());
+        self.names.insert(name.to_lowercase());
     }
 
     /// Whether a Layer folding names may take `name` for one listed. Between
@@ -33,7 +33,7 @@ impl ListedNames {
     /// rules, as two Unicode forms of one letter, so any two may be one.
     fn may_answer_for(&self, name: &str) -> bool {
         let beyond_ascii = self.beyond_ascii || !name.is_ascii();
-        !self.folded.is_empty() && (beyond_ascii || self.folded.contains(&name.to_lowercase()))
+        !self.names.is_empty() && (beyond_ascii || self.names.contains(&name.to_lowercase()))
     }
 }
 
