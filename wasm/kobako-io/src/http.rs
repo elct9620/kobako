@@ -447,10 +447,10 @@ fn http_initialize(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Err
     let port = args.get(1).copied().unwrap_or(qnil().as_value());
     let proxy = args.get(2..).unwrap_or_default();
     let env = Symbol::new(mrb, "ENV")?.as_value();
-    let names_proxy = proxy.iter().enumerate().any(|(at, given)| {
-        !given.is_nil()
+    let names_proxy = proxy.iter().enumerate().any(|(at, arg)| {
+        !arg.is_nil()
             && !(at == 0
-                && given
+                && arg
                     .funcall::<_, _, bool>(mrb, c"==", [env])
                     .unwrap_or(false))
     });
@@ -1050,9 +1050,9 @@ fn request_through(
     args: &[Value],
     carries_data: bool,
 ) -> Result<Value, Error> {
-    let required = 1 + usize::from(carries_data);
-    mrb.check_arity(args.len(), required..=required + 1)?;
-    let header = args.get(required).copied().unwrap_or(qnil().as_value());
+    let min = 1 + usize::from(carries_data);
+    mrb.check_arity(args.len(), min..=min + 1)?;
+    let header = args.get(min).copied().unwrap_or(qnil().as_value());
     let request = request(mrb, class, args[0], header)?;
     let data = carries_data.then(|| args[1]);
     call_request(mrb, http, request, data, current_block(mrb)?)
@@ -1198,10 +1198,10 @@ fn send_from(
     let Answer {
         status,
         headers,
-        body: mut unread,
+        mut body,
     } = send(mrb, &parts)?;
     let Some(block) = block else {
-        let body = unread.read_body(mrb)?;
+        let body = body.read_body(mrb)?;
         let response = to_response(mrb, status, headers, body.as_deref())?;
         answer_uri(mrb, response, request)?;
         return Ok(response);
@@ -1209,7 +1209,7 @@ fn send_from(
     let response = to_response(mrb, status, headers, None)?;
     answer_uri(mrb, response, request)?;
     ivar_set(mrb, response, SENT, request)?;
-    let stream = StreamingBody::new(response.object_id(), unread);
+    let stream = StreamingBody::new(response.object_id(), body);
     // What the block left unread is read once it returns, so `body` answers
     // after it, as CRuby reads the rest.
     let read = block
@@ -1227,8 +1227,8 @@ fn send_from(
 struct StreamingBody(i64);
 
 impl StreamingBody {
-    fn new(id: i64, unread: UnreadBody) -> Self {
-        keep_streaming_body(id, unread);
+    fn new(id: i64, body: UnreadBody) -> Self {
+        keep_streaming_body(id, body);
         Self(id)
     }
 
@@ -1253,8 +1253,8 @@ fn take_streaming_body(id: i64) -> Option<UnreadBody> {
 }
 
 /// Keep the unread body of the response `id` names for its block.
-fn keep_streaming_body(id: i64, unread: UnreadBody) {
-    STREAMING_BODIES.with_borrow_mut(|open| open.push((id, unread)));
+fn keep_streaming_body(id: i64, body: UnreadBody) {
+    STREAMING_BODIES.with_borrow_mut(|open| open.push((id, body)));
 }
 
 /// Read `response`'s body with `read`, `None` once it was read. A read that
@@ -1270,12 +1270,12 @@ fn read_streaming_body<R>(
         return Err(errno::io_error(mrb, "attempt to read body out of block"));
     }
     let id = response.object_id();
-    let Some(mut unread) = take_streaming_body(id) else {
+    let Some(mut body) = take_streaming_body(id) else {
         return Ok(None);
     };
-    let answer = read(&mut unread);
+    let answer = read(&mut body);
     if answer.is_err() {
-        keep_streaming_body(id, unread);
+        keep_streaming_body(id, body);
     }
     answer.map(Some)
 }
@@ -1703,12 +1703,12 @@ fn response_read_body(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, 
 /// it arrives, and `IOError` once it was read, as net-http's `@read` refuses a
 /// second `dest`. With no body, `dest` stays as it was and the answer is `nil`.
 fn read_body_once_to(mrb: &Mrb, response: Value, dest: Value) -> Result<Value, Error> {
-    let body = read_streaming_body(mrb, response, |unread| {
-        if !unread.carried {
-            unread.finish();
+    let body = read_streaming_body(mrb, response, |body| {
+        if !body.carried {
+            body.finish();
             return Ok(qnil().as_value());
         }
-        unread.each_chunk(mrb, |chunk| {
+        body.each_chunk(mrb, |chunk| {
             dest.funcall::<_, _, Value>(mrb, c"<<", [chunk]).map(drop)
         })?;
         Ok(dest)
@@ -1728,16 +1728,16 @@ fn called_twice(mrb: &Mrb, response: Value) -> Result<Error, Error> {
     Ok(errno::io_error(mrb, &message))
 }
 
-/// The `dest` at `at` among `args`, the last a call takes past its
-/// `required` ones, `nil` naming none; one given beside a block raises
+/// The `dest` at `at` among `args`, the last a call takes past the `min` it
+/// requires, `nil` naming none; one given beside a block raises
 /// `ArgumentError`, as net-http's `read_body` refuses both.
 fn dest_of(
     mrb: &Mrb,
     args: &[Value],
-    (at, required): (usize, usize),
+    (at, min): (usize, usize),
     block: bool,
 ) -> Result<Option<Value>, Error> {
-    mrb.check_arity(args.len(), required..=at + 1)?;
+    mrb.check_arity(args.len(), min..=at + 1)?;
     let dest = args.get(at).copied().filter(|dest| !dest.is_nil());
     if dest.is_some() && block {
         return Err(argument_error(
@@ -1751,11 +1751,11 @@ fn dest_of(
 /// The body of `response`, or each chunk of it handed to `block`. Once the
 /// body is read, a block raises `IOError`, as CRuby's second `read_body` does.
 fn read_body_into(mrb: &Mrb, response: Value, block: Option<Proc>) -> Result<Value, Error> {
-    let body = read_streaming_body(mrb, response, |unread| {
-        let Some(block) = block.filter(|_| unread.carried) else {
-            return to_body(mrb, unread.read_body(mrb)?.as_deref());
+    let body = read_streaming_body(mrb, response, |body| {
+        let Some(block) = block.filter(|_| body.carried) else {
+            return to_body(mrb, body.read_body(mrb)?.as_deref());
         };
-        unread.each_chunk(mrb, |chunk| block.call::<_, Value>(mrb, [chunk]).map(drop))?;
+        body.each_chunk(mrb, |chunk| block.call::<_, Value>(mrb, [chunk]).map(drop))?;
         Ok(qnil().as_value())
     })?;
     match body {
@@ -1985,8 +1985,8 @@ fn update_uri(mrb: &Mrb, request: Value, http: Value) -> Result<(), Error> {
         query,
         nil,
     ];
-    let rebuilt: Value = class.funcall(mrb, c"new", components.as_slice())?;
-    ivar_set(mrb, request, c"@uri", rebuilt)
+    let uri: Value = class.funcall(mrb, c"new", components.as_slice())?;
+    ivar_set(mrb, request, c"@uri", uri)
 }
 
 /// `uri`: the URI a request was built from, or the one a response answers.
@@ -2151,9 +2151,9 @@ fn header_each(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
     };
     let header = RHash::try_convert(ivar_get(mrb, self_, c"@header")?, mrb)?;
     for name in header.keys(mrb)?.iter(mrb) {
-        let joined = join_values(mrb, header, name)?;
-        if !joined.is_nil() {
-            block.call::<_, Value>(mrb, [name, joined])?;
+        let value = join_values(mrb, header, name)?;
+        if !value.is_nil() {
+            block.call::<_, Value>(mrb, [name, value])?;
         }
     }
     Ok(header.as_value())

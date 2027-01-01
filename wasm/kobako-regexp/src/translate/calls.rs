@@ -24,7 +24,7 @@ pub(super) fn calls_itself<'a>(
         match piece {
             Piece::NamedReference {
                 kind: 'g', name, ..
-            } => reaches.extend(called_group(name, captures, names).map(|called| (within, called))),
+            } => reaches.extend(called_group(name, captures, names).map(|group| (within, group))),
             Piece::PlainGroup { .. } if !names.is_empty() => open.push(within),
             Piece::PlainGroup { .. } | Piece::NamedGroup { .. } => {
                 captures += 1;
@@ -42,13 +42,13 @@ pub(super) fn calls_itself<'a>(
         }
     }
     // The engine refuses a call to a group the pattern lacks.
-    reaches.retain(|&(_, called)| called <= captures);
+    reaches.retain(|&(_, group)| group <= captures);
     comes_back_around(&reaches, captures + 1)
 }
 
 /// The group a call names, by name, number, or distance from the call.
 fn called_group(name: &str, captures: usize, names: &[(&str, Vec<usize>)]) -> Option<usize> {
-    if let Some((_, numbers)) = names.iter().find(|(existing, _)| *existing == name) {
+    if let Some((_, numbers)) = names.iter().find(|(entry, _)| *entry == name) {
         return numbers.first().copied();
     }
     if let Some(back) = name.strip_prefix('-') {
@@ -69,16 +69,16 @@ fn comes_back_around(reaches: &[(usize, usize)], groups: usize) -> bool {
         reached_from[from].push(to);
         reached_by[to] += 1;
     }
-    let mut unreached: Vec<usize> = (0..groups)
+    let mut ready: Vec<usize> = (0..groups)
         .filter(|&group| reached_by[group] == 0)
         .collect();
     let mut left = groups;
-    while let Some(group) = unreached.pop() {
+    while let Some(group) = ready.pop() {
         left -= 1;
         for &to in &reached_from[group] {
             reached_by[to] -= 1;
             if reached_by[to] == 0 {
-                unreached.push(to);
+                ready.push(to);
             }
         }
     }

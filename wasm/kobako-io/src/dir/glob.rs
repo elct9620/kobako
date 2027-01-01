@@ -93,14 +93,14 @@ pub(super) fn glob(
 /// no depth of nesting uses it up.
 fn brace_expand(pattern: &[u8], escape: bool) -> Vec<Vec<u8>> {
     let mut spellings = Vec::new();
-    let mut unspelled = vec![pattern.to_vec()];
-    while let Some(pattern) = unspelled.pop() {
+    let mut patterns = vec![pattern.to_vec()];
+    while let Some(pattern) = patterns.pop() {
         match find_first_brace(&pattern, escape) {
             FirstBrace::None => spellings.push(pattern),
             FirstBrace::Unclosed => {}
             FirstBrace::Closed(lbrace, rbrace) => {
                 let alternatives = alternatives(&pattern, lbrace, rbrace, escape);
-                unspelled.extend(alternatives.into_iter().rev());
+                patterns.extend(alternatives.into_iter().rev());
             }
         }
     }
@@ -263,7 +263,7 @@ fn unescape(segment: &[u8], escape: bool) -> Vec<u8> {
 /// `FNM_DOTMATCH`.
 fn fnmatch(pattern: &[u8], name: &[u8], options: Options) -> bool {
     let first = match pattern {
-        [b'\\', escaped, ..] if options.escape => Some(*escaped),
+        [b'\\', byte, ..] if options.escape => Some(*byte),
         _ => pattern.first().copied(),
     };
     if !options.dotmatch && name.first() == Some(&b'.') && first != Some(b'.') {
@@ -574,13 +574,13 @@ impl Walk<'_> {
         let (mut recursive, mut brace) = (false, false);
         for &node in &pending {
             here.push(node);
-            let mut met = node;
+            let mut index = node;
             if matches!(nodes[node], Node::Recursive) {
                 recursive = true;
-                met += 1;
-                here.push(met);
+                index += 1;
+                here.push(index);
             }
-            brace |= matches!(&nodes[met], Node::Brace(segment, _)
+            brace |= matches!(&nodes[index], Node::Brace(segment, _)
                 if !recursive || segment.contains(&b'/'));
         }
         if brace {
@@ -669,7 +669,7 @@ fn next_nodes(
     let is_match = |segment: &Vec<u8>| fnmatch(segment, name, options);
     let mut next = Vec::new();
     for &node in here {
-        let met = match &nodes[node] {
+        let index = match &nodes[node] {
             Node::Recursive => {
                 (real_dir && name != b"." && (options.dotmatch || name.first() != Some(&b'.')))
                     .then_some(node)
@@ -678,7 +678,7 @@ fn next_nodes(
             Node::Brace(_, alternatives) => alternatives.iter().any(is_match).then_some(node + 1),
             Node::End | Node::DirEnd => None,
         };
-        next.extend(met.filter(|met| !next.contains(met)));
+        next.extend(index.filter(|index| !next.contains(index)));
     }
     next
 }

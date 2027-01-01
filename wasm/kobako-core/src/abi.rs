@@ -19,7 +19,7 @@ use kobako_transport::envelope::EncodeError;
 /// The bytes of a message the guest built. A length in a 32-bit memory
 /// always fits the `u32` that prefixes it, so a guest's message always
 /// frames.
-pub(crate) fn framed(message: Result<Vec<u8>, EncodeError>) -> Vec<u8> {
+pub(crate) fn expect_message(message: Result<Vec<u8>, EncodeError>) -> Vec<u8> {
     message.expect("a length in a 32-bit memory fits the u32 that prefixes it")
 }
 

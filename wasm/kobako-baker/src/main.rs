@@ -10,8 +10,8 @@ fn main() -> Result<()> {
     };
     let wasm =
         std::fs::read(&input).with_context(|| format!("read {}", input.to_string_lossy()))?;
-    let baked = kobako_baker::bake(&wasm)?;
-    std::fs::write(&output, &baked)
+    let component = kobako_baker::bake(&wasm)?;
+    std::fs::write(&output, &component)
         .with_context(|| format!("write {}", output.to_string_lossy()))?;
     Ok(())
 }

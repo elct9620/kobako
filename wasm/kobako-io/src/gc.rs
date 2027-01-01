@@ -28,8 +28,8 @@ pub(crate) fn init() {
 /// most, as Go's `GOGC` has it. A collection costs as much as those objects,
 /// so a run that keeps many collects less often.
 fn bytes_per_collection() -> usize {
-    let grown = memory_len().saturating_sub(BOOTED_WITH.load(Ordering::Relaxed));
-    LEAST_BYTES_PER_COLLECTION.max(grown / 2)
+    let growth = memory_len().saturating_sub(BOOTED_WITH.load(Ordering::Relaxed));
+    LEAST_BYTES_PER_COLLECTION.max(growth / 2)
 }
 
 /// The bytes the guest's linear memory holds, 0 outside a Guest Binary.

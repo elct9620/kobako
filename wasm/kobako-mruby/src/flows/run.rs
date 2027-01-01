@@ -65,10 +65,10 @@ fn call_entrypoint<G: crate::MrbGuest>(
     // already exists, so a name with none is undefined without adding one
     // to the guest's symbol table.
     let object_class = mrb.class_object();
-    let defined = mrb
+    let Some(target_sym) = mrb
         .check_id(run.entrypoint.as_bytes())
-        .filter(|&sym| object_class.const_defined(mrb, sym));
-    let Some(target_sym) = defined else {
+        .filter(|&sym| object_class.const_defined(mrb, sym))
+    else {
         let available = super::boot_constants::snippet_constants(kobako, &preamble.bindings.paths);
         return Err(Panic {
             available,

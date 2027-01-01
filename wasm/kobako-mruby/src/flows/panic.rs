@@ -24,7 +24,7 @@ pub(super) fn boot_panic(message: impl Into<String>) -> Panic {
 pub(super) fn codec_panic(kobako: &Kobako, position: Position, err: CodecError) -> Panic {
     match refusal::at(position, err) {
         Ok(refusal) => sandbox_panic(refusal.class, refusal.message),
-        Err(raised) => panic_from_error(kobako, raised),
+        Err(error) => panic_from_error(kobako, error),
     }
 }
 

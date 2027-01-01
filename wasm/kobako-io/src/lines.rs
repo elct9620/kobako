@@ -228,8 +228,9 @@ fn line_end_in(
 ) -> Option<usize> {
     let by_separator = separator.and_then(|separator| {
         (1..=chunk.len()).find(|end| {
-            let begun = separator.len().saturating_sub(*end);
-            chunk[..*end].ends_with(&separator[begun..]) && line.ends_with(&separator[..begun])
+            let prefix_len = separator.len().saturating_sub(*end);
+            chunk[..*end].ends_with(&separator[prefix_len..])
+                && line.ends_with(&separator[..prefix_len])
         })
     });
     let by_limit = limit

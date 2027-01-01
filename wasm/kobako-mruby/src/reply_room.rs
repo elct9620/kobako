@@ -25,8 +25,8 @@ pub(crate) fn start_run() {
 
 /// Makes room for what the host writes next, collecting where there is none.
 pub(crate) fn reserve() {
-    let grown = memory_len().saturating_sub(STARTED_WITH.load(Ordering::Relaxed));
-    let len = MOST.load(Ordering::Relaxed).min(grown / 4);
+    let growth = memory_len().saturating_sub(STARTED_WITH.load(Ordering::Relaxed));
+    let len = MOST.load(Ordering::Relaxed).min(growth / 4);
     let mut room = Vec::<u8>::new();
     if room.try_reserve_exact(len).is_err() {
         MOST.store(len / 2, Ordering::Relaxed);

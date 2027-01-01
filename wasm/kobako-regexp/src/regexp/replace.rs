@@ -156,7 +156,7 @@ fn push_group(out: &mut String, subject: &str, span: &MatchSpan, index: usize) {
 
 fn name_to_index(state: &RegexpState, span: &MatchSpan, name: &str) -> Option<usize> {
     let groups = named_groups(state);
-    let (_, indexes) = groups.iter().find(|(existing, _)| *existing == name)?;
+    let (_, indexes) = groups.iter().find(|(entry, _)| *entry == name)?;
     group_of_name(indexes, |index| {
         span.groups.get(index - 1).is_some_and(Option::is_some)
     })

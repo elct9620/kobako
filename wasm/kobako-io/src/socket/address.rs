@@ -179,15 +179,15 @@ fn inet_aton_exact(text: &str) -> Option<Ipv4Addr> {
             }
         })
         .collect::<Option<Vec<u32>>>()?;
-    let (last, leading) = numbers.split_last()?;
-    if leading.iter().any(|n| *n > 0xff) {
+    let (last, rest) = numbers.split_last()?;
+    if rest.iter().any(|n| *n > 0xff) {
         return None;
     }
-    let room = 32 - 8 * u32::try_from(leading.len()).ok()?;
+    let room = 32 - 8 * u32::try_from(rest.len()).ok()?;
     if room < 32 && *last >= 1 << room {
         return None;
     }
-    let high = leading
+    let high = rest
         .iter()
         .zip([24, 16, 8])
         .fold(0u32, |ip, (n, shift)| ip | n << shift);

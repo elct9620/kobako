@@ -186,7 +186,7 @@ fn multi_fold(c: char) -> Option<&'static str> {
     MULTI
         .iter()
         .find(|(source, _)| *source == c)
-        .map(|(_, folded)| *folded)
+        .map(|(_, fold)| *fold)
 }
 
 fn simple_fold(c: char) -> char {
@@ -199,17 +199,17 @@ fn simple_fold(c: char) -> char {
 /// How many pattern characters from `at` together fold to what one
 /// character folds to, with that fold.
 fn joined_folds(run: &[char], at: usize) -> Vec<(usize, &'static str)> {
-    let mut joined: Vec<(usize, &'static str)> = Vec::new();
+    let mut folds: Vec<(usize, &'static str)> = Vec::new();
     for (_, target) in MULTI {
         let len = target.chars().count();
         let spelled = run
             .get(at..at + len)
             .is_some_and(|chars| chars.iter().map(|c| simple_fold(*c)).eq(target.chars()));
-        if spelled && !joined.contains(&(len, target)) {
-            joined.push((len, target));
+        if spelled && !folds.contains(&(len, target)) {
+            folds.push((len, target));
         }
     }
-    joined
+    folds
 }
 
 fn push_literal(out: &mut String, c: char) {
@@ -220,17 +220,17 @@ fn push_literal(out: &mut String, c: char) {
     }
 }
 
-fn push_fold(out: &mut String, folded: &str) {
-    for c in folded.chars() {
+fn push_fold(out: &mut String, fold: &str) {
+    for c in fold.chars() {
         push_literal(out, c);
     }
 }
 
-/// The characters whose fold is `folded`, as a class.
-fn sources_of(folded: &str) -> String {
+/// The characters whose fold is `fold`, as a class.
+fn sources_of(fold: &str) -> String {
     let mut class = String::from("[");
     for (source, target) in MULTI {
-        if target == folded {
+        if target == fold {
             push_literal(&mut class, source);
         }
     }
@@ -242,11 +242,11 @@ fn sources_of(folded: &str) -> String {
 /// what it folds to when that is several characters.
 fn push_alone(out: &mut String, c: char) {
     match multi_fold(c) {
-        Some(folded) => {
+        Some(fold) => {
             out.push_str("(?:");
             push_literal(out, c);
             out.push('|');
-            push_fold(out, folded);
+            push_fold(out, fold);
             out.push(')');
         }
         None => push_literal(out, c),
@@ -276,17 +276,17 @@ fn write_spellings(run: &[char], at: usize, out: &mut String) -> Result<(), &'st
     if at == run.len() {
         return Ok(());
     }
-    let joined = joined_folds(run, at);
-    if joined.is_empty() {
+    let folds = joined_folds(run, at);
+    if folds.is_empty() {
         push_alone(out, run[at]);
         return write_spellings(run, at + 1, out);
     }
     out.push_str("(?:");
     push_alone(out, run[at]);
     write_spellings(run, at + 1, out)?;
-    for (len, folded) in joined {
+    for (len, fold) in folds {
         out.push('|');
-        out.push_str(&sources_of(folded));
+        out.push_str(&sources_of(fold));
         write_spellings(run, at + len, out)?;
     }
     out.push(')');
@@ -297,9 +297,9 @@ fn write_spellings(run: &[char], at: usize, out: &mut String) -> Result<(), &'st
 /// character it `writes` that folds to more than one.
 pub(super) fn class_folds(writes: impl Fn(char) -> bool) -> Vec<String> {
     let mut folds: Vec<String> = Vec::new();
-    for (_, folded) in MULTI.iter().filter(|(c, _)| writes(*c)) {
+    for (_, fold) in MULTI.iter().filter(|(c, _)| writes(*c)) {
         let mut text = String::new();
-        push_fold(&mut text, folded);
+        push_fold(&mut text, fold);
         if !folds.contains(&text) {
             folds.push(text);
         }

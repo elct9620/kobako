@@ -353,11 +353,11 @@ fn path_bytes_of(mrb: &Mrb, value: Value) -> Result<Vec<u8>, Error> {
 /// joined path ends in, and one without is set after a single `/` unless
 /// the path already ends in one.
 fn file_s_join(mrb: &Mrb, _self: Value, args: &[Value]) -> Result<Value, Error> {
-    let mut joined = JoinedPath::default();
+    let mut result = JoinedPath::default();
     for &part in args {
-        joined.push(&join_part(mrb, part)?);
+        result.push(&join_part(mrb, part)?);
     }
-    Ok(mrb.str_new(&joined.bytes().unwrap_or_default())?.as_value())
+    Ok(mrb.str_new(&result.bytes().unwrap_or_default())?.as_value())
 }
 
 /// The path of `part`, an Array's elements joined in turn. The Arrays being
@@ -367,22 +367,22 @@ fn join_part(mrb: &Mrb, part: Value) -> Result<Vec<u8>, Error> {
     struct Frame<'a> {
         id: i64,
         elements: LiveElements<'a>,
-        joined: JoinedPath,
+        result: JoinedPath,
     }
     let mut frames: Vec<Frame> = Vec::new();
     let mut next = Some(part);
     loop {
         let path = match next {
             Some(part) => match RArray::from_value(part) {
-                Some(nested) => {
+                Some(array) => {
                     let id = part.object_id();
                     if frames.iter().any(|outer| outer.id == id) {
                         return Err(argument_error(mrb, "recursive array"));
                     }
                     frames.push(Frame {
                         id,
-                        elements: LiveElements::new(mrb, nested),
-                        joined: JoinedPath::default(),
+                        elements: LiveElements::new(mrb, array),
+                        result: JoinedPath::default(),
                     });
                     None
                 }
@@ -390,11 +390,11 @@ fn join_part(mrb: &Mrb, part: Value) -> Result<Vec<u8>, Error> {
             },
             None => frames
                 .pop()
-                .map(|frame| frame.joined.bytes().unwrap_or_default()),
+                .map(|frame| frame.result.bytes().unwrap_or_default()),
         };
         match (frames.last_mut(), path) {
             (None, path) => return Ok(path.unwrap_or_default()),
-            (Some(frame), Some(path)) => frame.joined.push(&path),
+            (Some(frame), Some(path)) => frame.result.push(&path),
             (Some(_), None) => {}
         }
         next = frames.last_mut().and_then(|frame| frame.elements.next());
@@ -407,17 +407,17 @@ struct JoinedPath(Option<Vec<u8>>);
 
 impl JoinedPath {
     fn push(&mut self, part: &[u8]) {
-        let Some(joined) = &mut self.0 else {
+        let Some(path) = &mut self.0 else {
             self.0 = Some(part.to_vec());
             return;
         };
-        let tail = trimmed_path_of(joined).len();
+        let tail = trimmed_path_of(path).len();
         if part.first() == Some(&b'/') {
-            joined.truncate(tail);
-        } else if tail == joined.len() {
-            joined.push(b'/');
+            path.truncate(tail);
+        } else if tail == path.len() {
+            path.push(b'/');
         }
-        joined.extend_from_slice(part);
+        path.extend_from_slice(part);
     }
 
     fn bytes(self) -> Option<Vec<u8>> {
@@ -434,22 +434,22 @@ fn trimmed_path_of(path: &[u8]) -> &[u8] {
 
 /// The last component, trailing separators dropped; `/` for the root.
 fn last_component_of(path: &[u8]) -> &[u8] {
-    let trimmed = trimmed_path_of(path);
-    if trimmed.is_empty() {
+    let name = trimmed_path_of(path);
+    if name.is_empty() {
         return if path.is_empty() { b"" } else { b"/" };
     }
-    trimmed.rsplit(|b| *b == b'/').next().unwrap_or(trimmed)
+    name.rsplit(|b| *b == b'/').next().unwrap_or(name)
 }
 
 /// Where a base's extension starts, as CRuby's `ruby_enc_find_extname` reads
 /// it: its leading dots skipped, then its last dot, a dot at the end naming
 /// `.` alone.
 fn extname_start_of(base: &[u8]) -> Option<usize> {
-    let leading = base.iter().take_while(|b| **b == b'.').count();
-    base[leading..]
+    let dot_count = base.iter().take_while(|b| **b == b'.').count();
+    base[dot_count..]
         .iter()
         .rposition(|b| *b == b'.')
-        .map(|dot| leading + dot)
+        .map(|dot| dot_count + dot)
 }
 
 fn file_s_basename(mrb: &Mrb, _self: Value, _args: &[Value]) -> Result<Value, Error> {
@@ -475,10 +475,10 @@ fn file_s_dirname(mrb: &Mrb, _self: Value, path: Value) -> Result<Value, Error> 
     let path = path_bytes_of(mrb, path)?;
     let extra = path.iter().take_while(|b| **b == b'/').count().max(1) - 1;
     let path = &path[extra..];
-    let trimmed = trimmed_path_of(path);
-    let dir: &[u8] = match trimmed.iter().rposition(|b| *b == b'/') {
+    let name = trimmed_path_of(path);
+    let dir: &[u8] = match name.iter().rposition(|b| *b == b'/') {
         Some(0) => b"/",
-        Some(at) => trimmed_path_of(&trimmed[..at]),
+        Some(at) => trimmed_path_of(&name[..at]),
         None if path.first() == Some(&b'/') => b"/",
         None => b".",
     };

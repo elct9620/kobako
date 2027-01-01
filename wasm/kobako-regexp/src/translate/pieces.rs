@@ -392,7 +392,7 @@ impl<'a> Pieces<'a> {
         };
         let target = &self.rest[prefix..];
         let (byte, len) = match target.as_bytes() {
-            [b'\\', escaped, ..] => match simple_escape(*escaped) {
+            [b'\\', byte, ..] => match simple_escape(*byte) {
                 Some(byte) => (byte, 2),
                 None => {
                     self.take(prefix);

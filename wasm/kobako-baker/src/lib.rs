@@ -26,7 +26,7 @@ pub fn bake(wasm: &[u8]) -> Result<Vec<u8>> {
     let mut store = Store::new(&engine, ());
     let mut wizer = wasmtime_wizer::Wizer::new();
     wizer.init_func("wizer-initialize");
-    let (baked, _) = pollster::block_on(wizer.run_component(
+    let (component, _) = pollster::block_on(wizer.run_component(
         &mut store,
         wasm,
         async |store: &mut Store<()>, component: &Component| {
@@ -38,7 +38,7 @@ pub fn bake(wasm: &[u8]) -> Result<Vec<u8>> {
             linker.instantiate(store, component)
         },
     ))?;
-    Ok(baked)
+    Ok(component)
 }
 
 fn deterministic_linker(engine: &wasmtime::Engine) -> Result<Linker<()>> {

@@ -176,9 +176,9 @@ fn compile(mrb: &Mrb, source: String, options: i64) -> Result<Value, Error> {
     if let Some(engine) = cache_get(mrb, &source, options) {
         return Ok(wrap_regexp(mrb, engine, source, options));
     }
-    let translated = translate::pattern(&source, options)
+    let translation = translate::pattern(&source, options)
         .map_err(|reason| regexp_error(mrb, &source, &reason))?;
-    match Engine::compile(translated) {
+    match Engine::compile(translation) {
         Ok(engine) => {
             let engine = Arc::new(engine);
             cache_put(mrb, source.clone(), options, &engine);
@@ -367,7 +367,7 @@ fn named_groups(state: &RegexpState) -> Vec<(&str, Vec<usize>)> {
     let mut groups: Vec<(&str, Vec<usize>)> = Vec::new();
     for (index, name) in state.engine.regex().capture_names().enumerate() {
         let Some(name) = name else { continue };
-        match groups.iter_mut().find(|(existing, _)| *existing == name) {
+        match groups.iter_mut().find(|(entry, _)| *entry == name) {
             Some((_, indexes)) => indexes.push(index),
             None => groups.push((name, vec![index])),
         }
@@ -410,7 +410,7 @@ fn rx_to_s(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
         return Ok(qnil().as_value());
     };
     let (options, body) = match render::lift_inline_group(&state.source) {
-        Some((enabled, disabled, inner)) => ((state.options | enabled) & !disabled, inner),
+        Some((on, off, inner)) => ((state.options | on) & !off, inner),
         None => (state.options, state.source.as_str()),
     };
     let body = render::expr_str(body);
@@ -535,7 +535,7 @@ fn string_pattern(
 /// `String`, naming `nil`, `true` and `false` by value as mruby's type
 /// check does.
 fn not_a_pattern(mrb: &Mrb, arg: Value) -> Error {
-    let named =
+    let text =
         if arg.is_nil() || Qtrue::from_value(arg).is_some() || Qfalse::from_value(arg).is_some() {
             arg.inspect(mrb)
         } else {
@@ -543,7 +543,7 @@ fn not_a_pattern(mrb: &Mrb, arg: Value) -> Error {
         };
     type_error(
         mrb,
-        &format!("wrong argument type {named} (expected Regexp)"),
+        &format!("wrong argument type {text} (expected Regexp)"),
     )
 }
 

@@ -43,11 +43,11 @@ impl SocketIo for Connection {
     /// `RCV_SHUTDOWN`.
     fn receive(&self, mrb: &Mrb, max: usize, wait: Wait) -> Result<Poll<Option<Vec<u8>>>, Error> {
         if self.io().rcv_shut.get() {
-            let received = match max {
+            let poll = match max {
                 0 => Poll::Pending,
                 _ => self.receive_from_stream(mrb, max, Wait::DontWait)?,
             };
-            return Ok(match received {
+            return Ok(match poll {
                 Poll::Pending => Poll::Ready(None),
                 ready => ready,
             });
@@ -65,13 +65,13 @@ impl SocketIo for Connection {
         call: Option<&str>,
     ) -> Result<Poll<usize>, Error> {
         let fd = self.fd(mrb)?;
-        let failed = |err| errno::from_io_in(mrb, &err, call);
+        let to_error = |err| errno::from_io_in(mrb, &err, call);
         // An empty send asks too, as Linux's `tcp_sendmsg` checks the writing
         // side before the length.
         if wait == Wait::Blocking {
             let mut rest = bytes;
             loop {
-                let n = sys::send(fd, rest, wait).map_err(failed)?;
+                let n = sys::send(fd, rest, wait).map_err(to_error)?;
                 rest = &rest[n..];
                 if rest.is_empty() {
                     return Ok(Poll::Ready(bytes.len()));
@@ -81,7 +81,7 @@ impl SocketIo for Connection {
         match sys::send(fd, bytes, wait) {
             Ok(n) => Ok(Poll::Ready(n)),
             Err(err) if errno::names(&err, c"EAGAIN") => Ok(Poll::Pending),
-            Err(err) => Err(failed(err)),
+            Err(err) => Err(to_error(err)),
         }
     }
 
@@ -230,7 +230,7 @@ fn dial(mrb: &Mrb, args: &[Value], caller: Caller) -> Result<Connection, Error> 
         (Some(sec), Caller::TcpSocketNew) => time_interval_of(mrb, sec),
         (Some(sec), Caller::SocketTcp) => deadline_of(mrb, sec),
     };
-    let (ips, port, quoted) = ends_of(mrb, host, port, &resolv_timeout, "connect(2)")?;
+    let (ips, port, message) = ends_of(mrb, host, port, &resolv_timeout, "connect(2)")?;
     let local = if local.iter().any(|end| !end.is_nil()) {
         let none = qnil().as_value();
         Some(local_of(
@@ -241,17 +241,17 @@ fn dial(mrb: &Mrb, args: &[Value], caller: Caller) -> Result<Connection, Error> 
     } else {
         None
     };
-    let named = |call: &str, quoted: &str, (ip, port): (Ipv4Addr, u16)| match caller {
-        Caller::TcpSocketNew => quoted.to_string(),
+    let message_of = |call: &str, message: &str, (ip, port): (Ipv4Addr, u16)| match caller {
+        Caller::TcpSocketNew => message.to_string(),
         Caller::SocketTcp => format!("{call} for {ip}:{port}"),
     };
     let mut last = None;
     for ip in ips {
         let attempt = || -> Result<Result<Connection, Error>, Error> {
-            let call = named("connect(2)", &quoted, (ip, port));
+            let call = message_of("connect(2)", &message, (ip, port));
             // CRuby's `rsock_syserr_fail_host_port` raises ETIMEDOUT as
             // `IO::TimeoutError`, while `Socket.tcp` raises it as itself.
-            let failed = |err: std::io::Error| match caller {
+            let to_error = |err: std::io::Error| match caller {
                 Caller::TcpSocketNew if errno::names(&err, c"ETIMEDOUT") => {
                     errno::to_error(mrb, io_timeout_error(mrb), &call)
                 }
@@ -265,11 +265,11 @@ fn dial(mrb: &Mrb, args: &[Value], caller: Caller) -> Result<Connection, Error> 
             );
             let (socket, is_connected) = match (result, &local) {
                 (Ok(pair), _) => pair,
-                (Err(err), Some((ip, port, quoted))) if err.at_bind => {
-                    let bind_call = named("bind(2)", quoted, (*ip, *port));
+                (Err(err), Some((ip, port, message))) if err.at_bind => {
+                    let bind_call = message_of("bind(2)", message, (*ip, *port));
                     return Ok(Err(errno::from_io(mrb, &err.source, &bind_call)));
                 }
-                (Err(err), _) => return Ok(Err(failed(err.source))),
+                (Err(err), _) => return Ok(Err(to_error(err.source))),
             };
             let fd = socket.as_raw_fd();
             if !is_connected {
@@ -296,7 +296,7 @@ fn dial(mrb: &Mrb, args: &[Value], caller: Caller) -> Result<Connection, Error> 
                     });
                 }
                 if let Err(err) = sys::connect_result(fd) {
-                    return Ok(Err(failed(err)));
+                    return Ok(Err(to_error(err)));
                 }
             }
             sys::set_waiting(fd, Wait::Blocking)
@@ -327,17 +327,19 @@ fn start_connect(
     peer: (Ipv4Addr, u16),
     local: Option<(Ipv4Addr, u16)>,
 ) -> Result<(SharedFd, bool), StartError> {
-    let failed = |at_bind| move |source| StartError { source, at_bind };
-    let socket = sys::open_tcp().map(SharedFd::new).map_err(failed(false))?;
+    let to_error = |at_bind| move |source| StartError { source, at_bind };
+    let socket = sys::open_tcp()
+        .map(SharedFd::new)
+        .map_err(to_error(false))?;
     let fd = socket.as_raw_fd();
     if let Some(local) = local {
-        sys::bind(fd, local).map_err(failed(true))?;
+        sys::bind(fd, local).map_err(to_error(true))?;
     }
-    sys::set_waiting(fd, Wait::DontWait).map_err(failed(false))?;
+    sys::set_waiting(fd, Wait::DontWait).map_err(to_error(false))?;
     match sys::connect(fd, peer) {
         Ok(()) => Ok((socket, true)),
         Err(err) if errno::names(&err, c"EINPROGRESS") => Ok((socket, false)),
-        Err(err) => Err(failed(false)(err)),
+        Err(err) => Err(to_error(false)(err)),
     }
 }
 
