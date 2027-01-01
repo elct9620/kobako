@@ -64,8 +64,8 @@ module KobakoRoster
   # the whole repo. Dot-directories are repo meta, never a tier;
   # root-level files enter only through an explicit category entry.
   def uncategorized_dirs(tracked_paths, categories: CATEGORIES)
-    categorized = categories.values.flat_map { |category| category[:paths] }
-    tracked_paths.filter_map { |path| path[%r{\A([^/.][^/]*)/}, 1] }.uniq - categorized
+    categorized_paths = categories.values.flat_map { |category| category[:paths] }
+    tracked_paths.filter_map { |path| path[%r{\A([^/.][^/]*)/}, 1] }.uniq - categorized_paths
   end
 
   # The staleness half of the completeness guard, mirroring the

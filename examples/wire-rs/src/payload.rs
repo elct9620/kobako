@@ -23,7 +23,7 @@ pub struct Raw(Vec<u8>);
 
 impl Raw {
     pub fn nil() -> Self {
-        Self::written(Encoder::write_nil).expect("nil always writes")
+        Self::from_fn(Encoder::write_nil).expect("nil always writes")
     }
 
     pub fn as_bytes(&self) -> &[u8] {
@@ -40,7 +40,7 @@ impl Raw {
         inspect(&self.0).unwrap_or_else(|err| format!("<unreadable: {err}>"))
     }
 
-    fn written(write: impl FnOnce(&mut Encoder) -> Result<(), Error>) -> Result<Self, Error> {
+    fn from_fn(write: impl FnOnce(&mut Encoder) -> Result<(), Error>) -> Result<Self, Error> {
         let mut encoder = Encoder::new();
         write(&mut encoder)?;
         Ok(Raw(encoder.into_bytes()))
@@ -71,38 +71,38 @@ impl Visitor for RawVisitor {
     type Value = Raw;
 
     fn visit_unit(self) -> Result<Raw, Error> {
-        Raw::written(Encoder::write_nil)
+        Raw::from_fn(Encoder::write_nil)
     }
     fn visit_bool(self, value: bool) -> Result<Raw, Error> {
-        Raw::written(|encoder| encoder.write_bool(value))
+        Raw::from_fn(|encoder| encoder.write_bool(value))
     }
     fn visit_i64(self, value: i64) -> Result<Raw, Error> {
-        Raw::written(|encoder| encoder.write_sint(value))
+        Raw::from_fn(|encoder| encoder.write_sint(value))
     }
     fn visit_u64(self, value: u64) -> Result<Raw, Error> {
-        Raw::written(|encoder| encoder.write_uint(value))
+        Raw::from_fn(|encoder| encoder.write_uint(value))
     }
     fn visit_f64(self, value: f64) -> Result<Raw, Error> {
-        Raw::written(|encoder| encoder.write_f64(value))
+        Raw::from_fn(|encoder| encoder.write_f64(value))
     }
     fn visit_str(self, text: &str) -> Result<Raw, Error> {
-        Raw::written(|encoder| encoder.write_str(text))
+        Raw::from_fn(|encoder| encoder.write_str(text))
     }
     fn visit_bytes(self, bytes: &[u8]) -> Result<Raw, Error> {
-        Raw::written(|encoder| encoder.write_bin(bytes))
+        Raw::from_fn(|encoder| encoder.write_bin(bytes))
     }
     fn visit_sym(self, name: &str) -> Result<Raw, Error> {
-        Raw::written(|encoder| encoder.write_sym(name))
+        Raw::from_fn(|encoder| encoder.write_sym(name))
     }
     fn visit_handle(self, id: u32) -> Result<Raw, Error> {
-        Raw::written(|encoder| encoder.write_handle(id))
+        Raw::from_fn(|encoder| encoder.write_handle(id))
     }
     fn visit_seq<A: SeqAccess>(self, mut seq: A) -> Result<Raw, Error> {
         let mut items = Vec::with_capacity(cautious::<Raw>(seq.size_hint()));
         while let Some(item) = seq.next_element_seed(self)? {
             items.push(item);
         }
-        let header = Raw::written(|encoder| encoder.write_array_len(items.len()))?;
+        let header = Raw::from_fn(|encoder| encoder.write_array_len(items.len()))?;
         Ok(Raw::collection(header, items))
     }
     fn visit_map<A: MapAccess>(self, mut map: A) -> Result<Raw, Error> {
@@ -111,7 +111,7 @@ impl Visitor for RawVisitor {
             members.push(key);
             members.push(map.next_value_seed(self)?);
         }
-        let header = Raw::written(|encoder| encoder.write_map_len(members.len() / 2))?;
+        let header = Raw::from_fn(|encoder| encoder.write_map_len(members.len() / 2))?;
         Ok(Raw::collection(header, members))
     }
 }

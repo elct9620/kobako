@@ -74,8 +74,8 @@ module Kobako
       def figures(value, count = 3)
         return "0" if value.zero?
 
-        rounded = value.round(digits(value, count))
-        format("%.#{[digits(rounded, count), 0].max}f", rounded)
+        rounded_value = value.round(digits(value, count))
+        format("%.#{[digits(rounded_value, count), 0].max}f", rounded_value)
       end
 
       # The place +count+ significant figures of +value+ round at: decimals

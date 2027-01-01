@@ -21,7 +21,7 @@ module Kobako
       # What +callers+ sessions hold while each waits on +model+, every one
       # started on its own Thread by +ask+: the resident memory each adds,
       # and the CPU they spend per second of waiting.
-      def waiting(model, callers, &ask)
+      def waiting_cost(model, callers, &ask)
         GC.start
         before = Host.footprint
         threads = Array.new(callers) { Thread.new(&ask) }
@@ -35,7 +35,7 @@ module Kobako
       # Run the block with at least +runs+ guest threads, so that many runs
       # are carried at once instead of waiting their turn, and restore the
       # count afterwards.
-      def carrying(runs)
+      def with_guest_threads(runs)
         before = Kobako.max_guest_threads
         Kobako.max_guest_threads = runs if runs > before
         yield

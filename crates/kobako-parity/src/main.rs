@@ -289,23 +289,23 @@ fn lifetime(backend: &Json) -> Result<Lifetime, String> {
 /// backend behaviors.
 fn backend_stub(methods: &Json) -> Result<AnswersFromScenario, String> {
     let mut discard = Vec::new();
-    let mut parsed = HashMap::new();
+    let mut behaviors = HashMap::new();
     if let Some(entries) = methods.as_object() {
         for (name, behavior) in entries {
-            parsed.insert(name.clone(), parse_behavior(behavior, &mut discard)?);
+            behaviors.insert(name.clone(), parse_behavior(behavior, &mut discard)?);
         }
     }
     Ok(AnswersFromScenario {
-        methods: parsed,
-        exposed: None,
+        methods: behaviors,
+        exposed_methods: None,
     })
 }
 
-fn parse_options(options: &Json) -> Result<Options, String> {
-    let mut parsed = Options::default();
-    let size = |key: &str| options[key].as_u64().and_then(|n| usize::try_from(n).ok());
-    let limits = &mut parsed.limits;
-    limits.timeout = options["timeout_ms"]
+fn parse_options(json: &Json) -> Result<Options, String> {
+    let mut options = Options::default();
+    let size = |key: &str| json[key].as_u64().and_then(|n| usize::try_from(n).ok());
+    let limits = &mut options.limits;
+    limits.timeout = json["timeout_ms"]
         .as_u64()
         .map(Duration::from_millis)
         .or(limits.timeout);
@@ -313,14 +313,14 @@ fn parse_options(options: &Json) -> Result<Options, String> {
     limits.stdout_limit = size("stdout_limit").or(limits.stdout_limit);
     limits.stderr_limit = size("stderr_limit").or(limits.stderr_limit);
     limits.open_file_limit = size("open_file_limit").or(limits.open_file_limit);
-    if let Some(profile) = options["profile"].as_str() {
-        parsed.profile = match profile {
+    if let Some(profile) = json["profile"].as_str() {
+        options.profile = match profile {
             "hermetic" => Profile::Hermetic,
             "permissive" => Profile::Permissive,
             other => return Err(format!("unknown profile {other:?}")),
         };
     }
-    Ok(parsed)
+    Ok(options)
 }
 
 fn bind_service(
@@ -340,7 +340,7 @@ fn bind_service(
             methods.insert(name.clone(), parse_behavior(behavior, opaques)?);
         }
     }
-    let exposed = match service["exposed"].as_array() {
+    let exposed_methods = match service["exposed"].as_array() {
         Some(names) => Some(
             names
                 .iter()
@@ -356,7 +356,11 @@ fn bind_service(
     sandbox
         .bind(
             path,
-            AnswersFromScenario { methods, exposed }.into_receiver(),
+            AnswersFromScenario {
+                methods,
+                exposed_methods,
+            }
+            .into_receiver(),
         )
         .map_err(|err| format!("bind failed: {err}"))
 }
@@ -475,7 +479,7 @@ impl ValueReceiver for AnswersLabel {
 /// absent means the surface stays unchanged.
 struct AnswersFromScenario {
     methods: HashMap<String, Behavior>,
-    exposed: Option<Vec<String>>,
+    exposed_methods: Option<Vec<String>>,
 }
 
 impl ValueReceiver for AnswersFromScenario {
@@ -525,7 +529,7 @@ impl ValueReceiver for AnswersFromScenario {
     }
 
     fn responds_to_guest(&self, method: &str) -> bool {
-        self.exposed
+        self.exposed_methods
             .as_ref()
             .is_none_or(|names| names.iter().any(|name| name == method))
     }
@@ -604,9 +608,9 @@ fn observe(
             Ok(execution) => {
                 match execution.value() {
                     Ok(value) => {
-                        let tagged = tag_value(&value, &execution, opaques);
+                        let tagged_value = tag_value(&value, &execution, opaques);
                         observable.insert("status".into(), json!("ok"));
-                        observable.insert("value".into(), tagged);
+                        observable.insert("value".into(), tagged_value);
                     }
                     Err(error) => write_failure(&mut observable, &error),
                 }
@@ -663,14 +667,14 @@ fn run_verb(
                 .as_str()
                 .ok_or("run invocation must carry target")?;
             let args = match invocation["args"].as_array() {
-                Some(tagged) => tagged
+                Some(tagged_values) => tagged_values
                     .iter()
                     .map(|tag| untag_run_arg(tag, opaques))
                     .collect::<Result<_, _>>()?,
                 None => Vec::new(),
             };
             let kwargs = match invocation["kwargs"].as_object() {
-                Some(tagged) => tagged
+                Some(tagged_values) => tagged_values
                     .iter()
                     .map(|(key, tag)| Ok((key.clone(), untag_run_arg(tag, opaques)?)))
                     .collect::<Result<_, String>>()?,
@@ -757,7 +761,7 @@ fn override_stubs(overrides: &[Json], opaques: &mut Opaques) -> Result<OverrideS
             }
             let stub: Arc<dyn Receiver> = (AnswersFromScenario {
                 methods,
-                exposed: None,
+                exposed_methods: None,
             })
             .into_receiver();
             Ok((path, stub))
@@ -773,7 +777,7 @@ fn late_bind(sandbox: &mut Sandbox, invocation: &Json) -> Result<Result<Value, E
         .ok_or("late_bind invocation must carry name")?;
     let stub = AnswersFromScenario {
         methods: HashMap::new(),
-        exposed: None,
+        exposed_methods: None,
     };
     Ok(sandbox
         .bind(path, stub.into_receiver())
@@ -844,44 +848,50 @@ fn handle_label(value: &Value, execution: &Execution, opaques: &Opaques) -> Opti
         .map(|(label, _)| label.clone())
 }
 
-fn untag_run_arg(tagged: &Json, opaques: &mut Opaques) -> Result<RunArg, String> {
-    if tagged["t"].as_str() == Some("opaque") {
-        let label = tagged["label"]
+fn untag_run_arg(tagged_value: &Json, opaques: &mut Opaques) -> Result<RunArg, String> {
+    if tagged_value["t"].as_str() == Some("opaque") {
+        let label = tagged_value["label"]
             .as_str()
-            .ok_or_else(|| format!("malformed tagged value: {tagged}"))?;
+            .ok_or_else(|| format!("malformed tagged value: {tagged_value}"))?;
         return Ok(RunArg::Object(register_opaque(opaques, label)));
     }
-    untag_value(tagged).map(RunArg::Value)
+    untag_value(tagged_value).map(RunArg::Value)
 }
 
 /// Tagged JSON back to a wire `Value` (stub constants in scenarios).
-fn untag_value(tagged: &Json) -> Result<Value, String> {
-    let err = || format!("malformed tagged value: {tagged}");
-    match tagged["t"].as_str().ok_or_else(err)? {
+fn untag_value(tagged_value: &Json) -> Result<Value, String> {
+    let err = || format!("malformed tagged value: {tagged_value}");
+    match tagged_value["t"].as_str().ok_or_else(err)? {
         "nil" => Ok(Value::Nil),
-        "bool" => Ok(Value::Bool(tagged["v"].as_bool().ok_or_else(err)?)),
+        "bool" => Ok(Value::Bool(tagged_value["v"].as_bool().ok_or_else(err)?)),
         "int" => {
             // The tag rides both signed and unsigned wire ints as one
             // decimal string; accept the full range back.
-            let digits = tagged["v"].as_str().ok_or_else(err)?;
+            let digits = tagged_value["v"].as_str().ok_or_else(err)?;
             digits
                 .parse()
                 .map(Value::Int)
                 .or_else(|_| digits.parse().map(Value::UInt))
                 .map_err(|_| err())
         }
-        "float" => Ok(Value::Float(tagged["v"].as_f64().ok_or_else(err)?)),
-        "str" => Ok(Value::Str(tagged["v"].as_str().ok_or_else(err)?.into())),
-        "bin" => Ok(Value::Bin(unhex(tagged["hex"].as_str().ok_or_else(err)?)?)),
-        "sym" => Ok(Value::Sym(tagged["v"].as_str().ok_or_else(err)?.into())),
+        "float" => Ok(Value::Float(tagged_value["v"].as_f64().ok_or_else(err)?)),
+        "str" => Ok(Value::Str(
+            tagged_value["v"].as_str().ok_or_else(err)?.into(),
+        )),
+        "bin" => Ok(Value::Bin(unhex(
+            tagged_value["hex"].as_str().ok_or_else(err)?,
+        )?)),
+        "sym" => Ok(Value::Sym(
+            tagged_value["v"].as_str().ok_or_else(err)?.into(),
+        )),
         "array" => {
-            let items = tagged["v"].as_array().ok_or_else(err)?;
+            let items = tagged_value["v"].as_array().ok_or_else(err)?;
             Ok(Value::Array(
                 items.iter().map(untag_value).collect::<Result<_, _>>()?,
             ))
         }
         "map" => {
-            let pairs = tagged["v"].as_array().ok_or_else(err)?;
+            let pairs = tagged_value["v"].as_array().ok_or_else(err)?;
             let mut entries = Vec::with_capacity(pairs.len());
             for pair in pairs {
                 let kv = pair.as_array().filter(|kv| kv.len() == 2).ok_or_else(err)?;

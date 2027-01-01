@@ -25,19 +25,19 @@ module Kobako
       def show(value, count = 3)
         return "—" if value.nil?
 
-        Units.show(value, time? ? :seconds : registered.quantities.fetch(quantity).unit, count)
+        Units.show(value, time? ? :seconds : registered_row.quantities.fetch(quantity).unit, count)
       end
 
       # kobako's value, to no more figures than its spread allows, as a
       # sentence quotes it.
-      def rounded = show(value, Units.significant(spread))
+      def rounded_value = show(value, Units.significant(spread))
 
       # kobako's value as a table shows it, its spread beside it, as
       # benchstat shows a value and its variation in one cell, and marked
       # "loaded" when a start ran with the machine busy.
-      def measured
-        shown = [rounded, ("± #{Units.percent(spread)}" if spread)].compact.join(" ")
-        result["current"]["loaded"] ? "#{shown} (loaded)" : shown
+      def value_with_spread
+        text = [rounded_value, ("± #{Units.percent(spread)}" if spread)].compact.join(" ")
+        result["current"]["loaded"] ? "#{text} (loaded)" : text
       end
 
       # The coefficient of variation of kobako's value across worker starts,
@@ -54,13 +54,13 @@ module Kobako
         Units.ratio(value, side_value(result["previous"]))
       end
 
-      def largest? = !time? && registered.quantities.fetch(quantity).reading == :max
+      def largest? = !time? && registered_row.quantities.fetch(quantity).reading == :max
 
       private
 
       def time? = Sections::TIMES.include?(quantity)
 
-      def registered = Bench.fetch_row(row)
+      def registered_row = Bench.fetch_row(row)
 
       # A time is the row's own, a percentile of its steps, or a segment of
       # its sampled runs.

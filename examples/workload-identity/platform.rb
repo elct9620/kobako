@@ -96,14 +96,14 @@ module Workload
     private
 
     def certificate(key, subject, issuer, extensions)
-      cert = unsigned(OpenSSL::X509::Name.parse(subject), issuer)
+      cert = generate_cert(OpenSSL::X509::Name.parse(subject), issuer)
       cert.public_key = key
       factory = OpenSSL::X509::ExtensionFactory.new(issuer || cert, cert)
       extensions.each { |name, (value, critical)| cert.add_extension(factory.create_extension(name, value, critical)) }
       cert
     end
 
-    def unsigned(subject, issuer)
+    def generate_cert(subject, issuer)
       OpenSSL::X509::Certificate.new.tap do |cert|
         cert.version = 2
         cert.serial = rand(1..(2**64))

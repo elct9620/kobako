@@ -93,14 +93,14 @@ module Shop
     private
 
     def certificate(key, subject, issuer, extensions)
-      cert = unsigned(OpenSSL::X509::Name.parse(subject), issuer)
+      cert = generate_cert(OpenSSL::X509::Name.parse(subject), issuer)
       cert.public_key = key
       factory = OpenSSL::X509::ExtensionFactory.new(issuer || cert, cert)
       extensions.each { |name, (value, critical)| cert.add_extension(factory.create_extension(name, value, critical)) }
       cert
     end
 
-    def unsigned(subject, issuer)
+    def generate_cert(subject, issuer)
       OpenSSL::X509::Certificate.new.tap do |cert|
         cert.version = 2
         cert.serial = rand(1..(2**64))
@@ -115,13 +115,13 @@ module Shop
   # The payment API the guest calls, served over TLS on loopback. It records
   # whether each request carried the real token, never the token itself.
   class PaymentApi
-    attr_reader :port, :authorized
+    attr_reader :port, :token_checks
 
     def initialize(context)
       tcp = TCPServer.new("127.0.0.1", 0)
       @port = tcp.addr[1]
       @server = OpenSSL::SSL::SSLServer.new(tcp, context)
-      @authorized = []
+      @token_checks = []
       @thread = Thread.new { loop { answer(@server.accept) } }
     end
 
@@ -136,7 +136,7 @@ module Shop
     def answer(socket)
       headers = read_headers(socket)
       socket.read(headers.fetch("content-length", "0").to_i)
-      @authorized << (headers["authorization"] == "Bearer #{API_TOKEN}")
+      @token_checks << (headers["authorization"] == "Bearer #{API_TOKEN}")
       socket.write("HTTP/1.1 201 Created\r\nContent-Length: 7\r\nConnection: close\r\n\r\ncharged")
     rescue OpenSSL::SSL::SSLError, IOError, SystemCallError
       nil
@@ -284,11 +284,11 @@ end
 # A process starts its own trace: its root span has no parent.
 [500, 5000].each do |amount|
   _, out, _, waiter = sandbox.open("-e", Shop::REFUND, amount.to_s, in: :null, err: :capture)
-  printed = out.read
-  puts "#{"refund #{amount}".ljust(12)} exit #{waiter.value.exitstatus} #{printed.chomp}"
+  output = out.read
+  puts "#{"refund #{amount}".ljust(12)} exit #{waiter.value.exitstatus} #{output.chomp}"
 end
 
-puts "payment API saw the real token: #{api.authorized.inspect}"
+puts "payment API saw the real token: #{api.token_checks.inspect}"
 api.close
 OpenTelemetry.tracer_provider.shutdown
 puts "spans sent to #{ENV.fetch("OTEL_EXPORTER_OTLP_ENDPOINT", "http://localhost:4318")}"

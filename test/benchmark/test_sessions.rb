@@ -13,7 +13,7 @@ class KobakoBenchSessionsTest < Minitest::Test
     model = Kobako::Bench::Workloads::Model.new
     asked = Queue.new
     answers = Queue.new
-    reading = SESSIONS.waiting(model, 5) do
+    reading = SESSIONS.waiting_cost(model, 5) do
       asked << true
       answers << model.complete("next step")
     end
@@ -26,7 +26,7 @@ class KobakoBenchSessionsTest < Minitest::Test
   def test_sessions_that_never_reach_the_model_fail_the_reading_instead_of_hanging_it
     model = Kobako::Bench::Workloads::Model.new(arrival: 0.2)
 
-    error = assert_raises(RuntimeError) { SESSIONS.waiting(model, 3) { nil } }
+    error = assert_raises(RuntimeError) { SESSIONS.waiting_cost(model, 3) { nil } }
     assert_match(/0 of 3 callers/, error.message, "the failure must say how many sessions arrived of how many")
   end
 
@@ -35,8 +35,8 @@ class KobakoBenchSessionsTest < Minitest::Test
     sandbox = SESSIONS.model_sandbox(model)
 
     reading = with_guest_threads(2) do
-      SESSIONS.carrying(4) do
-        SESSIONS.waiting(model, 4) { sandbox.eval('LLM::Model.complete("next step")') }
+      SESSIONS.with_guest_threads(4) do
+        SESSIONS.waiting_cost(model, 4) { sandbox.eval('LLM::Model.complete("next step")') }
       end
     end
 

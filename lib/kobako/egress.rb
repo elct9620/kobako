@@ -14,8 +14,8 @@ module Kobako
   module Egress
     # What a keyword nobody wrote reads as, so the runtime's contract alone
     # gives its default.
-    UNWRITTEN = Object.new.freeze # :nodoc:
-    private_constant :UNWRITTEN
+    NOT_GIVEN = Object.new.freeze # :nodoc:
+    private_constant :NOT_GIVEN
 
     # What the guest may reach: a +host+ and a +port+, the +protocol+ it
     # speaks, and the +addresses+ the host's name may lead to. Unless written
@@ -37,8 +37,8 @@ module Kobako
     # other than +:http+, +:tcp+, or +:udp+, or another address, by the rules
     # an invocation reads the endpoint with.
     class Endpoint < Data.define(:host, :port, :protocol, :addresses, :rules)
-      def initialize(host:, port:, protocol: UNWRITTEN, addresses: UNWRITTEN, rules: UNWRITTEN)
-        options = { protocol:, addresses:, rules: }.reject { |_, value| value.equal?(UNWRITTEN) }
+      def initialize(host:, port:, protocol: NOT_GIVEN, addresses: NOT_GIVEN, rules: NOT_GIVEN)
+        options = { protocol:, addresses:, rules: }.reject { |_, value| value.equal?(NOT_GIVEN) }
         %i[addresses rules].each { |field| options[field] = [*options[field]].freeze if options.key?(field) }
         host, port, protocol, addresses, rules = Egress.normalize_endpoint(host, port, options)
         super
@@ -165,7 +165,7 @@ module Kobako
       # Returns +self+.
       # A given block yields a Rules adding the methods and paths an +:http+
       # endpoint allows and denies.
-      def endpoint(host, port:, protocol: UNWRITTEN, addresses: UNWRITTEN)
+      def endpoint(host, port:, protocol: NOT_GIVEN, addresses: NOT_GIVEN)
         rules = Rules.new
         yield rules if block_given?
         @endpoints << Endpoint.new(host:, port:, protocol:, addresses:,

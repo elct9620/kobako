@@ -38,11 +38,11 @@ desc "Report code statistics per architectural tier (rails-stats-style; not in r
 task :stats do
   stats_require_cloc
 
-  tracked = KobakoStats.tracked_files([], root: STATS_ROOT)
-  uncategorized = KobakoRoster.uncategorized_dirs(tracked)
-  abort "stats: uncategorized top-level tree(s): #{uncategorized.join(", ")}" unless uncategorized.empty?
+  tracked_files = KobakoStats.tracked_files([], root: STATS_ROOT)
+  uncategorized_dirs = KobakoRoster.uncategorized_dirs(tracked_files)
+  abort "stats: uncategorized top-level tree(s): #{uncategorized_dirs.join(", ")}" unless uncategorized_dirs.empty?
 
-  stale = KobakoRoster.stale_categories(tracked)
+  stale = KobakoRoster.stale_categories(tracked_files)
   abort "stats: stale roster tier(s) with no tracked file: #{stale.join(", ")}" unless stale.empty?
 
   rows = KobakoRoster::CATEGORIES.map do |name, category|
@@ -60,10 +60,10 @@ namespace :stats do
   task :all do
     stats_require_cloc
 
-    tracked = KobakoStats.tracked_files([], root: STATS_ROOT)
+    tracked_files = KobakoStats.tracked_files([], root: STATS_ROOT)
     puts KobakoReport.banner("stats:all — code-to-test per publishable module",
                              reads_as: "each module's impl vs inline #[cfg(test)] LOC; the gem's tests live in test/")
-    KobakoRoster.modules(tracked).each do |mod|
+    KobakoRoster.modules(tracked_files).each do |mod|
       split = stats_module_split(mod)
       puts split[:name]
       puts KobakoStats.module_footer(impl: split[:impl], test: split[:test])

@@ -143,13 +143,13 @@ const ENTRY_CLAIM: &str =
 
 /// Run every case, reporting each and failing on the first mismatch.
 pub fn run(sandbox: &Sandbox) -> Result<(), String> {
-    let mut failed = 0;
+    let mut failure_count = 0;
     for case in CASES {
         match settle(sandbox, case) {
             Ok(()) => println!("  ok   {}", case.claim),
             Err(detail) => {
                 println!("  FAIL {}\n       {detail}", case.claim);
-                failed += 1;
+                failure_count += 1;
             }
         }
     }
@@ -157,13 +157,13 @@ pub fn run(sandbox: &Sandbox) -> Result<(), String> {
         Ok(()) => println!("  ok   {ENTRY_CLAIM}"),
         Err(detail) => {
             println!("  FAIL {ENTRY_CLAIM}\n       {detail}");
-            failed += 1;
+            failure_count += 1;
         }
     }
 
     let total = CASES.len() + 1;
-    if failed > 0 {
-        return Err(format!("{failed} of {total} claims did not hold"));
+    if failure_count > 0 {
+        return Err(format!("{failure_count} of {total} claims did not hold"));
     }
     println!("\n{total} claims hold");
     Ok(())
@@ -201,11 +201,11 @@ fn settle(sandbox: &Sandbox, case: &Case) -> Result<(), String> {
             String::from_utf8_lossy(expected)
         )),
         (Err(failure), Expect::Fails(expected)) => {
-            let reported = failure.to_string();
-            if reported.contains(expected) {
+            let message = failure.to_string();
+            if message.contains(expected) {
                 Ok(())
             } else {
-                Err(format!("failed with {reported:?}, expected {expected:?}"))
+                Err(format!("failed with {message:?}, expected {expected:?}"))
             }
         }
         (Ok(bytes), Expect::Fails(expected)) => Err(format!(

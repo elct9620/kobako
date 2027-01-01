@@ -50,7 +50,7 @@ fn run() -> io::Result<()> {
 
     while let Some(payload) = frame::read(&mut input)? {
         match roundtrip_once(&payload) {
-            Ok(re_encoded) => frame::write(&mut output, &re_encoded, false)?,
+            Ok(bytes) => frame::write(&mut output, &bytes, false)?,
             Err((tag, msg)) => {
                 let mut buf = Vec::with_capacity(1 + msg.len());
                 buf.push(tag);

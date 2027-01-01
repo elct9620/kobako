@@ -44,14 +44,14 @@ module Kobako
 
       def rows
         case @mode
-        when "shared" then measure(named.reject(&:alone?), Load.attempts) { |row| Measure.shared(row) }
-        when "alone" then measure(named.select(&:alone?), 1) { |row| Measure.alone(row) }
+        when "shared" then measure(named_rows.reject(&:alone?), Load.attempts) { |row| Measure.shared_sample(row) }
+        when "alone" then measure(named_rows.select(&:alone?), 1) { |row| Measure.alone_sample(row) }
         when "prime" then prime
         else raise ArgumentError, "unknown mode #{@mode}"
         end
       end
 
-      def named = @rows.map { |id| Bench.fetch_row(id) }
+      def named_rows = @rows.map { |id| Bench.fetch_row(id) }
 
       # The seconds a sample runs at least and a row waits at most for the
       # load to fall, and how often a loaded sample is taken, when the driver

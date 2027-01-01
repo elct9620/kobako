@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "counter"
-require_relative "paired"
+require_relative "paired_difference"
 require_relative "segments"
 require_relative "summary"
 require_relative "timing"
@@ -23,29 +23,29 @@ module Kobako
       REFERENCE_STEPS = 10
       # The counts of a row registered with instructions: false: none, so the
       # gate judges it by time alone.
-      UNCOUNTED = { "instructions" => nil, "allocations" => nil }.freeze
+      NO_COUNTS = { "instructions" => nil, "allocations" => nil }.freeze
 
       module_function
 
-      def shared(row)
+      def shared_sample(row)
         stepper = stepper(row, 0)
         WARMUP.times { stepper.call }
-        return reported(row, row.iterations) { stepper.call.first } if row.reports_quantities?
-        return paired(row, stepper) if row.paired?
+        return quantity_sample(row, row.iterations) { stepper.call.first } if row.reports_quantities?
+        return paired_sample(row, stepper) if row.paired?
 
-        timed(row, stepper)
+        timed_sample(row, stepper)
       end
 
-      def timed(row, stepper)
+      def timed_sample(row, stepper)
         {
           **Timing.latency(Timing.sample(row.iterations) { stepper.call }),
-          **(row.instructions ? counts(row.iterations) { stepper.call } : UNCOUNTED),
-          **observed(row)
+          **(row.instructions ? counts(row.iterations) { stepper.call } : NO_COUNTS),
+          **segments_and_references(row)
         }
       end
 
       # A row's segments, and its references' time.
-      def observed(row)
+      def segments_and_references(row)
         { "segments" => segments(row),
           "references" => row.references.transform_values { |reference| reference(row, reference) } }
       end
@@ -53,15 +53,16 @@ module Kobako
       # A row measured against its minus step, the two called in turns: each
       # value is what the step adds per repeat, and the sample keeps both
       # sides per step.
-      def paired(row, stepper)
+      def paired_sample(row, stepper)
         minus = stepper(row, 0, row.minus)
         WARMUP.times { minus.call }
-        step, base = Paired.sides(row.iterations, [stepper, minus], counted: row.instructions)
-        { **Paired.difference(step, base, row.per), "paired" => { "step" => step, "minus" => base }, **observed(row) }
+        step, base = PairedDifference.sides(row.iterations, [stepper, minus], counted: row.instructions)
+        { **PairedDifference.difference(step, base, row.per),
+          "paired" => { "step" => step, "minus" => base }, **segments_and_references(row) }
       end
 
-      def alone(row)
-        return reported(row, 1) { stepper(row, 0).call.first } if row.reports_quantities?
+      def alone_sample(row)
+        return quantity_sample(row, 1) { stepper(row, 0).call.first } if row.reports_quantities?
 
         {
           "time" => Timing.time(1) { stepper(row, 0).call },
@@ -72,7 +73,7 @@ module Kobako
       # The values a quantity row's step answers over +steps+ calls of
       # +block+, and its references' work over as many, each read as the
       # row declares.
-      def reported(row, steps, &block)
+      def quantity_sample(row, steps, &block)
         {
           "quantities" => read(row, steps, &block),
           "references" => row.references.transform_values { |reference| read(row, steps, &reference.work) }
@@ -89,13 +90,13 @@ module Kobako
       # seconds its Sandbox took to build, 0 when the row reuses one.
       def stepper(row, rate, side = row)
         return -> { [side.step.call(side.sandbox.call(rate)), 0.0] } if row.alone?
-        return -> { created(side, rate) } if row.fresh
+        return -> { fresh_step(side, rate) } if row.fresh
 
         sandbox = side.sandbox.call(rate)
         -> { [side.step.call(sandbox), 0.0] }
       end
 
-      def created(side, rate)
+      def fresh_step(side, rate)
         start = Timing.now
         sandbox = side.sandbox.call(rate)
         create = Timing.now - start
@@ -145,8 +146,8 @@ module Kobako
         WARMUP.times { steppers.each(&:call) }
         return Timing.mean(Timing.sample(row.iterations, &reference.work)) unless reference.minus
 
-        step, minus = Paired.sides(row.iterations, steppers, counted: false)
-        Paired.difference(step, minus, row.per)["time"]
+        step, minus = PairedDifference.sides(row.iterations, steppers, counted: false)
+        PairedDifference.difference(step, minus, row.per)["time"]
       end
     end
   end

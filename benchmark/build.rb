@@ -49,8 +49,8 @@ module Kobako
       # A digest of the files +root+ builds kobako from, committed or not, so
       # results measured apart are merged only when they measured one build.
       def source(root)
-        listed = IO.popen(["git", "-C", root, "ls-files", "-co", "--exclude-standard", "-z", "--", *SOURCES], &:read)
-        listed.split("\0").sort.each_with_object(Digest::SHA256.new) do |path, digest|
+        output = IO.popen(["git", "-C", root, "ls-files", "-co", "--exclude-standard", "-z", "--", *SOURCES], &:read)
+        output.split("\0").sort.each_with_object(Digest::SHA256.new) do |path, digest|
           file = File.join(root, path)
           digest << path << "\0" << File.binread(file) if File.file?(file)
         end.hexdigest

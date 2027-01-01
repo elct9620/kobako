@@ -10,7 +10,7 @@ module Kobako
     module TableView
       # One column a Matrix shows: the +column+ it reads, under +header+,
       # as its values or, +against+ the previous release, as their ratio.
-      Shown = Data.define(:header, :column, :quantity, :against)
+      Column = Data.define(:header, :column, :quantity, :against)
 
       # What a cell holds when nothing was measured for it.
       EMPTY = ["n/a", "—"].freeze
@@ -31,18 +31,19 @@ module Kobako
       # kobako's own values is followed by their ratio to the previous
       # release's, as benchstat follows a column with its "vs base".
       def matrix(matrix, rows, previous: false)
-        shown = shown(matrix, previous)
+        columns = columns(matrix, previous)
         lines = matrix.rows.map do |label, cells|
-          [label, *shown.map { |column| matrix_cell(cells[column.column], rows, column) }]
+          [label, *columns.map { |column| matrix_cell(cells[column.column], rows, column) }]
         end
-        return if lines.flat_map { |cells| cells.drop(1) }.all? { |cell| EMPTY.include?(cell) }
-
-        table([matrix.corner, *shown.map(&:header)], lines)
+        table([matrix.corner, *columns.map(&:header)], lines) unless empty?(lines)
       end
 
-      def shown(matrix, previous)
+      # True when no cell of +lines+, past each one's label, holds a value.
+      def empty?(lines) = lines.flat_map { |cells| cells.drop(1) }.all? { |cell| EMPTY.include?(cell) }
+
+      def columns(matrix, previous)
         matrix.columns.flat_map do |column, quantity|
-          values = Shown.new(header: column, column:, quantity:, against: false)
+          values = Column.new(header: column, column:, quantity:, against: false)
           compared = previous && own?(matrix, column)
           [values, *(values.with(header: "vs. previous", against: true) if compared)]
         end
@@ -56,11 +57,11 @@ module Kobako
       def matrix_cell(cell, rows, column)
         return "n/a" if cell.nil?
 
-        found = cells(rows, cell.row, cell.quantity || column.quantity)
-        return "—" unless found
-        return found.against_previous if column.against
+        cells = cells(rows, cell.row, cell.quantity || column.quantity)
+        return "—" unless cells
+        return cells.against_previous if column.against
 
-        cell.source ? found.show(found.value(cell.source)) : found.measured
+        cell.source ? cells.show(cells.value(cell.source)) : cells.value_with_spread
       end
 
       # A Sections::Glance: a line per measure whose figures the result
@@ -89,11 +90,11 @@ module Kobako
       def quote(figure, rows)
         return ratio(figure, rows) if figure.is_a?(Sections::Ratio)
 
-        found = cells(rows, figure.row, figure.quantity)
-        value = found&.value(figure.source)
+        cells = cells(rows, figure.row, figure.quantity)
+        value = cells&.value(figure.source)
         return if value.nil?
 
-        figure.source ? found.show(value) : found.rounded
+        figure.source ? cells.show(value) : cells.rounded_value
       end
 
       def ratio(ratio, rows)
@@ -106,19 +107,19 @@ module Kobako
       # A Sections::Comparison: a line per entry, kobako with its spread,
       # the other setup, and kobako over that setup.
       def overhead(comparison, rows)
-        found = comparison.entries.filter_map do |entry|
+        entries = comparison.entries.filter_map do |entry|
           (cells = cells(rows, entry.row, entry.quantity)) && [entry, cells]
         end
-        return if found.empty?
+        return if entries.empty?
 
-        against = found.first.first.against
+        against = entries.first.first.against
         table([comparison.corner, "kobako", against, "kobako ÷ #{against}"],
-              found.map { |entry, cells| overhead_line(entry, cells) })
+              entries.map { |entry, cells| overhead_line(entry, cells) })
       end
 
       def overhead_line(entry, cells)
         other = cells.value(entry.reference)
-        [entry.workload, cells.measured, cells.show(other), Units.ratio(cells.value, other)]
+        [entry.workload, cells.value_with_spread, cells.show(other), Units.ratio(cells.value, other)]
       end
     end
   end

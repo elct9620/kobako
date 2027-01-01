@@ -156,12 +156,13 @@ module Kobako
       # the method a row with a minus step is read by; +title+ names it. With
       # +stdout+, both write to a StringIO, as a guest's output is captured.
       def cruby(script, title, tools = {}, stdout: false)
-        run = stdout ? ->(code) { capturing { in_cruby(code, tools) } } : ->(code) { in_cruby(code, tools) }
+        run = ->(code) { in_cruby(code, tools) }
+        run = ->(code) { with_captured_stdout { in_cruby(code, tools) } } if stdout
         { title:, work: -> { run.call(script) }, minus: -> { run.call("nil") } }
       end
 
       # Run the block with $stdout a StringIO, restored after.
-      def capturing
+      def with_captured_stdout
         out = $stdout
         $stdout = StringIO.new
         yield

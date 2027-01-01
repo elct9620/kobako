@@ -122,7 +122,7 @@ class KobakoBenchReportTest < Minitest::Test
   end
 
   def test_every_registered_row_has_a_reading
-    unplaced = Kobako::Bench.rows.map(&:id).grep(%r{\A(headline|features|micro)/}) - SECTIONS.placed
+    unplaced = Kobako::Bench.rows.map(&:id).grep(%r{\A(headline|features|micro)/}) - SECTIONS.row_ids
 
     assert_empty unplaced, "every headline, feature, and micro row must be read in benchmark/sections/readings.rb"
   end

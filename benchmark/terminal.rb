@@ -23,11 +23,11 @@ module Kobako
       end
 
       def values(id, current)
-        reported = current["quantities"]
-        return "time #{seconds(current["time"])} #{segments(current["segments"])}".strip unless reported
+        readings = current["quantities"]
+        return "time #{seconds(current["time"])} #{segments(current["segments"])}".strip unless readings
 
         quantities = Bench.fetch_row(id).quantities
-        reported.map { |name, value| "#{name} #{Units.show(value, quantities[name].unit)}" }.join(" ")
+        readings.map { |name, value| "#{name} #{Units.show(value, quantities[name].unit)}" }.join(" ")
       end
 
       def ratios(previous, current)

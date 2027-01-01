@@ -56,7 +56,7 @@ pub fn serve(sandbox: &Sandbox, body: &[u8]) -> Result<(), String> {
 /// capability outlives it.
 pub fn invoke(sandbox: &Sandbox, body: &[u8]) -> Result<Vec<u8>, String> {
     let store = Arc::new(Store::default());
-    let scoped = store.clone();
+    let session_store = store.clone();
     let execution = sandbox
         .run_with(
             NAME,
@@ -64,7 +64,7 @@ pub fn invoke(sandbox: &Sandbox, body: &[u8]) -> Result<Vec<u8>, String> {
             // capability is issued by the table the verb is about to
             // create, so the payload cannot be finished before then.
             RunPayload::from_fn(move |handles, mut message| {
-                let id = handles.alloc(Arc::new(Session::new(scoped, b"req/".to_vec())))?;
+                let id = handles.alloc(Arc::new(Session::new(session_store, b"req/".to_vec())))?;
                 let request = EntryRequest {
                     body: body.to_vec(),
                     env: id,

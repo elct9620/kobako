@@ -13,7 +13,7 @@ class KobakoBenchIsolationTest < Minitest::Test
 
   def test_a_spawned_process_runs_the_step_to_its_end
     reader, writer = IO.pipe
-    Process.wait(ISOLATION.spawned(writer))
+    Process.wait(ISOLATION.spawn_ruby(writer))
     writer.close
 
     assert_equal "ready", reader.read.strip, "the spawned process must finish the Code Mode step before it exits"

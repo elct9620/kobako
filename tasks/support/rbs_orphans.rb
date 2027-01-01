@@ -59,8 +59,8 @@ module KobakoRbsOrphans
     nodes.flat_map do |node|
       next [] if node.is_a?(RBS::AST::Declarations::Interface)
 
-      found = declaration(node, scope, path)
-      found ? [found] : descend(node, scope, path)
+      entry = declaration(node, scope, path)
+      entry ? [entry] : descend(node, scope, path)
     end
   end
   private_class_method :collect

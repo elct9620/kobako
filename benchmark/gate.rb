@@ -31,8 +31,8 @@ module Kobako
       def note(previous, current)
         return if previous.nil? || current["time"].nil?
 
-        moved = ratio(previous["time"], current["time"])
-        "time moved #{format("%.2f", moved)}x" unless moved.between?(1 - THRESHOLD, 1 + THRESHOLD)
+        time_ratio = ratio(previous["time"], current["time"])
+        "time moved #{format("%.2f", time_ratio)}x" unless time_ratio.between?(1 - THRESHOLD, 1 + THRESHOLD)
       end
 
       def regressed?(previous, current)

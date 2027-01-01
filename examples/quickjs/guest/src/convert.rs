@@ -172,9 +172,9 @@ impl<'js> Bridge<'js> {
         ctx: &Ctx<'js>,
         bytes: &[u8],
     ) -> StdResult<JsValue<'js>, ReadError> {
-        let thrown = RefCell::new(None);
-        let read = read_one(bytes, self.reader(ctx, &thrown));
-        settle(read, thrown)
+        let js_error = RefCell::new(None);
+        let read = read_one(bytes, self.reader(ctx, &js_error));
+        settle(read, js_error)
     }
 
     /// The elements of an array payload, as a block's arguments arrive.
@@ -183,9 +183,9 @@ impl<'js> Bridge<'js> {
         ctx: &Ctx<'js>,
         bytes: &[u8],
     ) -> StdResult<Vec<JsValue<'js>>, ReadError> {
-        let thrown = RefCell::new(None);
-        let read = read_one(bytes, Elements(self.reader(ctx, &thrown)));
-        settle(read, thrown)
+        let js_error = RefCell::new(None);
+        let read = read_one(bytes, Elements(self.reader(ctx, &js_error)));
+        settle(read, js_error)
     }
 
     /// A Run's `[args, kwargs]` frame: the positional arguments, and the
@@ -195,20 +195,20 @@ impl<'js> Bridge<'js> {
         ctx: &Ctx<'js>,
         bytes: &[u8],
     ) -> StdResult<(Vec<JsValue<'js>>, Option<Object<'js>>), ReadError> {
-        let thrown = RefCell::new(None);
-        let read = read_one(bytes, Frame(self.reader(ctx, &thrown)));
-        settle(read, thrown)
+        let js_error = RefCell::new(None);
+        let read = read_one(bytes, Frame(self.reader(ctx, &js_error)));
+        settle(read, js_error)
     }
 
     fn reader<'a>(
         &'a self,
         ctx: &'a Ctx<'js>,
-        thrown: &'a RefCell<Option<rquickjs::Error>>,
+        js_error: &'a RefCell<Option<rquickjs::Error>>,
     ) -> Reader<'a, 'js> {
         Reader {
             ctx,
             bridge: self,
-            thrown,
+            js_error,
         }
     }
 }
@@ -225,9 +225,9 @@ fn read_one<V: Visitor>(bytes: &[u8], visitor: V) -> StdResult<V::Value, WireErr
 /// refusal, since a throw stops the read with a refusal of its own.
 fn settle<T>(
     read: StdResult<T, WireError>,
-    thrown: RefCell<Option<rquickjs::Error>>,
+    js_error: RefCell<Option<rquickjs::Error>>,
 ) -> StdResult<T, ReadError> {
-    match (read, thrown.into_inner()) {
+    match (read, js_error.into_inner()) {
         (_, Some(err)) => Err(ReadError::Js(err)),
         (Ok(value), None) => Ok(value),
         (Err(err), None) => Err(ReadError::Wire(err)),
@@ -241,13 +241,13 @@ fn settle<T>(
 struct Reader<'a, 'js> {
     ctx: &'a Ctx<'js>,
     bridge: &'a Bridge<'js>,
-    thrown: &'a RefCell<Option<rquickjs::Error>>,
+    js_error: &'a RefCell<Option<rquickjs::Error>>,
 }
 
 impl<'js> Reader<'_, 'js> {
     fn js<T>(self, result: Result<T>) -> StdResult<T, WireError> {
         result.map_err(|err| {
-            self.thrown.borrow_mut().get_or_insert(err);
+            self.js_error.borrow_mut().get_or_insert(err);
             WireError::Malformed("JavaScript threw while reading the payload")
         })
     }
@@ -321,11 +321,11 @@ struct Key<'a, 'js>(Reader<'a, 'js>);
 
 impl Key<'_, '_> {
     fn refuse(self) -> StdResult<String, WireError> {
-        let thrown = Exception::throw_type(
+        let err = Exception::throw_type(
             self.0.ctx,
             "a Hash key must be a String, Symbol, or Integer",
         );
-        self.0.js(Err(thrown))
+        self.0.js(Err(err))
     }
 }
 

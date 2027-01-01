@@ -59,10 +59,10 @@ module KobakoHotspots
   # +[path, edits, lines, fan_in]+ sorted hottest first, +nil+ fan-in
   # marking a path the fan-in scan does not measure.
   def rows(churn:, sizes:, fan_in:, limit: 15)
-    scored = churn.filter_map do |path, edits|
+    entries = churn.filter_map do |path, edits|
       lines = sizes[path]
       [path, edits, lines, fan_in[path]] if lines
     end
-    scored.sort_by { |_path, edits, lines, _fan| -(edits * lines) }.first(limit)
+    entries.sort_by { |_path, edits, lines, _fan| -(edits * lines) }.first(limit)
   end
 end

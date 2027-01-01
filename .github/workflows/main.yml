@@ -162,7 +162,8 @@ jobs:
           EVENT: ${{ github.event_name }}
         run: |
           suites=$(ruby -r ./tasks/support/soak -r ./tasks/support/suites -e '
-            puts ENV["EVENT"] == "pull_request" ? Suites.affected(Soak.changed("HEAD^1")) : Suites::EXTRA.map(&:task)
+            pull_request = ENV["EVENT"] == "pull_request"
+            puts pull_request ? Suites.affected_tasks(Soak.changed_files("HEAD^1")) : Suites::EXTRA.map(&:task)
           ' | xargs)
           echo "suites=$suites" | tee -a "$GITHUB_OUTPUT"
       - name: Read Rust channel from rust-toolchain.toml

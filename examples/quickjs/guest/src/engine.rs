@@ -67,7 +67,7 @@ pub(crate) fn run(preamble: Preamble, run: Run<'_>) -> Outcome<OkMessage> {
         };
         let entry = entrypoint(ctx, run.entrypoint)?;
         let (function, this) = callable(ctx, entry, run.entrypoint)?;
-        let called = (|| {
+        let result = (|| {
             let mut args = Args::new(ctx.clone(), positional.len() + 1);
             args.this(this)?;
             for arg in positional {
@@ -78,7 +78,7 @@ pub(crate) fn run(preamble: Preamble, run: Run<'_>) -> Outcome<OkMessage> {
             }
             args.apply::<JsValue>(&function)
         })();
-        called.map_err(|err| panic(ctx, err))
+        result.map_err(|err| panic(ctx, err))
     })
 }
 
@@ -108,10 +108,10 @@ where
     };
     let outcome = context.with(|ctx| {
         CURRENT.set(Some(ctx.as_raw()));
-        let settled = boot(&ctx, preamble)
+        let result = boot(&ctx, preamble)
             .and_then(|()| entry(&ctx))
             .and_then(|value| settle(&ctx, value));
-        settled
+        result
             .and_then(|value| answer(&ctx, value))
             .unwrap_or_else(Outcome::Panic)
     });
@@ -133,8 +133,8 @@ fn boot(ctx: &Ctx<'_>, preamble: &Preamble) -> Result<(), Panic> {
     for snippet in &preamble.snippets.entries {
         match snippet {
             Snippet::Source { name, body } => {
-                let loaded = ctx.eval_with_options::<(), _>(body.as_bytes(), script_options(name));
-                loaded.map_err(|err| panic(ctx, err))?;
+                let result = ctx.eval_with_options::<(), _>(body.as_bytes(), script_options(name));
+                result.map_err(|err| panic(ctx, err))?;
             }
             Snippet::Bytecode { .. } => {
                 return Err(sandbox_panic(
@@ -239,10 +239,10 @@ fn callable<'js>(
             return Ok(None);
         };
         let call: JsValue = object.get("call")?;
-        let inherited: JsValue = ctx.eval("Function.prototype.call")?;
+        let inherited_call: JsValue = ctx.eval("Function.prototype.call")?;
         Ok(call
             .into_function()
-            .filter(|call| *call.as_value() != inherited))
+            .filter(|call| *call.as_value() != inherited_call))
     })();
     match own.map_err(|err| panic(ctx, err))? {
         Some(call) => Ok((call, entry)),
@@ -341,9 +341,9 @@ pub(crate) fn error_record(ctx: &Ctx<'_>, err: Error) -> ErrorRecord {
             backtrace: Vec::new(),
         };
     }
-    let thrown = ctx.catch();
-    let Some(object) = thrown.as_object() else {
-        let message = thrown
+    let exception = ctx.catch();
+    let Some(object) = exception.as_object() else {
+        let message = exception
             .get::<Coerced<String>>()
             .map(|text| text.0)
             .unwrap_or_default();

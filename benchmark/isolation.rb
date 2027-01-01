@@ -83,7 +83,7 @@ module Kobako
 
       # One step in a newly spawned Ruby process, from its spawn to its
       # exit, with the step's environment free of Bundler.
-      def spawn_step = Process.wait(spawned(File::NULL))
+      def spawn_step = Process.wait(spawn_ruby(File::NULL))
 
       # The memory each of IDLE forked children holds once it has run a
       # step and gone idle.
@@ -98,12 +98,12 @@ module Kobako
       end
 
       # The same for IDLE spawned Ruby processes.
-      def idle_spawns = idle { |writer| spawned(writer, "stay") }
+      def idle_spawns = idle { |writer| spawn_ruby(writer, "stay") }
 
       # The mean memory each process of +pids+ holds of its own.
       def footprint(pids) = pids.sum { |pid| Host.footprint(pid) }.to_f / pids.size
 
-      def spawned(out, *)
+      def spawn_ruby(out, *)
         spawn({ "RUBYOPT" => nil }, RbConfig.ruby, "-e", PROGRAM, *, out:)
       end
 

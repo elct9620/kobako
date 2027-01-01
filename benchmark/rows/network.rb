@@ -20,9 +20,9 @@ dial = ->(server) { "#{server.address.inspect}, #{server.port}" }
 # A Code Mode Sandbox whose egress entry reaches the shared server of
 # +kind+ over +protocol+, the block, when given, adding the endpoint's
 # rules; +options+ are the Sandbox's others, such as +memory_limit+.
-reaching = lambda do |kind, protocol, **options, &rules|
+egress_sandbox = lambda do |kind, protocol, **options, &rules|
   lambda do |rate|
-    server = loopback.shared(kind)
+    server = loopback.instance(kind)
     workloads.code_mode_sandbox(rate, **options).egress(:loopback) do |net|
       net.endpoint(server.address, port: server.port, protocol:, addresses: [:local], &rules)
     end
@@ -37,17 +37,17 @@ end
 # follows the scheduler, so none is counted.
 { "1kib" => [1024, "1 KiB", 20, {}], "64kib" => [64 * 1024, "64 KiB", 20, {}],
   "1mib-less-1kib" => [(1024 * 1024) - 1024, "1 MiB less 1 KiB", 4, { memory_limit: 16 * 1024 * 1024 }] }
-  .each do |size, (bytes, shown, repeats, options)|
+  .each do |size, (bytes, label, repeats, options)|
   transfer = lambda { |times|
-    server = loopback.shared(:echo)
+    server = loopback.instance(:echo)
     code_mode.call("socket = TCPSocket.new(#{dial.call(server)}); socket.write(\"#{bytes}\\n\"); " \
                    "message = \"x\" * #{bytes}; " \
                    "#{times}.times { socket.write(message); socket.read(#{bytes}) }; socket.close")
   }
   Kobako::Bench.row(
-    id: "micro/tcp-echo-#{size}-k#{repeats}", title: "#{shown} sent and read back over TCP",
+    id: "micro/tcp-echo-#{size}-k#{repeats}", title: "#{label} sent and read back over TCP",
     unit: "time per transfer", instructions: false,
-    sandbox: reaching.call(:echo, :tcp, **options),
+    sandbox: egress_sandbox.call(:echo, :tcp, **options),
     step: ->(sandbox) { transfer.call(repeats).call(sandbox) },
     minus: { step: ->(sandbox) { transfer.call(0).call(sandbox) } },
     per: repeats
@@ -58,8 +58,8 @@ end
 get = ->(server) { "20.times { Net::HTTP.new(#{dial.call(server)}).get(\"/items/1\").body }" }
 Kobako::Bench.row(
   id: "micro/http-get-k20", title: "An HTTP GET of a small body", unit: "time per request",
-  sandbox: reaching.call(:http, :http),
-  step: ->(sandbox) { workloads.code_mode_eval(sandbox, get.call(loopback.shared(:http))) }, minus: empty, per: 20
+  sandbox: egress_sandbox.call(:http, :http),
+  step: ->(sandbox) { workloads.code_mode_eval(sandbox, get.call(loopback.instance(:http))) }, minus: empty, per: 20
 )
 
 # The same GET judged by an endpoint's allow rules, the one it matches
@@ -68,11 +68,11 @@ Kobako::Bench.row(
   Kobako::Bench.row(
     id: "micro/http-rules-#{count}-k20", title: "An HTTP GET past #{count} allow #{count == 1 ? "rule" : "rules"}",
     unit: "time per request",
-    sandbox: reaching.call(:http, :http) do |rules|
+    sandbox: egress_sandbox.call(:http, :http) do |rules|
       (count - 1).times { |i| rules.allow("GET", "/other-#{i}/**") }
       rules.allow("GET", "/items/*")
     end,
-    step: ->(sandbox) { workloads.code_mode_eval(sandbox, get.call(loopback.shared(:http))) }, minus: empty, per: 20
+    step: ->(sandbox) { workloads.code_mode_eval(sandbox, get.call(loopback.instance(:http))) }, minus: empty, per: 20
   )
 end
 
@@ -82,13 +82,13 @@ udp = ->(server) { "socket = UDPSocket.new; socket.connect(#{dial.call(server)})
 Kobako::Bench.row(
   id: "micro/udp-echo-k20", title: "A UDP datagram sent and its echo read", unit: "time per exchange",
   instructions: false,
-  sandbox: reaching.call(:udp, :udp),
+  sandbox: egress_sandbox.call(:udp, :udp),
   step: lambda { |sandbox|
-    workloads.code_mode_eval(sandbox, "#{udp.call(loopback.shared(:udp))}; " \
+    workloads.code_mode_eval(sandbox, "#{udp.call(loopback.instance(:udp))}; " \
                                       "20.times { socket.send(\"ping\", 0); socket.recv(16) }; socket.close")
   },
   minus: { step: lambda { |sandbox|
-    workloads.code_mode_eval(sandbox, "#{udp.call(loopback.shared(:udp))}; socket.close")
+    workloads.code_mode_eval(sandbox, "#{udp.call(loopback.instance(:udp))}; socket.close")
   } },
   per: 20
 )

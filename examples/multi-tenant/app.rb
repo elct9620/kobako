@@ -78,15 +78,15 @@ module MultiTenant
   class Audit
     def initialize
       @mutex = Mutex.new
-      @seen = []
+      @tenants = []
     end
 
     def record(tenant)
-      @mutex.synchronize { @seen << tenant }
+      @mutex.synchronize { @tenants << tenant }
       nil
     end
 
-    def seen = @mutex.synchronize { @seen.dup }
+    def tenants = @mutex.synchronize { @tenants.dup }
   end
 
   # The guest program every tenant runs. It names no tenant: the ledger it
@@ -136,7 +136,7 @@ results = MultiTenant.report_all(sandbox, MultiTenant::LEDGERS.keys)
 # Exercise the fillable's closed default so running the example proves it:
 # an invocation that binds nothing must be refused, not served someone
 # else's leftovers.
-unfilled =
+unfilled_result =
   begin
     sandbox.eval("Tenant::Store.ledger")
     "NOT refused — the fillable is broken!"
@@ -159,7 +159,7 @@ results.each do |tenant, execution|
 end
 puts
 puts "unfilled invocation — nothing bound for this run:"
-puts "  Tenant::Store.ledger : #{unfilled}   # fails closed (Kobako::Unresolved)"
+puts "  Tenant::Store.ledger : #{unfilled_result}   # fails closed (Kobako::Unresolved)"
 puts
 puts "statically bound Audit — one object, every Thread:"
-puts "  recorded #{audit.seen.sort.inspect}   # its own Mutex, not kobako's isolation"
+puts "  recorded #{audit.tenants.sort.inspect}   # its own Mutex, not kobako's isolation"

@@ -74,10 +74,11 @@ module Vshell
     end
   end
 
-  # Reads a command's flags as getopt does: "-ln" sets l and n, a valued
-  # flag takes the rest of its word or the next word, and "--" ends them.
+  # Reads a command's flags as getopt does: "-ln" sets l and n, one of
+  # +value_flags+ takes the rest of its word or the next word, and "--" ends
+  # them.
   module Options
-    def self.parse(args, valued = [])
+    def self.parse(args, value_flags = [])
       flags = {}
       rest = []
       words = args.dup
@@ -85,15 +86,15 @@ module Vshell
         break rest.concat(words) if arg == "--"
         next rest << arg unless arg.start_with?("-") && arg.size > 1
 
-        read_cluster(arg[1..], words, valued, flags)
+        read_cluster(arg[1..], words, value_flags, flags)
       end
       [flags, rest]
     end
 
-    def self.read_cluster(cluster, words, valued, flags)
+    def self.read_cluster(cluster, words, value_flags, flags)
       cluster.size.times do |index|
         name = cluster[index]
-        next flags[name] = true unless valued.include?(name)
+        next flags[name] = true unless value_flags.include?(name)
 
         tail = cluster[(index + 1)..]
         flags[name] = tail.empty? ? words.shift : tail

@@ -10,7 +10,7 @@ module Kobako
     # process — its GC phase, the allocator, the CPU's clock — falls on both
     # alike and leaves their difference. Each worker start answers one such
     # difference, so the spread across starts is the difference's own.
-    module Paired
+    module PairedDifference
       TIME = -> { { "time" => Process.clock_gettime(Process::CLOCK_MONOTONIC) } }
       COUNTS = -> { { "instructions" => Counter.instructions, "allocations" => Counter.allocations } }
 
@@ -22,10 +22,10 @@ module Kobako
         times = in_turns(steps, steppers, TIME, Timing.run_duration)
         return times.map { |side| side.merge("instructions" => nil, "allocations" => nil) } unless counted
 
-        times.zip(counted(steps, steppers)).map { |time, counts| time.merge(counts) }
+        times.zip(counts(steps, steppers)).map { |time, count| time.merge(count) }
       end
 
-      def counted(steps, steppers)
+      def counts(steps, steppers)
         GC.start
         GC.disable
         in_turns(steps, steppers, COUNTS)
@@ -40,9 +40,9 @@ module Kobako
       # ABBA, so a drift growing steadily falls on each alike.
       def in_turns(steps, steppers, read, duration = 0)
         totals = steppers.map { nil }
-        indexed = steppers.each_with_index.to_a
+        pairs = steppers.each_with_index.to_a
         count = turns(steps, duration) do |turn|
-          (turn.odd? ? indexed.reverse : indexed).each do |stepper, index|
+          (turn.odd? ? pairs.reverse : pairs).each do |stepper, index|
             totals[index] = add(totals[index], once(stepper, read))
           end
         end
@@ -68,15 +68,15 @@ module Kobako
       def once(stepper, read)
         before = read.call
         stepper.call
-        moved(before, read.call)
+        delta(before, read.call)
       end
 
-      def moved(before, after) = after.to_h { |key, value| [key, value && before[key] && (value - before[key])] }
+      def delta(before, after) = after.to_h { |key, value| [key, value && before[key] && (value - before[key])] }
 
-      def add(total, moved)
-        return moved if total.nil?
+      def add(total, delta)
+        return delta if total.nil?
 
-        total.to_h { |key, value| [key, value && moved[key] && (value + moved[key])] }
+        total.to_h { |key, value| [key, value && delta[key] && (value + delta[key])] }
       end
 
       # What +step+ adds to +minus+ per repeat, over +per+ repeats.

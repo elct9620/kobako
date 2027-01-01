@@ -61,8 +61,8 @@ CratesGraphProbe = Struct.new(:crate, :dir, :features, :edges, :denied, :allowed
   def strays
     tree = IO.popen(KobakoWasm::HOST_CARGO_ENV, "cargo tree -p #{label}#{" -e #{edges}" if edges}",
                     err: File::NULL, &:read)
-    pulled = tree.lines.drop(1).filter_map { |line| line[/[a-z0-9-]+(?= v[0-9])/] }.uniq
-    allowed ? pulled - allowed : pulled & denied
+    dependencies = tree.lines.drop(1).filter_map { |line| line[/[a-z0-9-]+(?= v[0-9])/] }.uniq
+    allowed ? dependencies - allowed : dependencies & denied
   end
 end
 

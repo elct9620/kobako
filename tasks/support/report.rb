@@ -60,9 +60,9 @@ module KobakoReport
   end
 
   def table_row(cells, widths)
-    padded = cells.each_with_index.map do |cell, index|
+    padded_cells = cells.each_with_index.map do |cell, index|
       index.zero? ? cell.ljust(widths[index]) : cell.rjust(widths[index])
     end
-    "| #{padded.join(" | ")} |"
+    "| #{padded_cells.join(" | ")} |"
   end
 end

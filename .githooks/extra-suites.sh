@@ -7,7 +7,7 @@ set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 
 suites=$(ruby -r ./tasks/support/soak -r ./tasks/support/suites \
-  -e 'puts Suites.affected(Soak.changed("origin/main"))')
+  -e 'puts Suites.affected_tasks(Soak.changed_files("origin/main"))')
 [ -n "$suites" ] || exit 0
 
 log="${TMPDIR:-/tmp}"

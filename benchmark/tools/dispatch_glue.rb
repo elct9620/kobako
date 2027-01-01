@@ -7,7 +7,7 @@ require_relative "../registry"
 # its reply. The dispatch is driven directly, with no Guest Binary, so the
 # boundary and the guest's codec stay out of the time; the Services do no I/O,
 # as a Service waiting on I/O lets the GVL go.
-bound = {
+objects = {
   "Noop" => -> {}, "Echo" => ->(value) { value }, "Greet" => ->(name:) { name },
   "Small" => -> { Array.new(16) { |i| i } }, "Large" => -> { Array.new(256) { |i| i } }
 }
@@ -16,7 +16,7 @@ bound = {
 # in the worker, where kobako is loaded.
 dispatcher = lambda do |target, args, kwargs|
   services = Kobako::Catalog::Services.new
-  bound.each { |name, service| services.bind("Bench::#{name}", service) }
+  objects.each { |name, object| services.bind("Bench::#{name}", object) }
   handles = Kobako::Catalog::Handles.new
   exits = Kobako::Transport::YieldExits.new
   no_block = ->(_bytes) { raise "a dispatch without a block never yields" }

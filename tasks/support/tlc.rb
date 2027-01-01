@@ -35,8 +35,8 @@ module KobakoTlc
   # What TLC answers for each config of +specs+, a Hash of config to spec, in
   # its order. +library+ names a directory of modules a spec extends.
   def outcomes(jar, specs, library: nil)
-    Dir.mktmpdir do |built|
-      classpath = [build_launcher(built), jar].join(File::PATH_SEPARATOR)
+    Dir.mktmpdir do |dir|
+      classpath = [build_launcher(dir), jar].join(File::PATH_SEPARATOR)
       jobs = Queue.new
       specs.each { |pair| jobs << pair }
       jobs.close
@@ -49,11 +49,11 @@ module KobakoTlc
   def workers(jobs)
     Array.new([Etc.nprocessors, JOBS].min) do
       Thread.new do
-        answered = []
+        pairs = []
         while (key, value = jobs.pop)
-          answered << [key, yield(key, value)]
+          pairs << [key, yield(key, value)]
         end
-        answered
+        pairs
       end
     end.flat_map(&:value).to_h
   end

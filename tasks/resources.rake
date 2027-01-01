@@ -18,18 +18,18 @@ namespace :resources do
     configs = Dir.glob("docs/resources/tla/*.cfg")
     specs = configs.to_h { |config| [config, "#{config.sub(%r{(-[^/]*)?\.cfg\z}, "")}.tla"] }
     outcomes = KobakoTlc.outcomes(jar, specs, library: "docs/locking/tla")
-    met = Hash.new(0)
-    failed = configs.reject do |config|
+    counts = Hash.new(0)
+    failed_configs = configs.reject do |config|
       expected = KobakoTlc.expectation(config, %w[ok violated boundary])
       outcome = outcomes[config]
       puts "#{File.basename(config, ".cfg")}: #{outcome} (expected #{expected})"
-      met[expected] += 1 if outcome == (expected == "boundary" ? "violated" : expected)
+      counts[expected] += 1 if outcome == (expected == "boundary" ? "violated" : expected)
     end
     took = Process.clock_gettime(Process::CLOCK_MONOTONIC) - start
 
     puts format("design holds: %<ok>d, a rule taken away fails: %<violated>d, boundary: %<boundary>d, %<took>.1f s",
-                ok: met["ok"], violated: met["violated"], boundary: met["boundary"], took:)
-    abort "Resource models off their expected outcome: #{failed.join(", ")}" unless failed.empty?
+                ok: counts["ok"], violated: counts["violated"], boundary: counts["boundary"], took:)
+    abort "Resource models off their expected outcome: #{failed_configs.join(", ")}" unless failed_configs.empty?
     abort "Resource models took over #{budget} s, as a design grown too complex does." if took > budget
   end
 end
