@@ -23,8 +23,22 @@ class KobakoSoakTest < Minitest::Test
   end
 
   def test_a_path_that_is_no_test_names_none
-    assert_empty Soak.targets(%w[lib/kobako.rb test/support/handshake.rb test/tasks/test_gone.rb README.md]),
+    assert_empty Soak.targets(%w[lib/kobako.rb test/support/handshake.rb test/tasks/test_gone.rb README.md
+                                 crates/kobako-runtime/src/gone.rs]),
                  "rake test:soak given no test file, or one that is gone, must soak nothing"
+  end
+
+  def test_a_file_deleted_or_moved_away_counts_as_changed
+    changed_files = in_a_repository_holding(%w[deleted.rb moved.rb]) do |root|
+      File.delete(File.join(root, "deleted.rb"))
+      File.rename(File.join(root, "moved.rb"), File.join(root, "there.rb"))
+      system("git", "-C", root, "add", "--all", exception: true)
+      Soak.changed_files("HEAD", root:)
+    end
+
+    assert_equal %w[deleted.rb moved.rb there.rb], changed_files.sort,
+                 "a change that deletes one file and moves another must name the one deleted and both paths " \
+                 "of the other"
   end
 
   def test_a_crate_that_builds_only_a_binary_names_none
@@ -91,6 +105,25 @@ class KobakoSoakTest < Minitest::Test
   end
 
   private
+
+  # Yields the root of a new repository whose one commit holds +names+. Git
+  # hands a hook its own repository in GIT_* variables, which would outrank
+  # the root named, so none reaches the block.
+  def in_a_repository_holding(names)
+    env = ENV.to_h
+    ENV.delete_if { |name, _| name.start_with?("GIT_") }
+    Dir.mktmpdir do |root|
+      names.each { |name| File.write(File.join(root, name), "#{name}\n" * 20) }
+      [%w[init --quiet], %w[add .], COMMIT].each { |step| system("git", "-C", root, *step, exception: true) }
+      yield root
+    end
+  ensure
+    ENV.replace(env)
+  end
+
+  COMMIT = %w[-c user.name=soak -c user.email=soak@example.com -c commit.gpgsign=false
+              commit --quiet --no-verify --message base].freeze
+  private_constant :COMMIT
 
   def command(script) = Soak::Target.new(label: script, command: [RbConfig.ruby, "-e", script], directory: Dir.pwd)
 
