@@ -237,14 +237,14 @@ impl L7Proxy {
         let base = Request::new((&host, port), &method, scheme, &path, &[])
             .with_query(query.as_deref())
             .with_body(body.as_deref());
-        let sent = view_of(&request.headers);
+        let headers = view_of(&request.headers);
         let ruleset = self
             .net
             .ruleset()
             .narrow_to_request(&destination, port, &method, &path)
             .map_err(deny)?;
         if !self.admits(&Request {
-            headers: &sent,
+            headers: &headers,
             ..base
         }) {
             return Err(deny(DenyReason::Policy));
@@ -260,7 +260,7 @@ impl L7Proxy {
             for rewrite in &binding.headers {
                 let answer = rewrite
                     .call(&Request {
-                        headers: &sent,
+                        headers: &headers,
                         ..base
                     })
                     .map_err(|_| HttpError::Denied)?;
@@ -278,7 +278,7 @@ impl L7Proxy {
                 else {
                     continue;
                 };
-                let written = edits.credentials.len();
+                let len = edits.credentials.len();
                 for credential in &binding.credentials {
                     let answer = credential
                         .call(&Request {
@@ -288,7 +288,7 @@ impl L7Proxy {
                         .map_err(|_| HttpError::Denied)?;
                     edits.credential(answer.unwrap_or_default())?;
                 }
-                if edits.credentials.len() > written {
+                if edits.credentials.len() > len {
                     rulesets.push(ruleset);
                 }
             }
@@ -339,7 +339,7 @@ fn view_of(headers: &[(String, Vec<u8>)]) -> Vec<(&str, &[u8])> {
 #[derive(Default)]
 struct Edits {
     /// Each name written, lowercase.
-    written: Vec<String>,
+    names: Vec<String>,
     /// What the rewrites set or remove, in place of the guest's values.
     rewrites: Vec<(String, Option<Vec<u8>>)>,
     credentials: Vec<(String, Secret)>,
@@ -378,10 +378,10 @@ impl Edits {
     /// writer took.
     fn claim(&mut self, name: &str) -> Result<String, HttpError> {
         let name = to_field_name(name).map_err(|_| HttpError::Denied)?;
-        if self.written.contains(&name) {
+        if self.names.contains(&name) {
             return Err(HttpError::Denied);
         }
-        self.written.push(name.clone());
+        self.names.push(name.clone());
         Ok(name)
     }
 
@@ -390,7 +390,7 @@ impl Edits {
     fn applied_to(&self, headers: Vec<(String, Vec<u8>)>) -> Vec<(String, Vec<u8>)> {
         let mut headers = headers
             .into_iter()
-            .filter(|(name, _)| !self.rewrites.iter().any(|(written, _)| written == name))
+            .filter(|(name, _)| !self.rewrites.iter().any(|(rewrite, _)| rewrite == name))
             .collect::<Vec<_>>();
         headers.extend(
             self.rewrites

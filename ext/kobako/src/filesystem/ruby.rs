@@ -649,21 +649,21 @@ impl RubyFile {
     /// `size` and `pwrite` are two steps another writer can land between.
     fn pwrite(&mut self, iocb: &mut Kiocb, buf: &[u8]) -> Result<usize, Errno> {
         let pos = iocb.pos;
-        let written = ask(
+        let count = ask(
             self.file.get(),
             "pwrite",
             Errno::ReadOnlyFilesystem,
             |ruby, file| file.funcall("pwrite", (ruby.str_from_slice(buf), pos)),
         )
-        .and_then(|written: usize| match written {
-            written if written <= buf.len() => Ok(written),
-            written => Err(Errno::Other(format!(
-                "pwrite answered {written} bytes written of the {} it was handed",
+        .and_then(|count: usize| match count {
+            count if count <= buf.len() => Ok(count),
+            count => Err(Errno::Other(format!(
+                "pwrite answered {count} bytes written of the {} it was handed",
                 buf.len()
             ))),
         })?;
-        iocb.pos += written as u64;
-        Ok(written)
+        iocb.pos += count as u64;
+        Ok(count)
     }
 
     fn append(&mut self, iocb: &mut Kiocb, buf: &[u8]) -> Result<usize, Errno> {
@@ -736,12 +736,12 @@ impl FileOperations for RubyFile {
     }
 
     fn write_iter(&mut self, iocb: &mut Kiocb, buf: &[u8]) -> Result<usize, Errno> {
-        let written = if iocb.append {
+        let count = if iocb.append {
             self.append(iocb, buf)?
         } else {
             self.pwrite(iocb, buf)?
         };
-        generic_write_sync(self, iocb, written)
+        generic_write_sync(self, iocb, count)
     }
 
     /// A file lacking `fsync` has nothing of its own to flush.

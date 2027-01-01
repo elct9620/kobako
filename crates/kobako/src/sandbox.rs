@@ -356,7 +356,7 @@ impl Sandbox {
         let mut unwritten = None;
         let entry = Entry::run(target, |message| {
             match payload.write(&handles, std::mem::take(message)) {
-                Ok(written) => *message = written,
+                Ok(bytes) => *message = bytes,
                 Err(err) => unwritten = Some(err),
             }
         })?;

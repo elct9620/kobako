@@ -119,31 +119,31 @@ mod tests {
 
     #[test]
     fn folds_what_a_class_finally_holds() {
-        let written = |class| {
+        let write = |class| {
             FoldedSet::read(class, "", &[])
                 .expect("the class is well formed")
                 .write()
         };
-        assert_eq!(written("[a&&[^A]]"), r"(?-i:[\x{41}-\x{41}\x{61}-\x{61}])");
-        assert_eq!(written("[^a]"), r"(?-i:[^\x{41}-\x{41}\x{61}-\x{61}])");
-        assert_eq!(written("[a&&b]"), "(?!)");
-        assert_eq!(written("[^a&&b]"), "(?s:.)");
-        assert_eq!(written("[^^]"), r"(?-i:[^\x{5E}-\x{5E}])");
+        assert_eq!(write("[a&&[^A]]"), r"(?-i:[\x{41}-\x{41}\x{61}-\x{61}])");
+        assert_eq!(write("[^a]"), r"(?-i:[^\x{41}-\x{41}\x{61}-\x{61}])");
+        assert_eq!(write("[a&&b]"), "(?!)");
+        assert_eq!(write("[^a&&b]"), "(?s:.)");
+        assert_eq!(write("[^^]"), r"(?-i:[^\x{5E}-\x{5E}])");
     }
 
     #[test]
     fn folds_a_shorthand_within_ascii_alone() {
-        let written = |ascii_folded: &[Range<usize>]| {
+        let write = |ascii_folded: &[Range<usize>]| {
             FoldedSet::read("[k]", "", ascii_folded)
                 .expect("the class is well formed")
                 .write()
         };
         assert_eq!(
-            written(&[]),
+            write(&[]),
             r"(?-i:[\x{4B}-\x{4B}\x{6B}-\x{6B}\x{212A}-\x{212A}])"
         );
         assert_eq!(
-            written(&[Range { start: 1, end: 2 }]),
+            write(&[Range { start: 1, end: 2 }]),
             r"(?-i:[\x{4B}-\x{4B}\x{6B}-\x{6B}])"
         );
     }

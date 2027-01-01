@@ -1151,7 +1151,7 @@ impl udp::HostOutgoingDatagramStream for Invocation {
             .into());
         }
         let socket_file = self.table_mut().get(&this)?.socket.clone();
-        let mut sent = 0;
+        let mut count = 0;
         for datagram in datagrams {
             let remote = datagram
                 .remote_address
@@ -1170,12 +1170,12 @@ impl udp::HostOutgoingDatagramStream for Invocation {
                 }
             };
             match error {
-                None => sent += 1,
-                Some(code) if sent == 0 => return Err(code.into()),
+                None => count += 1,
+                Some(code) if count == 0 => return Err(code.into()),
                 Some(_) => break,
             }
         }
-        Ok(sent)
+        Ok(count)
     }
 
     fn subscribe(
@@ -2495,7 +2495,7 @@ mod tests {
                 .check_send(again(&outgoing))
                 .into_answer()?
                 .expect("the stream with room permits a datagram");
-            let sent = HostOutgoingDatagramStream::send(
+            let result = HostOutgoingDatagramStream::send(
                 &mut guest,
                 again(&outgoing),
                 vec![OutgoingDatagram {
@@ -2503,7 +2503,7 @@ mod tests {
                     remote_address: None,
                 }],
             );
-            if !matches!(sent, Ok(1)) {
+            if !matches!(result, Ok(1)) {
                 return Err(wasmtime::Error::msg("the datagram was not sent"));
             }
             let mut buf = [0; 16];
@@ -3410,7 +3410,7 @@ mod tests {
         let (mut guest, listener) = guest_and_listener();
         let port = listener.local_addr().unwrap().port();
         let start = Instant::now();
-        let written = run_task(Some(start + MAX_WAIT), || {
+        let results = run_task(Some(start + MAX_WAIT), || {
             let network = guest.instance_network()?;
             let (socket, _, output) = connect_loopback(&mut guest, &network, port)?;
             let permit = guest
@@ -3420,14 +3420,14 @@ mod tests {
             HostTcpSocket::set_send_buffer_size(&mut guest, again(&socket), 1)
                 .into_answer()?
                 .expect("a connected socket takes a send buffer size");
-            let written = HostOutputStream::write(
+            let result = HostOutputStream::write(
                 &mut guest,
                 again(&output),
                 vec![0; usize::try_from(permit).expect("a permit fits memory")],
             )
             .into_answer()?;
             let after = guest.check_write(again(&output)).into_answer()?;
-            Ok::<_, wasmtime::Error>((written.is_ok(), matches!(after, Err(StreamError::Closed))))
+            Ok::<_, wasmtime::Error>((result.is_ok(), matches!(after, Err(StreamError::Closed))))
         })
         .expect("the calls answer");
         // The guest's end closes with it, so the peer reads every byte that
@@ -3439,7 +3439,7 @@ mod tests {
         std::io::Read::read_to_end(&mut peer, &mut heard)
             .expect("the peer must hear the guest's end once the guest is gone");
         assert_eq!(
-            (written, heard.len()),
+            (results, heard.len()),
             ((false, true), 0),
             "output-stream.write of the whole check-write permit after the guest shrank the \
              socket's send buffer must fail before any byte leaves, rather than send the peer \
@@ -3518,7 +3518,7 @@ mod tests {
         let (mut guest, listener) = guest_and_listener();
         let port = listener.local_addr().unwrap().port();
         let sndbuf = kobako_runtime::net::MAX_SOCKET_BUFFER as u64;
-        let sent = run_task(Some(Instant::now() + MAX_WAIT), || {
+        let data = run_task(Some(Instant::now() + MAX_WAIT), || {
             let network = guest.instance_network()?;
             let (socket, _, output) = connect_loopback(&mut guest, &network, port)?;
             let first = offset_pattern(0, 1024);
@@ -3529,7 +3529,7 @@ mod tests {
                 .check_write(again(&output))
                 .into_answer()?
                 .expect("a connected stream permits");
-            let mut sent = first.clone();
+            let mut data = first.clone();
             HostOutputStream::write(&mut guest, again(&output), first)
                 .into_answer()?
                 .expect("a write within the permit succeeds");
@@ -3538,10 +3538,10 @@ mod tests {
                 .into_answer()?
                 .expect("a connected stream permits");
             let more = offset_pattern(
-                sent.len(),
+                data.len(),
                 usize::try_from(rest).expect("a permit fits memory"),
             );
-            sent.extend_from_slice(&more);
+            data.extend_from_slice(&more);
             HostOutputStream::write(&mut guest, again(&output), more)
                 .into_answer()?
                 .expect("a write of the permit succeeds");
@@ -3554,17 +3554,17 @@ mod tests {
                 "check-write on a connected TCP output stream must permit what its {sndbuf}-byte \
                  send buffer has left; permitted {permit}"
             );
-            Ok::<_, wasmtime::Error>(sent)
+            Ok::<_, wasmtime::Error>(data)
         })
         .expect("the calls answer");
         let (mut peer, _) = listener.accept().expect("the listener accepts");
         let got = read_to_end(&mut peer);
         assert!(
-            got == sent,
+            got == data,
             "writing every byte check-write permits on a TCP output stream with a {sndbuf}-byte \
              send buffer must reach the peer whole and in order; the peer read {} of {}",
             got.len(),
-            sent.len()
+            data.len()
         );
     }
 
@@ -3574,12 +3574,12 @@ mod tests {
         let (mut guest, listener) = guest_and_listener();
         let port = listener.local_addr().unwrap().port();
         let deadline = Instant::now() + MAX_WAIT;
-        let (socket, output, writable, mut written) = run_task(Some(deadline), || {
+        let (socket, output, writable, mut total) = run_task(Some(deadline), || {
             let network = guest.instance_network()?;
             let (socket, _, output) = connect_loopback(&mut guest, &network, port)?;
             let writable = HostOutputStream::subscribe(&mut guest, again(&output))?;
             let now = guest.subscribe_duration(0)?;
-            let mut written = 0;
+            let mut total = 0;
             while Instant::now() < deadline {
                 let permit = guest
                     .check_write(again(&output))
@@ -3590,21 +3590,21 @@ mod tests {
                     HostOutputStream::write(
                         &mut guest,
                         again(&output),
-                        offset_pattern(written, permit),
+                        offset_pattern(total, permit),
                     )
                     .into_answer()?
                     .expect("a write of the permit succeeds");
-                    written += permit;
+                    total += permit;
                     continue;
                 }
                 let ready = guest.poll(vec![again(&writable), again(&now)])?;
                 if !ready.contains(&0) {
-                    return Ok::<_, wasmtime::Error>((socket, output, writable, written));
+                    return Ok::<_, wasmtime::Error>((socket, output, writable, total));
                 }
             }
             panic!(
                 "a TCP output stream whose peer never reads must come to permit nothing and poll \
-                 unready within {MAX_WAIT:?}; wrote {written}"
+                 unready within {MAX_WAIT:?}; wrote {total}"
             );
         })
         .expect("the calls answer");
@@ -3618,8 +3618,8 @@ mod tests {
                 .check_write(again(&output))
                 .into_answer()?
                 .expect("an open stream permits");
-            let end = written + 200_000;
-            while written < end {
+            let end = total + 200_000;
+            while total < end {
                 let permit = guest
                     .check_write(again(&output))
                     .into_answer()?
@@ -3629,11 +3629,11 @@ mod tests {
                     guest.block(again(&writable))?;
                     continue;
                 }
-                let take = permit.min(end - written);
-                HostOutputStream::write(&mut guest, again(&output), offset_pattern(written, take))
+                let take = permit.min(end - total);
+                HostOutputStream::write(&mut guest, again(&output), offset_pattern(total, take))
                     .into_answer()?
                     .expect("a write of the permit succeeds");
-                written += take;
+                total += take;
             }
             guest
                 .shutdown(again(&socket), ShutdownType::Send)
@@ -3644,10 +3644,10 @@ mod tests {
         .expect("the calls answer");
         let got = reader.join().expect("the peer reads");
         assert!(
-            resumed > 0 && got == offset_pattern(0, written),
+            resumed > 0 && got == offset_pattern(0, total),
             "a TCP output stream that polled unready for want of send buffer must become ready once \
              the peer reads, then permit again, and every byte written must reach the peer in \
-             order; permitted {resumed} once ready, the peer read {} of {written}",
+             order; permitted {resumed} once ready, the peer read {} of {total}",
             got.len()
         );
     }
@@ -3846,7 +3846,7 @@ mod tests {
                 .with_protocol(egress::Protocol::Udp),
         );
         let start = Instant::now();
-        let sent = run_task(Some(start + MAX_WAIT), || {
+        let results = run_task(Some(start + MAX_WAIT), || {
             let network = guest.instance_network()?;
             let socket = guest
                 .create_udp_socket(IpAddressFamily::Ipv4)
@@ -3870,7 +3870,7 @@ mod tests {
                 .check_send(again(&outgoing))
                 .into_answer()?
                 .expect("the stream with room permits a datagram");
-            let sent = HostOutgoingDatagramStream::send(
+            let result = HostOutgoingDatagramStream::send(
                 &mut guest,
                 again(&outgoing),
                 vec![OutgoingDatagram {
@@ -3893,12 +3893,12 @@ mod tests {
                 }],
             )
             .into_answer()?;
-            Ok::<_, wasmtime::Error>((sent, misaddressed))
+            Ok::<_, wasmtime::Error>((result, misaddressed))
         })
         .expect("the send answers");
         assert!(
             matches!(
-                sent,
+                results,
                 (
                     Err(ErrorCode::DatagramTooLarge),
                     Err(ErrorCode::DatagramTooLarge)
@@ -3906,7 +3906,7 @@ mod tests {
             ),
             "outgoing-datagram-stream.send of one byte past what IPv4 UDP carries must answer \
              datagram-too-large, as udp_sendmsg answers EMSGSIZE, even to an address other than \
-             the peer, as wasmtime judges the size first, not {sent:?}"
+             the peer, as wasmtime judges the size first, not {results:?}"
         );
     }
 
@@ -3926,7 +3926,7 @@ mod tests {
                 remote_address: None,
             }]
         };
-        let (unpermitted, permit, sent, spent) = run_task(
+        let (unpermitted, permit, result, spent) = run_task(
             Some(Instant::now() + MAX_WAIT),
             || -> wasmtime::Result<_> {
                 let network = guest.instance_network()?;
@@ -3965,17 +3965,17 @@ mod tests {
                         .into_answer()
                         .is_err();
                 let permit = guest.check_send(again(&outgoing)).into_answer()?;
-                let sent = HostOutgoingDatagramStream::send(&mut guest, again(&outgoing), ping())
+                let result = HostOutgoingDatagramStream::send(&mut guest, again(&outgoing), ping())
                     .into_answer()?;
                 let spent = HostOutgoingDatagramStream::send(&mut guest, again(&outgoing), ping())
                     .into_answer()
                     .is_err();
-                wasmtime::Result::Ok((unpermitted, permit, sent, spent))
+                wasmtime::Result::Ok((unpermitted, permit, result, spent))
             },
         )
         .expect("the socket streams with its peer");
         assert_eq!(
-            (unpermitted, permit, sent, spent),
+            (unpermitted, permit, result, spent),
             (true, Ok(16), Ok(1), true),
             "outgoing-datagram-stream.send must trap before any check-send and once its permit \
              is spent, and send what check-send permitted, sixteen while the queue has room"

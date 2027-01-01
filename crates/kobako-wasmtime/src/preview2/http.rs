@@ -269,8 +269,8 @@ impl Invocation {
         net_request.timeouts = request.timeouts;
         let exchange = self.wasi().send(net_request)?;
         let file = exchange.alloc_response_file(self.wasi().cred());
-        let sent = FutureState::Sent(exchange, Arc::new(Mutex::new(file)));
-        Ok(self.table_mut().install(fd, FutureIncomingResponse(sent)))
+        let state = FutureState::Sent(exchange, Arc::new(Mutex::new(file)));
+        Ok(self.table_mut().install(fd, FutureIncomingResponse(state)))
     }
 }
 
@@ -1751,8 +1751,8 @@ mod tests {
         guest
             .set_authority(again(&request), Some("unnamed.example".to_string()))?
             .expect("an authority");
-        let sent = guest.handle(request, None).into_answer()?;
-        Ok(Some(sent.map(drop)))
+        let result = guest.handle(request, None).into_answer()?;
+        Ok(Some(result.map(drop)))
     }
 
     // @behavior NW-162
@@ -1850,7 +1850,7 @@ mod tests {
         let mut guest = guest(Some(vec![
             egress::Endpoint::new("127.0.0.1", port).unwrap(),
         ]));
-        let sent = (0..=250u8).cycle().take(8 << 20).collect::<Vec<_>>();
+        let data = (0..=250u8).cycle().take(8 << 20).collect::<Vec<_>>();
         let deadline = Instant::now() + MAX_WAIT;
         let (most, unready, status) = run_task(Some(deadline), || {
             let request = greeting_request(&mut guest, &format!("127.0.0.1:{port}"))?;
@@ -1867,8 +1867,8 @@ mod tests {
                 .into_answer()?
                 .expect("an http endpoint names the authority");
             let writable = HostOutputStream::subscribe(&mut guest, again(&output))?;
-            let (mut written, mut most, mut unready) = (0, 0, false);
-            while written < sent.len() {
+            let (mut total, mut most, mut unready) = (0, 0, false);
+            while total < data.len() {
                 let permit = guest
                     .check_write(again(&output))
                     .into_answer()?
@@ -1892,15 +1892,15 @@ mod tests {
                     guest.block(again(&writable))?;
                     continue;
                 }
-                let take = permit.min(sent.len() - written);
+                let take = permit.min(data.len() - total);
                 HostOutputStream::write(
                     &mut guest,
                     again(&output),
-                    sent[written..written + take].to_vec(),
+                    data[total..total + take].to_vec(),
                 )
                 .into_answer()?
                 .expect("a write of the permit succeeds");
-                written += take;
+                total += take;
             }
             if !unready {
                 tx.send(()).unwrap();
@@ -1921,7 +1921,7 @@ mod tests {
         .expect("the request answers");
         let received = server.join().unwrap();
         assert!(
-            most <= 64 * 1024 && unready && status == 204 && received == sent,
+            most <= 64 * 1024 && unready && status == 204 && received == data,
             "an 8 MiB request body to a server that reads it late must be permitted at \
              most one 64 KiB socket buffer at a time, poll unready while the buffer is full, and \
              reach the server whole and in order; permitted at most {most}, unready {unready}, \
@@ -2013,7 +2013,7 @@ mod tests {
         authority: &str,
         end: impl FnOnce(&mut Invocation, Resource<OutgoingRequest>) -> wasmtime::Result<()>,
     ) -> (bool, bool, usize) {
-        let written = vec![b'x'; 4096];
+        let data = vec![b'x'; 4096];
         run_task(Some(Instant::now() + MAX_WAIT), || {
             let request = greeting_request(guest, authority)?;
             let body = guest
@@ -2024,8 +2024,8 @@ mod tests {
             let link = guest.table_mut().get(&body)?.link.clone();
             let empty = link.body.room();
             let permit = guest.check_write(again(&output)).into_answer()?;
-            assert!(permit.is_ok_and(|permit| permit >= written.len() as u64));
-            HostOutputStream::write(guest, again(&output), written)
+            assert!(permit.is_ok_and(|permit| permit >= data.len() as u64));
+            HostOutputStream::write(guest, again(&output), data)
                 .into_answer()?
                 .expect("the permit covers the write");
             end(guest, request)?;

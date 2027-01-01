@@ -49,8 +49,8 @@ pub(crate) fn write_file<'js>(
             Exception::throw_type(&ctx, "data must be a string, Uint8Array, or ArrayBuffer")
         })?,
     };
-    let written = std::fs::write(&path, bytes).map(|()| JsValue::new_undefined(ctx.clone()));
-    answer(&ctx, written)
+    let result = std::fs::write(&path, bytes).map(|()| JsValue::new_undefined(ctx.clone()));
+    answer(&ctx, result)
 }
 
 fn answer<'js>(ctx: &Ctx<'js>, result: io::Result<JsValue<'js>>) -> Result<Array<'js>> {

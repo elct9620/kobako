@@ -285,9 +285,9 @@ fn settle<'js>(ctx: &Ctx<'js>, value: JsValue<'js>) -> Result<JsValue<'js>, Pani
 /// The Outcome carrying `value`, or a Sandbox failure when it has no wire
 /// form.
 fn answer<'js>(ctx: &Ctx<'js>, value: JsValue<'js>) -> Result<Outcome<OkMessage>, Panic> {
-    let written = bridge(ctx)
+    let result = bridge(ctx)
         .and_then(|bridge| OkMessage::write(|message| bridge.encode(ctx, &value, message)));
-    written.map(Outcome::Ok).map_err(|err| {
+    result.map(Outcome::Ok).map_err(|err| {
         let record = error_record(ctx, err);
         sandbox_panic(
             SANDBOX_ERROR,

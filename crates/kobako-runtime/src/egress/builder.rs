@@ -136,8 +136,8 @@ impl Entry for Builder {
             .chain(self.request.iter().cloned())
             .collect::<Vec<_>>();
         if !request.is_empty() {
-            policies = policies.with_request_policy(Arc::new(move |sent: &Request<'_>| {
-                request.iter().all(|policy| policy.allows(sent))
+            policies = policies.with_request_policy(Arc::new(move |req: &Request<'_>| {
+                request.iter().all(|policy| policy.allows(req))
             }));
         }
         policies

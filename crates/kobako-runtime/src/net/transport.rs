@@ -290,31 +290,31 @@ impl AsyncWrite for Transport {
         buf: &[u8],
     ) -> Poll<io::Result<usize>> {
         let this = self.get_mut();
-        let written = this.attempt(cx, || match this.sock.sendmsg(buf) {
+        let result = this.attempt(cx, || match this.sock.sendmsg(buf) {
             Err(err @ (Errno::ConnectionReset | Errno::ConnectionAborted | Errno::BrokenPipe)) => {
                 this.sock.report_error(err);
                 this.write_closed.store(true, Ordering::Release);
                 Ok(buf.len())
             }
-            written => written,
+            result => result,
         });
-        this.unsent.store(written.is_pending(), Ordering::Release);
-        written.map_err(to_io)
+        this.unsent.store(result.is_pending(), Ordering::Release);
+        result.map_err(to_io)
     }
 
     /// Wait until the host took every byte queued, which the socket's end
     /// lets go of too.
     fn poll_flush(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
         let this = self.get_mut();
-        let flushed = this.attempt(cx, || {
+        let result = this.attempt(cx, || {
             if this.sock.is_drained() {
                 Ok(())
             } else {
                 Err(Errno::WouldBlock)
             }
         });
-        this.unsent.store(flushed.is_pending(), Ordering::Release);
-        flushed.map_err(to_io)
+        this.unsent.store(result.is_pending(), Ordering::Release);
+        result.map_err(to_io)
     }
 
     fn poll_shutdown(self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<io::Result<()>> {

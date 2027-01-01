@@ -314,9 +314,9 @@ mod tests {
         clear_loopback();
 
         assert!(out.is_ok(), "a Handle-targeted call must reach the host");
-        let sent = captured.lock().unwrap().clone();
+        let message = captured.lock().unwrap().clone();
         assert_eq!(
-            sent[0..6],
+            message[0..6],
             [0x04, 1, 0, 0, 0, 7],
             "a Handle target must ride the envelope's kind tag and bare id after the call \
              tag, reachable without decoding the payload"

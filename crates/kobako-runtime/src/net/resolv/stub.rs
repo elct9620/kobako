@@ -505,7 +505,7 @@ impl WatchedSocket<mio::net::TcpStream> {
         while !bytes.is_empty() {
             match self.socket.write(bytes) {
                 Ok(0) => return Err(io::ErrorKind::WriteZero.into()),
-                Ok(written) => bytes = &bytes[written..],
+                Ok(n) => bytes = &bytes[n..],
                 Err(err)
                     if matches!(
                         err.kind(),

@@ -164,7 +164,7 @@ mod tests {
                 unreachable!("only an eval and a run are built here");
             };
             assert_eq!(
-                request_of(&entry).ok().map(|sent| sent.as_ptr()),
+                request_of(&entry).ok().map(|bytes| bytes.as_ptr()),
                 Some(request.bytes().as_ptr()),
                 "a {} through Runtime#invoke must be sent in the message its frontend wrote, not \
                  copied into another",
@@ -177,9 +177,9 @@ mod tests {
     fn bytecode_is_replayed_only_while_the_preamble_it_makes_fits_the_cap() {
         let preamble = one_source();
         // The replay Preamble at exactly the cap, written out to be sure.
-        let mut written = preamble.clone();
-        written.snippets.entries[1] = Snippet::Bytecode { body: Vec::new() };
-        let largest = kobako_transport::abi::MAX_MESSAGE_LEN - written.encode().unwrap().len();
+        let mut replay = preamble.clone();
+        replay.snippets.entries[1] = Snippet::Bytecode { body: Vec::new() };
+        let largest = kobako_transport::abi::MAX_MESSAGE_LEN - replay.encode().unwrap().len();
         let answer = |len: usize| CompileReply::Ok(vec![vec![0; len]]);
 
         assert_eq!(

@@ -61,7 +61,7 @@ mod tests {
             .unwrap();
 
         assert_eq!(
-            raw.sent,
+            raw.args,
             // msgpack fixarray of one element (0x91) holding int 21 (0x15).
             vec![vec![0x91, 0x15]],
             "positional yield arguments through Yielder::call must ride as one msgpack array"
@@ -134,10 +134,10 @@ mod tests {
 
         assert!(
             matches!(&answer, Err(YieldError::Refused(message)) if message.starts_with("Service yielded a value the block cannot receive: "))
-                && raw.sent.is_empty(),
+                && raw.args.is_empty(),
             "a yield argument nested past the schema's bound through Yielder::call_values must be \
              refused without running the block, got {answer:?} after sending {:?}",
-            raw.sent
+            raw.args
         );
     }
 }

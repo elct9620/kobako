@@ -1497,7 +1497,7 @@ Make what a write changed durable through the file where the call asks. A
 Filesystem's write calls it once the write landed.
 
 ```rust
-pub fn generic_write_sync<F: FileOperations + ?Sized>(file: &mut F, iocb: &Kiocb, written: usize) -> Result<usize, Errno> {}
+pub fn generic_write_sync<F: FileOperations + ?Sized>(file: &mut F, iocb: &Kiocb, count: usize) -> Result<usize, Errno> {}
 ```
 
 ## `FileOperations::read_iter`

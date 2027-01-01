@@ -190,8 +190,8 @@ pub(super) fn receive(fd: RawFd, max: usize, wait: Wait) -> io::Result<ReceivedB
 /// Send what `bytes` it takes, answering how many.
 pub(super) fn send(fd: RawFd, bytes: &[u8], wait: Wait) -> io::Result<usize> {
     // SAFETY: `bytes` holds `bytes.len()` bytes the call only reads.
-    let sent = unsafe { send_raw(fd, bytes.as_ptr().cast(), bytes.len(), flags_of(wait)) };
-    usize::try_from(sent).map_err(|_| io::Error::last_os_error())
+    let n = unsafe { send_raw(fd, bytes.as_ptr().cast(), bytes.len(), flags_of(wait)) };
+    usize::try_from(n).map_err(|_| io::Error::last_os_error())
 }
 
 /// Shut `fd`'s writing side, sending the FIN once what was written is sent.
