@@ -142,16 +142,16 @@ impl Snapshot {
     /// `{count:, total:}` `Kobako::Usage#delays` holds, in a frozen Hash.
     fn delays(ruby: &Ruby, rb_self: &Self) -> Result<RHash, MagnusError> {
         let delays = rb_self.0.usage.delays;
-        let named = ruby.hash_new();
+        let hash = ruby.hash_new();
         for (name, delay) in [("io", delays.io), ("lock", delays.lock), ("gvl", rb_self.2)] {
             let fields = ruby.hash_new();
             fields.aset(ruby.sym_new("count"), delay.count)?;
             fields.aset(ruby.sym_new("total"), delay.total)?;
             fields.freeze();
-            named.aset(ruby.sym_new(name), fields)?;
+            hash.aset(ruby.sym_new(name), fields)?;
         }
-        named.freeze();
-        Ok(named)
+        hash.freeze();
+        Ok(hash)
     }
 
     fn stdout(&self) -> RString {

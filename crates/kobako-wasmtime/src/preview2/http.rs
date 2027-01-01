@@ -18,7 +18,7 @@ use super::bindings::wasi::http::types::{
 use super::error;
 use super::io::{self, InputStream, OutputStream, Pollable, SharedFile, Stream};
 use super::table;
-use super::{to_nanos, unoffered};
+use super::{to_nanos, unoffered_error};
 use crate::invocation::Invocation;
 
 /// A request's body and whether the guest asked for it, shared between the
@@ -829,53 +829,53 @@ impl outgoing_handler::Host for Invocation {
 /// handles no incoming request, so each of their functions traps.
 impl types::HostIncomingRequest for Invocation {
     fn method(&mut self, _: Resource<types::IncomingRequest>) -> wasmtime::Result<Method> {
-        Err(unoffered("incoming-request.method"))
+        Err(unoffered_error("incoming-request.method"))
     }
 
     fn path_with_query(
         &mut self,
         _: Resource<types::IncomingRequest>,
     ) -> wasmtime::Result<Option<String>> {
-        Err(unoffered("incoming-request.path-with-query"))
+        Err(unoffered_error("incoming-request.path-with-query"))
     }
 
     fn scheme(&mut self, _: Resource<types::IncomingRequest>) -> wasmtime::Result<Option<Scheme>> {
-        Err(unoffered("incoming-request.scheme"))
+        Err(unoffered_error("incoming-request.scheme"))
     }
 
     fn authority(
         &mut self,
         _: Resource<types::IncomingRequest>,
     ) -> wasmtime::Result<Option<String>> {
-        Err(unoffered("incoming-request.authority"))
+        Err(unoffered_error("incoming-request.authority"))
     }
 
     fn headers(
         &mut self,
         _: Resource<types::IncomingRequest>,
     ) -> wasmtime::Result<Resource<Fields>> {
-        Err(unoffered("incoming-request.headers"))
+        Err(unoffered_error("incoming-request.headers"))
     }
 
     fn consume(
         &mut self,
         _: Resource<types::IncomingRequest>,
     ) -> wasmtime::Result<Result<Resource<IncomingBody>, ()>> {
-        Err(unoffered("incoming-request.consume"))
+        Err(unoffered_error("incoming-request.consume"))
     }
 
     fn drop(&mut self, _: Resource<types::IncomingRequest>) -> wasmtime::Result<()> {
-        Err(unoffered("incoming-request"))
+        Err(unoffered_error("incoming-request"))
     }
 }
 
 impl types::HostOutgoingResponse for Invocation {
     fn new(&mut self, _: Resource<Fields>) -> wasmtime::Result<Resource<types::OutgoingResponse>> {
-        Err(unoffered("outgoing-response"))
+        Err(unoffered_error("outgoing-response"))
     }
 
     fn status_code(&mut self, _: Resource<types::OutgoingResponse>) -> wasmtime::Result<u16> {
-        Err(unoffered("outgoing-response.status-code"))
+        Err(unoffered_error("outgoing-response.status-code"))
     }
 
     fn set_status_code(
@@ -883,25 +883,25 @@ impl types::HostOutgoingResponse for Invocation {
         _: Resource<types::OutgoingResponse>,
         _: u16,
     ) -> wasmtime::Result<Result<(), ()>> {
-        Err(unoffered("outgoing-response.set-status-code"))
+        Err(unoffered_error("outgoing-response.set-status-code"))
     }
 
     fn headers(
         &mut self,
         _: Resource<types::OutgoingResponse>,
     ) -> wasmtime::Result<Resource<Fields>> {
-        Err(unoffered("outgoing-response.headers"))
+        Err(unoffered_error("outgoing-response.headers"))
     }
 
     fn body(
         &mut self,
         _: Resource<types::OutgoingResponse>,
     ) -> wasmtime::Result<Result<Resource<OutgoingBody>, ()>> {
-        Err(unoffered("outgoing-response.body"))
+        Err(unoffered_error("outgoing-response.body"))
     }
 
     fn drop(&mut self, _: Resource<types::OutgoingResponse>) -> wasmtime::Result<()> {
-        Err(unoffered("outgoing-response"))
+        Err(unoffered_error("outgoing-response"))
     }
 }
 
@@ -912,7 +912,7 @@ impl types::HostResponseOutparam for Invocation {
         _: u16,
         _: Resource<Fields>,
     ) -> Result<(), error::HttpError> {
-        Err(unoffered("response-outparam.send-informational").into())
+        Err(unoffered_error("response-outparam.send-informational").into())
     }
 
     fn set(
@@ -920,11 +920,11 @@ impl types::HostResponseOutparam for Invocation {
         _: Resource<types::ResponseOutparam>,
         _: Result<Resource<types::OutgoingResponse>, ErrorCode>,
     ) -> wasmtime::Result<()> {
-        Err(unoffered("response-outparam.set"))
+        Err(unoffered_error("response-outparam.set"))
     }
 
     fn drop(&mut self, _: Resource<types::ResponseOutparam>) -> wasmtime::Result<()> {
-        Err(unoffered("response-outparam"))
+        Err(unoffered_error("response-outparam"))
     }
 }
 

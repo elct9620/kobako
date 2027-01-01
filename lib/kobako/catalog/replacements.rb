@@ -7,7 +7,7 @@ module Kobako
     class Replacements # :nodoc:
       def initialize(grants)
         @grants = grants
-        @replaced = {} # : Hash[Grants::key, Grants::grant]
+        @replacements = {} # : Hash[Grants::key, Grants::grant]
       end
 
       # Have +grant+ stand in for the Grant at its key, raising ArgumentError
@@ -16,13 +16,13 @@ module Kobako
       def replace(grant, refusal)
         raise ArgumentError, refusal unless @grants.include?(grant)
 
-        @replaced[grant.key] = grant
+        @replacements[grant.key] = grant
         nil
       end
 
       # The Sandbox's Grants with each replacement in place, as Grants#entries
       # gives them.
-      def entries = @grants.entries(@replaced)
+      def entries = @grants.entries(@replacements)
     end
   end
 end

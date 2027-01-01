@@ -133,7 +133,7 @@ impl FidCache {
     ) -> Result<T, E> {
         match open() {
             Err(err) if full(&err) => {
-                let _yielding = YieldingGuard::start(self);
+                let _guard = YieldingGuard::start(self);
                 self.drop_all();
                 open()
             }

@@ -415,12 +415,12 @@ pub trait HeaderRewrite: Send + Sync {}
 
 ## `HeaderRewrite::call`
 
-The edits for a request, each a header name and what to do with it. `Refused`
-refuses the request.
+The edits for a request, each a header name and what to do with it.
+`RewriteError` refuses the request.
 
 ```rust
 pub trait HeaderRewrite {
-    fn call(&self, request: &Request<'_>) -> Result<Vec<(String, HeaderEdit)>, Refused>;
+    fn call(&self, request: &Request<'_>) -> Result<Vec<(String, HeaderEdit)>, RewriteError>;
 }
 ```
 
@@ -436,12 +436,12 @@ pub enum HeaderEdit {
 }
 ```
 
-## `Refused`
+## `RewriteError`
 
 A rewrite that refuses its request.
 
 ```rust
-pub struct Refused;
+pub struct RewriteError;
 ```
 
 ## `Builder::rewrite`

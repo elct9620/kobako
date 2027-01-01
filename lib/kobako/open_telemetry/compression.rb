@@ -25,7 +25,8 @@ module Kobako
         entries, others = events.partition { |event| event.phase == :entry }
         @entries = entries.to_h { |entry| [entry.id, entry] }
         @durations = compressible_durations(others)
-        @compressed = entries.select { |entry| compressed?(entry.id) }.group_by { |entry| parent_id_of(entry) }
+        @compressed_entries = entries.select { |entry| compressed?(entry.id) }
+                                     .group_by { |entry| parent_id_of(entry) }
       end
 
       def compressed?(id) = @durations.key?(id)
@@ -39,7 +40,7 @@ module Kobako
 
       # The count and total of each callback compressed onto the span +id+.
       def attributes_of(id)
-        @compressed[id].to_a.group_by(&:name).flat_map do |name, entries|
+        @compressed_entries[id].to_a.group_by(&:name).flat_map do |name, entries|
           prefix = "kobako.#{name.tr(":", ".")}"
           total = entries.sum { |entry| @durations.fetch(entry.id) }
           [["#{prefix}.count", entries.size], ["#{prefix}.total", total]]

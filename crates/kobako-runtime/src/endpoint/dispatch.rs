@@ -18,7 +18,7 @@ use kobako_transport::envelope::{
     YieldReply,
 };
 
-use super::cap::{TooLarge, checked_payload_len, oversized, within_cap};
+use super::cap::{TooLarge, checked_payload_len, reason_of, within_cap};
 use super::instrument::Spans;
 use super::{DowncallError, GuestInstance, INCOMPATIBLE_RUNTIME_MESSAGE};
 use crate::dispatch::{Answer, DispatchHandler, Exception, unwritable_answer};
@@ -189,7 +189,7 @@ pub fn handle<G: GuestInstance>(
         .or_else(|reason| {
             CallReply::Fault(Fault::new(FaultKind::Internal, reason))
                 .encode()
-                .map_err(oversized)
+                .map_err(reason_of)
         })
         .map_err(ImportEnd::Unwritable)?;
     may_answer(guest)?;
@@ -225,7 +225,7 @@ fn may_answer<G: GuestInstance>(guest: &mut G) -> Result<(), ImportEnd<G::Fault>
 fn reply_bytes(reply: CallReply) -> Result<Vec<u8>, Fault> {
     reply
         .encode()
-        .map_err(oversized)
+        .map_err(reason_of)
         .and_then(within_cap)
         .map_err(unwritable_answer)
 }
@@ -249,7 +249,7 @@ fn reply_to<G: GuestInstance>(
                 .spans
                 .enter(calls.open, entry)
                 .encode()
-                .map_err(oversized)?);
+                .map_err(reason_of)?);
         }
         Ok(Upcall::SpanExit(exit)) => {
             let calls = guest.calls();
@@ -257,13 +257,13 @@ fn reply_to<G: GuestInstance>(
                 .spans
                 .exit(calls.open, &exit)
                 .encode()
-                .map_err(oversized)?);
+                .map_err(reason_of)?);
         }
         Ok(_) => {
             let refusal = Unsupported::new("the host does not serve this request");
             return Ok(CallReply::Unsupported(refusal)
                 .encode()
-                .map_err(oversized)?);
+                .map_err(reason_of)?);
         }
         Err(_) => {
             return Err(
@@ -315,7 +315,7 @@ fn reply_to<G: GuestInstance>(
                     (
                         CallReply::Fault(fault)
                             .encode()
-                            .map_err(|err| oversized(err).to_owned()),
+                            .map_err(|err| reason_of(err).to_owned()),
                         Some(failure),
                     )
                 }

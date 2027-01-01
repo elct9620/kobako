@@ -36,7 +36,7 @@ const GC_HEAP_PAGE: u64 = 64 * 1024;
 
 /// How entering the guest ended: the call's own fault or exit, or the answer
 /// a downcall returned, read as bytes or refused.
-type Answered = wasmtime::Result<Result<Vec<u8>, Trap>>;
+type DowncallResult = wasmtime::Result<Result<Vec<u8>, Trap>>;
 
 /// The wasmtime execution unit behind one sandbox runtime.
 pub struct Driver {
@@ -122,10 +122,10 @@ impl Driver {
         store: &mut WtStore<Invocation>,
         request: &[u8],
         recorder: Option<(&Arc<dyn Recorder>, Option<SpanId>)>,
-    ) -> Result<(Answered, Option<Span>), InvokeError> {
+    ) -> Result<(DowncallResult, Option<Span>), InvokeError> {
         // Failing to instantiate is an engine fault — a `Trap` — unlike the
         // construction-time probe, whose failure is a `SetupError`.
-        let not_instantiated = |e: wasmtime::Error| {
+        let to_error = |e: wasmtime::Error| {
             trap::to_trap(&e).in_step("failed to instantiate the Sandbox runtime")
         };
         let open_guest_span = || {
@@ -140,7 +140,7 @@ impl Driver {
             .template
             .pre
             .instantiate(store.as_context_mut())
-            .map_err(not_instantiated)?;
+            .map_err(to_error)?;
         let entry_point = EntryPoint::resolve(&instance, store.as_context_mut())
             .ok_or_else(|| Trap::Other(INCOMPATIBLE_RUNTIME_MESSAGE.to_string()))?;
         store.data_mut().set_entry_point(entry_point.clone());
@@ -214,7 +214,7 @@ impl ContractRuntime for Driver {
         recorder: Option<Arc<dyn Recorder>>,
     ) -> Result<Snapshot, InvokeError> {
         if let Some(refusal) = self.refusal_of(&entry, preamble) {
-            return Ok(Snapshot::unstarted(refusal));
+            return Ok(Snapshot::from_outcome(refusal));
         }
         let recorder = recorder.as_ref();
         let instantiate = recorder.and_then(|recorder| recorder.enter(INSTANTIATE_SPAN, None, &[]));

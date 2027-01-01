@@ -17,7 +17,7 @@ module Kobako
 
     private
 
-    def captures_of: (Kobako::Snapshot snapshot, Array[Symbol] captured) -> [Kobako::Capture?, Kobako::Capture?]
+    def captures_of: (Kobako::Snapshot snapshot, Array[Symbol] outputs) -> [Kobako::Capture?, Kobako::Capture?]
 
     def settle_exit: (Integer status) -> Kobako::Execution
 

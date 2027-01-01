@@ -68,7 +68,7 @@ impl<'a> Call<'a> {
             target,
             method,
             block_given,
-            payload: reader.remaining(),
+            payload: reader.rest(),
         })
     }
 

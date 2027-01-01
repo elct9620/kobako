@@ -25,7 +25,7 @@ use kobako_runtime::dispatch::Exception;
 use kobako_runtime::egress::{
     Action, Addresses, Builder, Connection, Credential, CredentialUnavailable, Egress, Endpoint,
     Entry, EntryError, HeaderEdit, HeaderRewrite, HttpRule, Name, Placement, Policies, Protocol,
-    Refused, Request, Secret, replace,
+    Request, RewriteError, Secret, replace,
 };
 use kobako_runtime::grant::Grant;
 use kobako_runtime::policy::Policy;
@@ -139,7 +139,7 @@ struct RubyHeaders {
 }
 
 impl HeaderRewrite for RubyHeaders {
-    fn call(&self, request: &Request<'_>) -> Result<Vec<(String, HeaderEdit)>, Refused> {
+    fn call(&self, request: &Request<'_>) -> Result<Vec<(String, HeaderEdit)>, RewriteError> {
         let ask = || {
             let ruby = Ruby::get().expect("Ruby handle unavailable in a header rewrite");
             let rewrite: Value = ruby.get_inner(self.rewrite);
@@ -170,7 +170,7 @@ impl HeaderRewrite for RubyHeaders {
                 .collect(),
         })
         .unwrap_or(Err(None))
-        .map_err(|_| Refused)
+        .map_err(|_| RewriteError)
     }
 }
 

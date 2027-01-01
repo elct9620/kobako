@@ -60,7 +60,7 @@ pub(super) fn apply_flags<G: crate::MrbGuest>(
             ))
         })?;
         if !recognised && flag.critical {
-            return Err(flag.unsupported());
+            return Err(flag.unsupported_panic());
         }
     }
     Ok(())

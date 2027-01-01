@@ -43,14 +43,14 @@ impl<'a> Reader<'a> {
     /// holds is past every message, so it reads as one cut short.
     pub(crate) fn read_bytes(&mut self) -> Result<&'a [u8], DecodeError> {
         let len = usize::try_from(self.read_u32()?).map_err(|_| TRUNCATED_ERROR)?;
-        let slice = self.remaining().get(..len).ok_or(TRUNCATED_ERROR)?;
+        let slice = self.rest().get(..len).ok_or(TRUNCATED_ERROR)?;
         self.pos += len;
         Ok(slice)
     }
 
     /// The next `N` bytes, consumed whole or not at all.
     fn take<const N: usize>(&mut self) -> Result<&'a [u8; N], DecodeError> {
-        let bytes = self.remaining().first_chunk().ok_or(TRUNCATED_ERROR)?;
+        let bytes = self.rest().first_chunk().ok_or(TRUNCATED_ERROR)?;
         self.pos += N;
         Ok(bytes)
     }
@@ -88,7 +88,7 @@ impl<'a> Reader<'a> {
     ) -> Result<usize, DecodeError> {
         usize::try_from(self.read_u32()?)
             .ok()
-            .filter(|&count| count <= self.remaining().len() / min_len)
+            .filter(|&count| count <= self.rest().len() / min_len)
             .ok_or(too_many)
     }
 
@@ -108,7 +108,7 @@ impl<'a> Reader<'a> {
     /// Everything not yet consumed. The trailing field of an envelope that
     /// carries one, so its extent comes from the transport rather than a
     /// repeated length.
-    pub(crate) fn remaining(&self) -> &'a [u8] {
+    pub(crate) fn rest(&self) -> &'a [u8] {
         &self.bytes[self.pos..]
     }
 
@@ -186,7 +186,7 @@ impl Writer {
 
     /// A field `body` writes in place, prefixed by its length once it is
     /// written, so a nested field is written once.
-    pub(crate) fn framed(
+    pub(crate) fn field(
         &mut self,
         body: impl FnOnce(&mut Self) -> Result<(), EncodeError>,
     ) -> Result<&mut Self, EncodeError> {
@@ -261,7 +261,7 @@ mod tests {
             "a counted list must round-trip element for element"
         );
         assert_eq!(
-            r.remaining(),
+            r.rest(),
             b"tail",
             "the trailing field must be everything the prefixed fields left"
         );

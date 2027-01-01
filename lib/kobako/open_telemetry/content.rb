@@ -77,8 +77,8 @@ module Kobako
       # String, took that one. Where the inspection is taken too, as by a
       # third NaN, the last value stays, as a JSON object keeps it.
       def members_of(hash)
-        named = {} # : Hash[String, untyped]
-        hash.each_with_object(named) do |(key, item), members|
+        pairs = {} # : Hash[String, untyped]
+        hash.each_with_object(pairs) do |(key, item), members|
           name = key_of(key)
           name = scrub(key).inspect if members.key?(name)
           members[name] = as_json(item)

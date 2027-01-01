@@ -146,11 +146,11 @@ unsafe extern "system" fn on_complete(error: u32, _bytes: u32, overlapped: *cons
 
 /// Start Winsock once for the process, as a call before any socket needs.
 fn start_winsock() -> io::Result<()> {
-    static STARTED: LazyLock<i32> = LazyLock::new(|| {
+    static RESULT: LazyLock<i32> = LazyLock::new(|| {
         let mut data: WSADATA = unsafe { std::mem::zeroed() };
         unsafe { WSAStartup(0x202, &mut data) }
     });
-    match *STARTED {
+    match *RESULT {
         0 => Ok(()),
         code => Err(io::Error::from_raw_os_error(code)),
     }

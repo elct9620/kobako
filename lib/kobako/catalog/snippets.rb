@@ -7,25 +7,25 @@ module Kobako
     class Snippets # :nodoc:
       def initialize
         @entries = [] # : Array[Kobako::Snippet::Source | Kobako::Snippet::Bytecode]
-        @compiled = {} # : Hash[Kobako::Snippet::Source, String]
+        @bytecodes = {} # : Hash[Kobako::Snippet::Source, String]
         @compile_tried = false
-        # Keyed by the compiled table itself, as hashing its bytecode would
+        # Keyed by the bytecode table itself, as hashing its bytecode would
         # cost each invocation what sealing saves it.
-        @sealed = {} # : Hash[Hash[Kobako::Snippet::Source, String], Kobako::Runtime::SealedPreamble]
-        @sealed.compare_by_identity
+        @sealed_preambles = {} # : Hash[Hash[Kobako::Snippet::Source, String], Kobako::Runtime::SealedPreamble]
+        @sealed_preambles.compare_by_identity
       end
 
       # Projected here so the entry value objects stay pure carriers.
       def entries
-        entries_with(@compiled)
+        entries_with(@bytecodes)
       end
 
       # The Preamble the block seals from the #entries an invocation sends
       # now, sealed once for each table: the source before a compile
       # answers, its bytecode after.
-      def sealed
-        compiled = @compiled
-        @sealed[compiled] ||= yield(entries_with(compiled))
+      def sealed_preamble
+        bytecodes = @bytecodes
+        @sealed_preambles[bytecodes] ||= yield(entries_with(bytecodes))
       end
 
       # Has the block compile the source snippets, once, so every invocation
@@ -41,7 +41,7 @@ module Kobako
         return if sources.empty?
 
         bytecodes = yield(entries) or return
-        @compiled = sources.zip(bytecodes).to_h.compact
+        @bytecodes = sources.zip(bytecodes).to_h.compact
         nil
       end
 
@@ -96,16 +96,16 @@ module Kobako
         add(Snippet::Bytecode.new(body: bytes.dup.force_encoding(Encoding::ASCII_8BIT)))
       end
 
-      def entries_with(compiled)
-        @entries.map { |entry| entry_tuple(entry, compiled) }
+      def entries_with(bytecodes)
+        @entries.map { |entry| entry_tuple(entry, bytecodes) }
       end
 
       # A bytecode entry carries no name: its canonical name lives in the
       # bytecode's +debug_info+ and is read by the guest at load time.
-      def entry_tuple(entry, compiled)
+      def entry_tuple(entry, bytecodes)
         case entry
         when Snippet::Source
-          bytecode = compiled[entry]
+          bytecode = bytecodes[entry]
           bytecode ? [Snippet::Bytecode::KIND, nil, bytecode] : [Snippet::Source::KIND, entry.name.to_s, entry.body]
         else
           [Snippet::Bytecode::KIND, nil, entry.body]

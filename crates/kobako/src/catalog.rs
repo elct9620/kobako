@@ -93,7 +93,7 @@ impl Catalog {
     /// rather than on every run.
     pub(crate) fn sealed_preamble(&self) -> SealedPreamble {
         self.snippets
-            .sealed(|snippets| SealedPreamble::new(&self.preamble_with(snippets)))
+            .sealed_preamble(|snippets| SealedPreamble::new(&self.preamble_with(snippets)))
     }
 
     fn preamble_with(&self, snippets: &envelope::Snippets) -> Preamble {

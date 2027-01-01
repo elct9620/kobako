@@ -269,7 +269,7 @@ impl L7Proxy {
         }
         request.headers = edits.applied_to(std::mem::take(&mut request.headers));
         if request.scheme == Scheme::Https && !is_trace {
-            let rewritten = view_of(&request.headers);
+            let view = view_of(&request.headers);
             for binding in &self.bindings {
                 let Some(ruleset) =
                     binding
@@ -282,7 +282,7 @@ impl L7Proxy {
                 for credential in &binding.credentials {
                     let answer = credential
                         .call(&Request {
-                            headers: &rewritten,
+                            headers: &view,
                             ..base
                         })
                         .map_err(|_| HttpError::Denied)?;

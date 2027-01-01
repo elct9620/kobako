@@ -24,24 +24,24 @@ pub(crate) struct Snippets {
     // Set once a compile answers, so a sealed table gains its bytecode
     // without a lock, and an invocation that began before replays the
     // source.
-    compiled: OnceLock<envelope::Snippets>,
+    bytecode_table: OnceLock<envelope::Snippets>,
     // The Preamble sealed with each table, encoded the first time an
     // invocation sends it.
-    sealed_source: OnceLock<SealedPreamble>,
-    sealed_compiled: OnceLock<SealedPreamble>,
+    source_preamble: OnceLock<SealedPreamble>,
+    bytecode_preamble: OnceLock<SealedPreamble>,
 }
 
 impl Snippets {
     /// The Preamble `seal` encodes with the table an invocation sends now:
     /// the bytecode once a compile answered, the source before. Each is
     /// sealed once, so every invocation after shares its bytes.
-    pub(crate) fn sealed(
+    pub(crate) fn sealed_preamble(
         &self,
         seal: impl FnOnce(&envelope::Snippets) -> SealedPreamble,
     ) -> SealedPreamble {
-        match self.compiled.get() {
-            Some(compiled) => self.sealed_compiled.get_or_init(|| seal(compiled)),
-            None => self.sealed_source.get_or_init(|| seal(&self.table)),
+        match self.bytecode_table.get() {
+            Some(table) => self.bytecode_preamble.get_or_init(|| seal(table)),
+            None => self.source_preamble.get_or_init(|| seal(&self.table)),
         }
         .clone()
     }
@@ -88,7 +88,7 @@ impl Snippets {
     }
 
     pub(crate) fn table(&self) -> &envelope::Snippets {
-        self.compiled.get().unwrap_or(&self.table)
+        self.bytecode_table.get().unwrap_or(&self.table)
     }
 
     /// Has `runtime` compile the source entries under `preamble`, which
@@ -107,15 +107,15 @@ impl Snippets {
         let Some(bytecodes) = runtime.compile(preamble) else {
             return;
         };
-        let mut compiled = self.table.clone();
-        let sources = compiled
+        let mut bytecode_table = self.table.clone();
+        let sources = bytecode_table
             .entries
             .iter_mut()
             .filter(|entry| matches!(entry, Snippet::Source { .. }));
         for (entry, body) in sources.zip(bytecodes) {
             *entry = Snippet::Bytecode { body };
         }
-        let _ = self.compiled.set(compiled);
+        let _ = self.bytecode_table.set(bytecode_table);
     }
 }
 
@@ -125,7 +125,7 @@ mod tests {
 
     fn sealed_bytes(snippets: &Snippets) -> std::sync::Arc<[u8]> {
         snippets
-            .sealed(|table| {
+            .sealed_preamble(|table| {
                 let mut preamble = Preamble::default();
                 preamble.snippets = table.clone();
                 SealedPreamble::new(&preamble)
@@ -139,7 +139,7 @@ mod tests {
         let mut snippets = Snippets::default();
         snippets.register_source("Helper", "X = 1").unwrap();
         let first = sealed_bytes(&snippets);
-        let _ = snippets.compiled.set(envelope::Snippets {
+        let _ = snippets.bytecode_table.set(envelope::Snippets {
             entries: vec![Snippet::Bytecode { body: vec![0x01] }],
         });
         let compiled = sealed_bytes(&snippets);

@@ -325,7 +325,7 @@ struct Pipe {
     buffer: BytesMut,
     /// The finished body, frozen once for the request policy to read and
     /// then sent as it is, so the policy and the send share one copy.
-    frozen: Option<Bytes>,
+    body: Option<Bytes>,
     end: BodyEnd,
     /// The seam's task waiting for what is written next.
     reader: Option<Waker>,
@@ -334,9 +334,9 @@ struct Pipe {
 }
 
 impl Pipe {
-    /// What the seam has not taken yet, frozen or not.
-    fn buffered(&self) -> usize {
-        self.buffer.len() + self.frozen.as_ref().map_or(0, Bytes::len)
+    /// How much the seam has not taken yet, the finished body included.
+    fn buffered_len(&self) -> usize {
+        self.buffer.len() + self.body.as_ref().map_or(0, Bytes::len)
     }
 }
 
@@ -357,7 +357,7 @@ impl RequestBody {
         Arc::new(Self {
             pipe: Mutex::new(Pipe {
                 buffer: BytesMut::new(),
-                frozen: None,
+                body: None,
                 end: BodyEnd::Open,
                 reader: None,
                 refuses_content: false,
@@ -405,13 +405,13 @@ impl RequestBody {
 
     /// How many bytes a write takes now: what the buffer has left.
     pub fn room(&self) -> usize {
-        MAX_SOCKET_BUFFER.saturating_sub(self.pipe().buffered())
+        MAX_SOCKET_BUFFER.saturating_sub(self.pipe().buffered_len())
     }
 
     /// Whether everything written has left for the host, so a flush is done,
     /// or its request is over and nothing takes the rest.
     pub fn is_drained(&self) -> bool {
-        self.pipe().buffered() == 0
+        self.pipe().buffered_len() == 0
             && self
                 .exchange()
                 .is_none_or(|exchange| !exchange.is_sending())
@@ -424,7 +424,7 @@ impl RequestBody {
         if pipe.end != BodyEnd::Open || (pipe.refuses_content && !buf.is_empty()) {
             return Err(Errno::BrokenPipe);
         }
-        let take = buf.len().min(MAX_SOCKET_BUFFER - pipe.buffered());
+        let take = buf.len().min(MAX_SOCKET_BUFFER - pipe.buffered_len());
         if take == 0 && !buf.is_empty() {
             return Err(Errno::WouldBlock);
         }
@@ -461,7 +461,7 @@ impl RequestBody {
         let mut pipe = self.pipe();
         if end == BodyEnd::Closed {
             pipe.buffer = BytesMut::new();
-            pipe.frozen = None;
+            pipe.body = None;
         }
         if pipe.end != BodyEnd::Open {
             return;
@@ -489,16 +489,16 @@ impl RequestBody {
         if pipe.end != BodyEnd::Finished {
             return None;
         }
-        if pipe.frozen.is_none() {
-            pipe.frozen = Some(pipe.buffer.split().freeze());
+        if pipe.body.is_none() {
+            pipe.body = Some(pipe.buffer.split().freeze());
         }
-        pipe.frozen.clone()
+        pipe.body.clone()
     }
 
     /// Whether the guest wrote content the seam has not taken, as a request
     /// policy judges before anything is sent.
     pub(crate) fn has_content(&self) -> bool {
-        self.pipe().buffered() != 0
+        self.pipe().buffered_len() != 0
     }
 
     /// Refuse any content written from now on, as a TRACE carries none.
@@ -510,9 +510,9 @@ impl RequestBody {
     /// frees.
     fn poll_part(&self, cx: &mut Context<'_>) -> Poll<Option<Result<Bytes, BodyFailure>>> {
         let mut pipe = self.pipe();
-        let frozen = pipe.frozen.take().filter(|part| !part.is_empty());
+        let part = pipe.body.take().filter(|part| !part.is_empty());
         if let Some(part) =
-            frozen.or_else(|| (!pipe.buffer.is_empty()).then(|| pipe.buffer.split().freeze()))
+            part.or_else(|| (!pipe.buffer.is_empty()).then(|| pipe.buffer.split().freeze()))
         {
             drop(pipe);
             self.wait.wake_up();
@@ -532,7 +532,7 @@ impl RequestBody {
 impl std::fmt::Debug for RequestBody {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("RequestBody")
-            .field("buffered", &self.pipe().buffered())
+            .field("buffered", &self.pipe().buffered_len())
             .finish_non_exhaustive()
     }
 }
@@ -585,7 +585,7 @@ impl Body for StreamedBody {
 
     fn is_end_stream(&self) -> bool {
         let pipe = self.0.pipe();
-        pipe.end == BodyEnd::Finished && pipe.buffered() == 0
+        pipe.end == BodyEnd::Finished && pipe.buffered_len() == 0
     }
 
     /// Exact once the guest finished the body, so hyper frames it by its
@@ -593,7 +593,7 @@ impl Body for StreamedBody {
     fn size_hint(&self) -> http_body::SizeHint {
         let pipe = self.0.pipe();
         match pipe.end {
-            BodyEnd::Finished => http_body::SizeHint::with_exact(pipe.buffered() as u64),
+            BodyEnd::Finished => http_body::SizeHint::with_exact(pipe.buffered_len() as u64),
             BodyEnd::Open | BodyEnd::Failed(_) | BodyEnd::Closed => http_body::SizeHint::default(),
         }
     }
@@ -618,7 +618,7 @@ impl FileOperations for RequestBodyFile {
         }
         poll_wait(&self.0.wait, table);
         let pipe = self.0.pipe();
-        if pipe.end != BodyEnd::Open || pipe.buffered() < MAX_SOCKET_BUFFER {
+        if pipe.end != BodyEnd::Open || pipe.buffered_len() < MAX_SOCKET_BUFFER {
             PollMask::OUT
         } else {
             PollMask::default()
@@ -723,7 +723,7 @@ struct State {
     frame: Option<Vec<u8>>,
     body_ended: bool,
     /// How the body was cut short.
-    body_failed: Option<HttpError>,
+    body_error: Option<HttpError>,
     /// The body waited past its timeout for its next part.
     body_timed_out: bool,
     /// When a read or a wait first found the body holding nothing, `None`
@@ -751,7 +751,7 @@ impl State {
     fn is_awaiting_body(&self) -> bool {
         self.body.is_empty()
             && !self.body_ended
-            && self.body_failed.is_none()
+            && self.body_error.is_none()
             && !self.body_timed_out
     }
 
@@ -804,7 +804,7 @@ impl Exchange {
                 body: SkBuffHead::default(),
                 frame: None,
                 body_ended: false,
-                body_failed: None,
+                body_error: None,
                 body_timed_out: false,
                 awaiting_since: None,
                 filler: None,
@@ -854,7 +854,7 @@ impl Exchange {
                 }
             }
         };
-        let task = Arc::new(Task::spending(work, exchange.wait.clone(), budget));
+        let task = Arc::new(Task::with_budget(work, exchange.wait.clone(), budget));
         *exchange.task.lock().unwrap_or_else(PoisonError::into_inner) = Some(task);
         exchange.poll_task();
         Ok(exchange)
@@ -1032,7 +1032,7 @@ impl Exchange {
     fn read(&self, buf: &mut [u8]) -> Result<usize, Errno> {
         let mut state = self.body_state();
         if state.body.is_empty() {
-            return match (state.body_ended, state.body_failed, state.body_timed_out) {
+            return match (state.body_ended, state.body_error, state.body_timed_out) {
                 (_, Some(HttpError::ResponseIncomplete), _) => Err(Errno::ProtocolError),
                 (_, Some(HttpError::ProtocolError), _) => Err(Errno::IllegalSequence),
                 (
@@ -1197,7 +1197,7 @@ async fn fill_body(
                 state.frame = Some(data.to_vec()).filter(|frame| !frame.is_empty());
                 continue;
             }
-            Some(Err(err)) => lock(state).body_failed = Some(err),
+            Some(Err(err)) => lock(state).body_error = Some(err),
             None => lock(state).body_ended = true,
         }
         wait.wake_up();

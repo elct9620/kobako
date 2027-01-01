@@ -284,7 +284,7 @@ impl RwSemaphore {
         let sleeper = Arc::<wait::Waiter>::default();
         state.sleepers.push(sleeper.clone());
         drop(state);
-        let _waiting = sched::prepare_to_wait(&sleeper);
+        let _entry = sched::prepare_to_wait(&sleeper);
         let outcome = sched::wait_on(Some(sched::Resource::Lock), || {
             let mut state = self.state();
             let outcome = loop {

@@ -110,7 +110,7 @@ module Kobako
 
       @entries: Hash[Integer, Kobako::Event]
       @durations: Hash[Integer, Float]
-      @compressed: Hash[Integer?, Array[Kobako::Event]]
+      @compressed_entries: Hash[Integer?, Array[Kobako::Event]]
 
       def initialize: (Array[Kobako::Event] events) -> void
 

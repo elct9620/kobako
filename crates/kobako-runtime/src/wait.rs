@@ -108,7 +108,7 @@ impl Drop for PollTable {
 /// adds an entry for each, so whoever wakes the queue wakes the poll once.
 pub fn poll_wait(queue: &Arc<WaitQueueHead>, table: Option<&mut PollTable>) {
     if let Some(table) = table {
-        if table.queues.iter().any(|stood| Arc::ptr_eq(stood, queue)) {
+        if table.queues.iter().any(|entry| Arc::ptr_eq(entry, queue)) {
             return;
         }
         queue.waiters().push(table.waiter.clone());
@@ -140,23 +140,23 @@ pub fn do_poll<T>(
     sleep_polling(&table, resource, end, poll)
 }
 
-/// Wait on `queue` until `arrived`, or the run is to stop, as Linux's
+/// Wait on `queue` until `condition`, or the run is to stop, as Linux's
 /// `wait_event_killable` looks at its condition each time the queue wakes.
 /// The wait counts as a delay on `resource`.
 pub(crate) fn wait_event(
     queue: &Arc<WaitQueueHead>,
     resource: sched::Resource,
-    mut arrived: impl FnMut() -> bool,
+    mut condition: impl FnMut() -> bool,
 ) -> Result<(), Errno> {
     let mut table = PollTable {
         waiter: Arc::default(),
         queues: Vec::new(),
     };
     poll_wait(queue, Some(&mut table));
-    if arrived() {
+    if condition() {
         return Ok(());
     }
-    let poll = |_: Option<&mut PollTable>| arrived().then_some(());
+    let poll = |_: Option<&mut PollTable>| condition().then_some(());
     sleep_polling(&table, Some(resource), || None, poll).map(|_| ())
 }
 
@@ -169,7 +169,7 @@ fn sleep_polling<T>(
     end: impl Fn() -> Option<Instant>,
     mut poll: impl FnMut(Option<&mut PollTable>) -> Option<T>,
 ) -> Result<Option<T>, Errno> {
-    let _waiting = sched::prepare_to_wait(&table.waiter);
+    let _entry = sched::prepare_to_wait(&table.waiter);
     sched::wait_on(resource, || {
         loop {
             if let Some(ends) = sched::signal_pending_state() {

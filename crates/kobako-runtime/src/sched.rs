@@ -213,7 +213,7 @@ pub(crate) fn resume<T>(f: impl FnOnce() -> T) -> T {
         state.end_pause();
         std::mem::take(&mut state.pause_depth)
     };
-    let _paused = ResumeGuard(current, pause_depth);
+    let _guard = ResumeGuard(current, pause_depth);
     f()
 }
 
@@ -448,7 +448,7 @@ impl Task {
             }
             state.pause_depth += 1;
         }
-        let _pausing = PauseGuard(self);
+        let _guard = PauseGuard(self);
         f()
     }
 }

@@ -279,9 +279,9 @@ module Kobako
       @sealed = true
       @extensions.assert_dependencies
       @snippets.compile { |entries| @runtime.compile(preamble(entries)) }
-      sealed = @snippets.sealed { |entries| Kobako::Runtime::SealedPreamble.new(preamble(entries)) }
+      sealed_preamble = @snippets.sealed_preamble { |entries| Kobako::Runtime::SealedPreamble.new(preamble(entries)) }
       Context.new(runtime: @runtime, services: @services, extensions: @extensions, grants: @grants,
-                  preamble: sealed)
+                  preamble: sealed_preamble)
     end
   end
 end
