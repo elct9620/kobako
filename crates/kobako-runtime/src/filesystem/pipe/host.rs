@@ -100,8 +100,8 @@ impl State {
     /// ended. One of at most `PIPE_BUF` bytes waits for room for all of
     /// them, so it is never split, as `pipe_write` keeps it atomic.
     fn is_writable(&self, len: usize) -> bool {
-        let needed = if len <= PIPE_BUF { len } else { 1 };
-        PIPE_DEF_SIZE - self.buffer.len() >= needed || self.ended || self.failure.is_some()
+        let min_len = if len <= PIPE_BUF { len } else { 1 };
+        PIPE_DEF_SIZE - self.buffer.len() >= min_len || self.ended || self.failure.is_some()
     }
 }
 
@@ -200,9 +200,9 @@ impl FileOperations for HostPipeFile {
     /// pipe whose reader is gone fails with EPIPE, as one with no readers does
     /// where no signal is sent.
     fn write_iter(&mut self, iocb: &mut Kiocb, buf: &[u8]) -> Result<usize, Errno> {
-        let mut done = 0;
-        while done < buf.len() {
-            let rest = buf.len() - done;
+        let mut ret = 0;
+        while ret < buf.len() {
+            let rest = buf.len() - ret;
             let put = self.0.wait_for(
                 iocb.nowait,
                 |state| state.is_writable(rest),
@@ -213,8 +213,8 @@ impl FileOperations for HostPipeFile {
                     if state.ended {
                         return Err(Errno::BrokenPipe);
                     }
-                    let take = (PIPE_DEF_SIZE - state.buffer.len()).min(buf.len() - done);
-                    state.buffer.extend(&buf[done..done + take]);
+                    let take = (PIPE_DEF_SIZE - state.buffer.len()).min(buf.len() - ret);
+                    state.buffer.extend(&buf[ret..ret + take]);
                     // A reader found gone as these bytes leave fails this write.
                     pump(state);
                     if state.ended {
@@ -225,12 +225,12 @@ impl FileOperations for HostPipeFile {
                 },
             );
             match put {
-                Ok(Ok(put)) => done += put,
-                Ok(Err(err)) | Err(err) if done == 0 => return Err(err),
+                Ok(Ok(put)) => ret += put,
+                Ok(Err(err)) | Err(err) if ret == 0 => return Err(err),
                 Ok(Err(_)) | Err(_) => break,
             }
         }
-        Ok(done)
+        Ok(ret)
     }
 
     fn poll(&self, _mode: FMode, table: Option<&mut PollTable>) -> PollMask {

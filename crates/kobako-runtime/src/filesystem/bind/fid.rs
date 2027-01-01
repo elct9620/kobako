@@ -36,14 +36,14 @@ struct CachedFid {
 /// While a call gives way, nothing more is kept.
 struct CachedFids {
     lru: LruCache<usize, CachedFid>,
-    yielding: usize,
+    yield_count: usize,
 }
 
 impl Default for CachedFids {
     fn default() -> Self {
         Self {
             lru: LruCache::unbounded(),
-            yielding: 0,
+            yield_count: 0,
         }
     }
 }
@@ -84,7 +84,7 @@ impl FidCache {
             dir: dir.clone(),
         };
         let spare = self.with(|fids| {
-            if fids.yielding == 0 && fids.lru.len() < MAX_CACHED_FIDS.get() {
+            if fids.yield_count == 0 && fids.lru.len() < MAX_CACHED_FIDS.get() {
                 fids.lru.put(key(dentry), fid)
             } else {
                 Some(fid)
@@ -189,14 +189,14 @@ struct YieldingGuard<'a>(&'a FidCache);
 
 impl<'a> YieldingGuard<'a> {
     fn start(cache: &'a FidCache) -> Self {
-        cache.with(|fids| fids.yielding += 1);
+        cache.with(|fids| fids.yield_count += 1);
         Self(cache)
     }
 }
 
 impl Drop for YieldingGuard<'_> {
     fn drop(&mut self) {
-        self.0.with(|fids| fids.yielding -= 1);
+        self.0.with(|fids| fids.yield_count -= 1);
     }
 }
 

@@ -745,9 +745,9 @@ impl File {
         }
         ctx.pos = self.pos;
         ctx.cred = self.cred.clone();
-        let listed = self.ops.iterate_shared(&dentry, ctx);
+        let result = self.ops.iterate_shared(&dentry, ctx);
         self.pos = ctx.pos;
-        listed
+        result
     }
 
     /// What its Filesystem lists past `.` and `..`, for a test of what the

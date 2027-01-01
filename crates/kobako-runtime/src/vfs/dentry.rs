@@ -828,8 +828,8 @@ impl Dentries {
             if dentry.wait_lookup()? {
                 return Ok(dentry);
             }
-            let (above, called) = dentry.parent_and_name();
-            if dentry.hashed() && Arc::ptr_eq(&above, parent) && called == name {
+            let (above, d_name) = dentry.parent_and_name();
+            if dentry.hashed() && Arc::ptr_eq(&above, parent) && d_name == name {
                 return Ok(dentry);
             }
         }

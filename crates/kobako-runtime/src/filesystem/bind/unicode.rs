@@ -59,9 +59,9 @@ fn is_windows_alias(name: &str) -> bool {
         "COM4", "COM5", "COM6", "COM7", "COM8", "COM9", "COM¹", "COM²", "COM³", "LPT0", "LPT1",
         "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9", "LPT¹", "LPT²", "LPT³",
     ];
-    let reserved = |c: char| c.is_ascii_control() || "\\:*?\"<>|".contains(c);
+    let is_reserved = |c: char| c.is_ascii_control() || "\\:*?\"<>|".contains(c);
     let stem = name.split('.').next().unwrap_or(name).trim_end();
-    name.contains(reserved)
+    name.contains(is_reserved)
         || name.ends_with(['.', ' '])
         || DEVICES.contains(&stem.to_uppercase().as_str())
 }
