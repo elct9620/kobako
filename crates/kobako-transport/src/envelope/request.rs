@@ -37,20 +37,20 @@ impl<'a> Downcall<'a> {
     pub fn decode(bytes: &'a [u8]) -> Result<Self, DecodeError> {
         let mut reader = Reader::new(bytes);
         let tag = read_tag(&mut reader)?;
-        let body = reader.remaining();
+        let body = reader.rest();
         Ok(match tag {
             tag::EVAL => Downcall::Eval(body),
             tag::RUN => Downcall::Run(Run::decode(body)?),
             tag::YIELD => Downcall::Yield {
                 frame: reader.read_u32()?,
-                args: reader.remaining(),
+                args: reader.rest(),
             },
             tag::COMPILE if body.is_empty() => Downcall::Compile,
             tag::COMPILE => return Err(DecodeError::new("a compile request carries no body")),
             tag::MAIN if body.is_empty() => Downcall::Main,
             tag::MAIN => return Err(DecodeError::new("a main request carries no body")),
             tag => Downcall::Unknown {
-                tag: unknown(tag)?,
+                tag: to_unknown_tag(tag)?,
                 body,
             },
         })
@@ -88,13 +88,13 @@ impl<'a> Upcall<'a> {
     pub fn decode(bytes: &'a [u8]) -> Result<Self, DecodeError> {
         let mut reader = Reader::new(bytes);
         let tag = read_tag(&mut reader)?;
-        let body = reader.remaining();
+        let body = reader.rest();
         Ok(match tag {
             tag::CALL => Upcall::Call(Call::decode(body)?),
             tag::SPAN_ENTRY => Upcall::SpanEntry(SpanEntry::decode(body)?),
             tag::SPAN_EXIT => Upcall::SpanExit(SpanExit::decode(body)?),
             tag => Upcall::Unknown {
-                tag: unknown(tag)?,
+                tag: to_unknown_tag(tag)?,
                 body,
             },
         })
@@ -136,7 +136,7 @@ fn read_tag(reader: &mut Reader<'_>) -> Result<u8, DecodeError> {
     }
 }
 
-fn unknown(tag: u8) -> Result<UnknownTag, DecodeError> {
+fn to_unknown_tag(tag: u8) -> Result<UnknownTag, DecodeError> {
     UnknownTag::new(tag).ok_or(DecodeError::new(
         "request tag is assigned to the other direction or to an answer",
     ))

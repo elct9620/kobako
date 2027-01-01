@@ -134,13 +134,13 @@ module Kobako
       shared << sealed_twice_alike?(seals)
 
       assert_equal [[source, @table.entries], [true, true]], [seals.requests, shared],
-                   "Catalog::Snippets#sealed must seal the source table once, then the compiled table " \
-                   "once, each shared by every invocation that sends it"
+                   "a Sandbox's preloaded snippets must be sealed once as source, then once as the " \
+                   "bytecode they compile to, each shared by every invocation that sends it"
     end
 
     # Whether two invocations in a row are handed the same sealed Preamble.
     def sealed_twice_alike?(seals)
-      @table.sealed(&seals).equal?(@table.sealed(&seals))
+      @table.sealed_preamble(&seals).equal?(@table.sealed_preamble(&seals))
     end
 
     def test_a_table_without_source_asks_for_no_compile

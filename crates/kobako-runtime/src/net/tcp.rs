@@ -500,10 +500,10 @@ impl TcpSock {
     /// answering ECONNRESET took the host socket's failure, so the zero read
     /// after it is no peer's end; a reset past the peer's FIN answers EPIPE.
     fn receive_past_failure(state: &mut State, err: Option<&Errno>) {
-        let ended = state.received_end;
+        let received_end = state.received_end;
         let _ = Self::receive(state);
         if err == Some(&Errno::ConnectionReset) {
-            state.received_end = ended;
+            state.received_end = received_end;
         }
     }
 

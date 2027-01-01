@@ -312,9 +312,9 @@ impl Dentry {
     /// `d_instantiate` hangs a root or a pseudo dentry on `i_dentry` under
     /// `i_lock`.
     pub(crate) fn instantiate(&self, inode: Arc<Inode>) {
-        let locked = Arc::clone(&inode);
-        let mut guard = locked.dentry();
-        self.__instantiate(inode, &mut guard);
+        let owner = Arc::clone(&inode);
+        let mut i_dentry = owner.dentry();
+        self.__instantiate(inode, &mut i_dentry);
     }
 
     /// Record `inode` here unless the dentry already names something, a
@@ -1198,7 +1198,7 @@ mod tests {
             thread::spawn(move || lock.read_seqbegin())
         };
         crate::sched::testing::wait_until("the walk waiting for the move or answering", || {
-            lock.waiting() == 1 || reader.is_finished()
+            lock.waiter_count() == 1 || reader.is_finished()
         });
         let waited = !reader.is_finished();
         release_tx.send(()).ok();

@@ -70,7 +70,7 @@ impl Outcome {
         let mut reader = Reader::new(&message);
         match reader.read_u8()? {
             tag::OK => {
-                let start = message.len() - reader.remaining().len();
+                let start = message.len() - reader.rest().len();
                 Ok(Outcome::Ok(OkValue::of(message, start)))
             }
             tag::PANIC => {

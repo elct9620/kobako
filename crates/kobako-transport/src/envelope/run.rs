@@ -21,7 +21,7 @@ impl<'a> Run<'a> {
         let entrypoint = reader.read_text()?;
         Ok(Run {
             entrypoint,
-            payload: reader.remaining(),
+            payload: reader.rest(),
         })
     }
 

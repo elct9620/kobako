@@ -37,7 +37,7 @@ pub(crate) fn checked_payload_len(len: usize) -> Result<u32, &'static str> {
 /// A message the host could not encode, read as past the cap: a field
 /// outgrew its `u32` prefix, and the ABI names a message's length in a
 /// `u32` too, so no cap holds such a message.
-pub(super) fn oversized(_: EncodeError) -> &'static str {
+pub(super) fn reason_of(_: EncodeError) -> &'static str {
     OVERSIZED_MESSAGE
 }
 

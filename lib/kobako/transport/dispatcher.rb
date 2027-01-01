@@ -118,8 +118,8 @@ module Kobako
 
         # The exception the host records of +error+.
         def exception_of(error)
-          _, klass = RECORDED_CLASSES.find { |raised, _| error.is_a?(raised) }
-          klass ? klass.new(error.message) : error
+          _, recorded_class = RECORDED_CLASSES.find { |klass, _| error.is_a?(klass) }
+          recorded_class ? recorded_class.new(error.message) : error
         end
 
         # What +error+ says, in UTF-8 before anything is joined to it, or nil

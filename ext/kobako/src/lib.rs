@@ -25,7 +25,7 @@ mod runtime;
 mod spin;
 #[cfg(test)]
 mod testing;
-mod waiting;
+mod waiting_runs;
 mod wire;
 
 #[global_allocator]

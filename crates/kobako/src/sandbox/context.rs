@@ -106,7 +106,7 @@ impl Context<'_> {
         if !self.catalog.grants.holds(&grant) {
             return Err(Error::argument(ArgumentKind::Undeclared, refusal));
         }
-        self.grants.retain(|replaced| !shares_key(replaced, &grant));
+        self.grants.retain(|entry| !shares_key(entry, &grant));
         self.grants.push(grant);
         Ok(())
     }

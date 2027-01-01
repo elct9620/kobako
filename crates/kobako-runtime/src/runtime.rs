@@ -134,7 +134,7 @@ impl SealedPreamble {
     pub fn unread_refusal(&self) -> Option<Outcome> {
         self.critical_flag
             .as_ref()
-            .map(|flag| Outcome::Panic(flag.unsupported()))
+            .map(|flag| Outcome::Panic(flag.unsupported_panic()))
     }
 
     /// The bytes an invocation hands the guest, shared rather than copied;

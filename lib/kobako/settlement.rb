@@ -31,10 +31,10 @@ module Kobako
     # handling: once a rescue here has taken +err+, that is +err+'s own cause.
     # A trap a host exception caused names that one, as +cause+.
     def self.raise_with_verb(err, verb, execution = nil, cause: nil)
-      prefixed = err.class.new("Sandbox##{verb} failed: #{err.message}")
-      prefixed.with_execution(execution) if execution
+      error = err.class.new("Sandbox##{verb} failed: #{err.message}")
+      error.with_execution(execution) if execution
       handling = $! # rubocop:disable Style/SpecialGlobalVars -- English has no stdlib RBS
-      raise prefixed, cause: cause || (err.equal?(handling) ? err.cause : handling)
+      raise error, cause: cause || (err.equal?(handling) ? err.cause : handling)
     end
 
     # The Execution the run settles into, or the error raised carrying it.
@@ -57,12 +57,12 @@ module Kobako
 
     private
 
-    # The stdout and stderr Capture of the outputs in +captured+, +nil+ for
-    # each the host app piped.
-    def captures_of(snapshot, captured)
+    # The stdout and stderr Capture of each of +outputs+, +nil+ for each the
+    # host app piped.
+    def captures_of(snapshot, outputs)
       [
-        (Capture.new(bytes: snapshot.stdout, truncated: snapshot.stdout_truncated?) if captured.include?(:out)),
-        (Capture.new(bytes: snapshot.stderr, truncated: snapshot.stderr_truncated?) if captured.include?(:err))
+        (Capture.new(bytes: snapshot.stdout, truncated: snapshot.stdout_truncated?) if outputs.include?(:out)),
+        (Capture.new(bytes: snapshot.stderr, truncated: snapshot.stderr_truncated?) if outputs.include?(:err))
       ]
     end
 

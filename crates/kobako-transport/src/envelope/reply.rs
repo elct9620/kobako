@@ -30,7 +30,7 @@ impl<'a> CallReply<&'a [u8]> {
     pub fn decode(bytes: &'a [u8]) -> Result<Self, DecodeError> {
         let mut reader = Reader::new(bytes);
         match reader.read_u8()? {
-            tag::OK => Ok(CallReply::Ok(reader.remaining())),
+            tag::OK => Ok(CallReply::Ok(reader.rest())),
             // No `finish` here: a Fault owns everything after the tag,
             // including the fields a later contract version appends.
             tag::FAULT => Ok(CallReply::Fault(Fault::read(&mut reader)?)),
@@ -85,7 +85,7 @@ impl YieldReply {
         let mut reader = Reader::new(&message);
         match reader.read_u8()? {
             tag::OK => {
-                let start = message.len() - reader.remaining().len();
+                let start = message.len() - reader.rest().len();
                 Ok(YieldReply::Ok(OkValue::of(message, start)))
             }
             tag::BREAK => {

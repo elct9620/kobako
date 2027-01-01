@@ -12,7 +12,7 @@ use std::task::{Context, Poll, Wake, Waker};
 
 use crate::wait::WaitQueueHead;
 
-type Running = Pin<Box<dyn Future<Output = ()> + Send>>;
+type BoxSendFuture = Pin<Box<dyn Future<Output = ()> + Send>>;
 
 /// The steps one poll of a task may take on its resources, as tokio's
 /// cooperative budget gives each poll of a task 128.
@@ -79,7 +79,7 @@ impl Drop for RestoreOnPending<'_> {
 }
 
 pub(crate) struct Task {
-    future: Mutex<Option<Running>>,
+    future: Mutex<Option<BoxSendFuture>>,
     /// Wakes the queue the request's guest waits on, so it polls again.
     waker: Waker,
     /// Renewed for each poll, so one poll moves the future a bounded way.
@@ -92,11 +92,11 @@ impl Task {
         future: impl Future<Output = ()> + Send + 'static,
         wait: Arc<WaitQueueHead>,
     ) -> Self {
-        Self::spending(future, wait, Arc::default())
+        Self::with_budget(future, wait, Arc::default())
     }
 
     /// `future`, whose resources spend `budget`, renewed for each poll.
-    pub(crate) fn spending(
+    pub(crate) fn with_budget(
         future: impl Future<Output = ()> + Send + 'static,
         wait: Arc<WaitQueueHead>,
         budget: Arc<PollBudget>,
@@ -135,7 +135,7 @@ impl Task {
         drop(future);
     }
 
-    fn future(&self) -> MutexGuard<'_, Option<Running>> {
+    fn future(&self) -> MutexGuard<'_, Option<BoxSendFuture>> {
         self.future.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }

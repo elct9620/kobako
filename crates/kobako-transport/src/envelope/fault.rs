@@ -123,7 +123,7 @@ impl Fault {
         let kind = FaultKind::from_tag(reader.read_u8()?);
         let message = reader.read_text()?.to_owned();
         let seq = match kind {
-            FaultKind::Block if !reader.remaining().is_empty() => Some(reader.read_u32()?),
+            FaultKind::Block if !reader.rest().is_empty() => Some(reader.read_u32()?),
             _ => None,
         };
         // A Fault gains fields as the contract does, and it is the last

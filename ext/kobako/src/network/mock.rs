@@ -217,7 +217,7 @@ fn to_system_call_error(ruby: &Ruby, err: &io::Error) -> MagnusError {
             .and_then(|errno| errno.const_get::<_, ExceptionClass>("ECONNABORTED"))
             .and_then(|class| class.new_instance((err.to_string(),))),
     };
-    exception.map_or_else(|raised| raised, MagnusError::from)
+    exception.map_or_else(|err| err, MagnusError::from)
 }
 
 /// The `ArgumentError` for `name`, which no guest's lookup asks.

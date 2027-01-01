@@ -6,14 +6,14 @@ use std::borrow::Cow;
 
 use kobako_transport::envelope::{CompileReply, Downcall, EncodeError, Outcome, Preamble, Snippet};
 
-use super::cap::{checked_payload_len, oversized, within_cap};
+use super::cap::{checked_payload_len, reason_of, within_cap};
 use crate::error::Trap;
 use crate::runtime::Entry;
 
 /// The bytes the host hands the guest through its `preamble` import, held to
 /// the message cap; past it, why it cannot be sent.
 pub fn preamble_bytes(preamble: &Preamble) -> Result<Vec<u8>, &'static str> {
-    preamble.encode().map_err(oversized).and_then(within_cap)
+    preamble.encode().map_err(reason_of).and_then(within_cap)
 }
 
 /// The downcall `entry` is, held to the message cap, so a request past it
@@ -32,7 +32,7 @@ pub fn request_of(entry: &Entry) -> Result<Cow<'_, [u8]>, Trap> {
 /// A request the downcall cannot frame, which is past the cap, as a field
 /// that outgrew its `u32` prefix is.
 pub(crate) fn unframeable(err: EncodeError) -> Trap {
-    unsendable(oversized(err))
+    unsendable(reason_of(err))
 }
 
 /// The downcall that asks the guest to compile its Preamble.
@@ -96,7 +96,7 @@ fn replay_fits(preamble: &Preamble, bytecodes: &[Vec<u8>]) -> bool {
     }
     replay
         .encode()
-        .map_err(oversized)
+        .map_err(reason_of)
         .and_then(within_cap)
         .is_ok()
 }

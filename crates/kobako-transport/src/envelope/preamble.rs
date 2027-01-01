@@ -64,7 +64,7 @@ impl Flag {
     /// The Panic an invocation answers when nothing recognises this critical
     /// flag, worded once for the guest that reads the Preamble and the host
     /// standing in for a guest that never does.
-    pub fn unsupported(&self) -> Panic {
+    pub fn unsupported_panic(&self) -> Panic {
         Panic {
             origin: Origin::Sandbox,
             error: ErrorRecord {
@@ -138,19 +138,19 @@ impl Preamble {
             writer
                 .u8(CRITICAL)
                 .u8(tag::BINDINGS)
-                .framed(|writer| write_bindings(writer, &self.bindings))?;
+                .field(|writer| write_bindings(writer, &self.bindings))?;
         }
         if snippets {
             writer
                 .u8(CRITICAL)
                 .u8(tag::SNIPPETS)
-                .framed(|writer| write_snippets(writer, &self.snippets))?;
+                .field(|writer| write_snippets(writer, &self.snippets))?;
         }
         for flag in &self.flags {
             writer
                 .u8(if flag.critical { CRITICAL } else { ADVISORY })
                 .u8(tag::FLAG)
-                .framed(|writer| write_flag(writer, flag))?;
+                .field(|writer| write_flag(writer, flag))?;
         }
         Ok(writer.into_bytes())
     }

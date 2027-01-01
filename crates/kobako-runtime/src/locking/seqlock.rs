@@ -12,7 +12,7 @@ pub(crate) struct SeqLock {
     sequence: AtomicUsize,
     /// How many readers wait out a write, for a test to see one waiting.
     #[cfg(test)]
-    waiting: AtomicUsize,
+    waiter_count: AtomicUsize,
 }
 
 impl SeqLock {
@@ -21,14 +21,14 @@ impl SeqLock {
             writer: Mutex::new(()),
             sequence: AtomicUsize::new(0),
             #[cfg(test)]
-            waiting: AtomicUsize::new(0),
+            waiter_count: AtomicUsize::new(0),
         }
     }
 
     /// How many readers wait out a write, for a test to see one waiting.
     #[cfg(test)]
-    pub(crate) fn waiting(&self) -> usize {
-        self.waiting.load(Ordering::SeqCst)
+    pub(crate) fn waiter_count(&self) -> usize {
+        self.waiter_count.load(Ordering::SeqCst)
     }
 
     /// Run `write` with every reader overlapping it told to read again, as
@@ -50,10 +50,10 @@ impl SeqLock {
                 return sequence;
             }
             #[cfg(test)]
-            self.waiting.fetch_add(1, Ordering::SeqCst);
+            self.waiter_count.fetch_add(1, Ordering::SeqCst);
             drop(self.writer.lock().unwrap_or_else(PoisonError::into_inner));
             #[cfg(test)]
-            self.waiting.fetch_sub(1, Ordering::SeqCst);
+            self.waiter_count.fetch_sub(1, Ordering::SeqCst);
         }
     }
 

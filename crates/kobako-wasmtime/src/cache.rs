@@ -206,21 +206,20 @@ pub(crate) fn load_compiled(path: &Path) -> Result<Component, SetupError> {
             path.display()
         ))
     })?;
-    let not_compiled = |e: &dyn std::fmt::Display| {
+    let to_error = |e: &dyn std::fmt::Display| {
         SetupError::Dead(format!("failed to compile Sandbox runtime: {e}"))
     };
     let engine = load_engine()?;
     // Keyed by the component compiled, so a core module wrapped otherwise
     // than when its artifact was stored compiles anew.
-    let binary = wat::parse_bytes(&bytes).map_err(|e| not_compiled(&e))?;
+    let binary = wat::parse_bytes(&bytes).map_err(|e| to_error(&e))?;
     let binary = componentize(binary.into_owned())?;
     ensure_no_post_return(&binary)?;
     let artifact = artifact_path(engine, &binary);
     let component = match artifact.as_deref().and_then(|p| load_artifact(engine, p)) {
         Some(component) => component,
         None => {
-            let component =
-                Component::from_binary(engine, &binary).map_err(|e| not_compiled(&e))?;
+            let component = Component::from_binary(engine, &binary).map_err(|e| to_error(&e))?;
             if let Some(p) = artifact.as_deref() {
                 store_artifact(&component, p);
             }

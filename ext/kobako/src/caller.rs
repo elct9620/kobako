@@ -33,7 +33,7 @@ use super::gvl::keep_pending_jump;
 use super::handoff::{self, Message};
 use super::park::RunParker;
 use super::run;
-use super::waiting::{WaitingRunGuard, WaitingRuns};
+use super::waiting_runs::{WaitingRunGuard, WaitingRuns};
 
 /// Run `f` as one run of a Sandbox on a guest's thread, serving what it asks of
 /// Ruby here, giving up the GVL while it runs when `release` says so, and
@@ -64,9 +64,9 @@ where
     let scheduler_waits = release && caller_id.is_scheduled();
     let caller = ruby.obj_wrap(RunCaller {
         run: run::Run::new(caller_id, scheduler_waits, guest, parker),
-        waiting: Mutex::new(None),
+        waiting_run: Mutex::new(None),
     });
-    let returning = Returning(&caller);
+    let guard = EndGuard(&caller);
     caller.wait_for_forks(ruby, waiting_runs)?;
     let f = setup()?;
     let (value, gvl) = serve(ruby, release, waiting_runs, &caller, f)?;
@@ -76,10 +76,10 @@ where
     // pending as any other, and raised again once the run settles.
     run::check_interrupts();
     fork::tell_pitchfork_past_trust(ruby);
-    let held = caller.run.end();
-    drop(returning);
+    let pending_error = caller.run.end();
+    drop(guard);
     std::hint::black_box(caller);
-    Ok((value, held, gvl))
+    Ok((value, pending_error, gvl))
 }
 
 /// What the run the calling `Fiber` starts sleeps on. A host that refuses it
@@ -240,7 +240,7 @@ struct RunCaller {
     run: run::Run,
     /// What counts the run among its Sandbox's waiting while it waits for a
     /// fork.
-    waiting: Mutex<Option<WaitingRunGuard>>,
+    waiting_run: Mutex<Option<WaitingRunGuard>>,
 }
 
 impl RunCaller {
@@ -255,18 +255,18 @@ impl RunCaller {
         if !self.run.waits_for_forks() {
             return Ok(());
         }
-        *lock(&self.waiting) = Some(WaitingRunGuard::new(waiting_runs));
+        *lock(&self.waiting_run) = Some(WaitingRunGuard::new(waiting_runs));
         let result = self.run.wait_for_forks(ruby);
-        lock(&self.waiting).take();
+        lock(&self.waiting_run).take();
         result
     }
 }
 
 /// Ends a run as its caller returns, by an error or a panic included, rather
 /// than once the collector comes to it.
-struct Returning<'a>(&'a RunCaller);
+struct EndGuard<'a>(&'a RunCaller);
 
-impl Drop for Returning<'_> {
+impl Drop for EndGuard<'_> {
     fn drop(&mut self) {
         self.0.run.end();
     }

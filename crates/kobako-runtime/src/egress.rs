@@ -151,15 +151,15 @@ impl Placement {
 /// secret, so it rewrites a TRACE too.
 pub trait HeaderRewrite: Send + Sync {
     /// The edits for `request`, each a header name and what to do with it,
-    /// or `Refused` to refuse the request.
-    fn call(&self, request: &Request<'_>) -> Result<Vec<(String, HeaderEdit)>, Refused>;
+    /// or `RewriteError` to refuse the request.
+    fn call(&self, request: &Request<'_>) -> Result<Vec<(String, HeaderEdit)>, RewriteError>;
 }
 
 impl<F> HeaderRewrite for F
 where
-    F: Fn(&Request<'_>) -> Result<Vec<(String, HeaderEdit)>, Refused> + Send + Sync,
+    F: Fn(&Request<'_>) -> Result<Vec<(String, HeaderEdit)>, RewriteError> + Send + Sync,
 {
-    fn call(&self, request: &Request<'_>) -> Result<Vec<(String, HeaderEdit)>, Refused> {
+    fn call(&self, request: &Request<'_>) -> Result<Vec<(String, HeaderEdit)>, RewriteError> {
         self(request)
     }
 }
@@ -175,7 +175,7 @@ pub enum HeaderEdit {
 
 /// A rewrite that refuses its request, which leaves nowhere.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Refused;
+pub struct RewriteError;
 
 /// What sets secret headers on a request bound to its entry's own endpoints
 /// over HTTPS as the request leaves, as Envoy's credential injector does. It
@@ -470,7 +470,7 @@ impl HttpRule {
     /// the denied method and path. The slash is read as written too, since a
     /// `*` takes the empty segment after it.
     pub(crate) fn matches_leniently(&self, method: &str, path: &str) -> bool {
-        fn untrailed(path: &str) -> &str {
+        fn trim_trailing_slash(path: &str) -> &str {
             match path.strip_suffix('/') {
                 Some(rest) if !rest.is_empty() => rest,
                 _ => path,
@@ -479,8 +479,8 @@ impl HttpRule {
         self.method
             .as_deref()
             .is_none_or(|own| own.eq_ignore_ascii_case(method))
-            && [path, untrailed(path)].iter().any(|path| {
-                glob_matches(untrailed(&self.path), path, |segment| {
+            && [path, trim_trailing_slash(path)].iter().any(|path| {
+                glob_matches(trim_trailing_slash(&self.path), path, |segment| {
                     percent_encoding::percent_decode_str(segment)
                         .map(|byte| byte.to_ascii_lowercase())
                         .collect()

@@ -32,13 +32,14 @@ fn report() {
     }
 }
 
-/// `allocated`, counted and reported unless `System` had no room for it.
-fn track(allocated: *mut u8, bytes: isize) -> *mut u8 {
-    if !allocated.is_null() {
+/// `ptr`, its `bytes` counted and reported unless `System` had no room for
+/// them.
+fn track(ptr: *mut u8, bytes: isize) -> *mut u8 {
+    if !ptr.is_null() {
         count(bytes);
         report();
     }
-    allocated
+    ptr
 }
 
 // SAFETY: `System` serves every request as it came; counting and reporting

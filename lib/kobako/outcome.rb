@@ -42,9 +42,9 @@ module Kobako
       # rather than a translation of one.
       def panic_error(panic, entrypoint)
         origin, class_name, message, backtrace, available = panic
-        selected = error_class(origin, class_name)
+        klass = error_class(origin, class_name)
         attribution = { origin:, class_name:, backtrace_lines: backtrace }
-        return selected.new(message, **attribution) unless selected == UndefinedEntrypointError
+        return klass.new(message, **attribution) unless klass == UndefinedEntrypointError
 
         UndefinedEntrypointError.new(message, name: entrypoint, available: available.map(&:to_sym), **attribution)
       end
@@ -56,10 +56,10 @@ module Kobako
       # failure to a layer the attribution did not put it in.
       def error_class(origin, class_name)
         base = origin == ORIGIN_SERVICE ? ServiceError : SandboxError
-        selected = SUBCLASSES.fetch(class_name, base)
-        return base unless selected <= base
+        klass = SUBCLASSES.fetch(class_name, base)
+        return base unless klass <= base
 
-        selected
+        klass
       end
 
       # A decode fault means the framing was fine but the carried value is

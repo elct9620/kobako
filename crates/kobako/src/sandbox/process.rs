@@ -125,11 +125,13 @@ impl<'a> Command<'a> {
             },
         };
         let task = Task::default();
-        let carried = task.clone();
-        let run = thread::Builder::new()
-            .name("kobako-process".into())
-            .spawn(move || carried.carry(|| invocation.run(entry)))
-            .map_err(setup_error)?;
+        let run = {
+            let task = task.clone();
+            thread::Builder::new()
+                .name("kobako-process".into())
+                .spawn(move || task.carry(|| invocation.run(entry)))
+                .map_err(setup_error)?
+        };
         Ok(Child {
             stdin,
             stdout,

@@ -41,7 +41,7 @@ pub(crate) fn to_nanos(duration: std::time::Duration) -> u64 {
 
 /// The trap a function the Wasm Driver does not offer answers: an HTTP
 /// server's, or an `@unstable` one the linker leaves out.
-fn unoffered(function: &str) -> wasmtime::Error {
+fn unoffered_error(function: &str) -> wasmtime::Error {
     wasmtime::Error::msg(format!("the Wasm Driver does not offer {function}"))
 }
 

@@ -36,7 +36,7 @@ use magnus::Error as MagnusError;
 
 use super::park::RunParker;
 use super::spin::{Spinners, Window};
-use super::waiting::{WaitingRunGuard, WaitingRuns};
+use super::waiting_runs::{WaitingRunGuard, WaitingRuns};
 
 /// The stack a guest's thread runs on: the Engine's Wasm stack and the host
 /// frames of the calls beneath it.
@@ -477,7 +477,7 @@ pub(crate) fn wait_releasing(sleep: &mut dyn FnMut()) {
 pub(crate) struct CountedWait {
     waiting_runs: Arc<WaitingRuns>,
     /// Set by the first sleep.
-    waiting: OnceLock<WaitingRunGuard>,
+    waiting_run: OnceLock<WaitingRunGuard>,
 }
 
 impl CountedWait {
@@ -490,13 +490,13 @@ impl CountedWait {
     fn new(waiting_runs: Arc<WaitingRuns>) -> Self {
         Self {
             waiting_runs,
-            waiting: OnceLock::new(),
+            waiting_run: OnceLock::new(),
         }
     }
 
     /// Count the wait from this sleep on, if no sleep of its counted it yet.
     pub(crate) fn count_sleep(&self) {
-        self.waiting
+        self.waiting_run
             .get_or_init(|| WaitingRunGuard::new(&self.waiting_runs));
     }
 }

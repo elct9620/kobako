@@ -2,7 +2,7 @@ module Kobako
   module Catalog
     class Replacements
       @grants: Grants
-      @replaced: Hash[Grants::key, Grants::grant]
+      @replacements: Hash[Grants::key, Grants::grant]
 
       def initialize: (Grants grants) -> void
 

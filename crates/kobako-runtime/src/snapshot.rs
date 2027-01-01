@@ -263,7 +263,7 @@ impl Snapshot {
 
     /// What an engine hands back from an invocation it answered with
     /// `outcome` before the guest started: nothing captured, nothing used.
-    pub fn unstarted(outcome: Outcome) -> Self {
+    pub fn from_outcome(outcome: Outcome) -> Self {
         Self::new(
             Completion::Outcome(outcome),
             Capture::default(),

@@ -46,7 +46,7 @@ use kobako_wasmtime::{Config, Driver};
 
 use crate::{
     append_to, caller, egress, errors, filesystem, gvl, handoff, name_of, network, run,
-    symbol_name_of, to_bytes, value_by_name, waiting::WaitingRuns,
+    symbol_name_of, to_bytes, value_by_name, waiting_runs::WaitingRuns,
 };
 use snapshot::Snapshot;
 use trace::Trace;
@@ -59,20 +59,20 @@ type RunOutput = (Snapshot, Option<Trace>, Option<magnus::Exception>);
 /// exception or `throw` held from a callback, the trap, or the guest's own
 /// failure or exit, by its class and message as each was raised; nothing for
 /// a run that answered. An interrupt landing as Ruby is asked for either goes
-/// to `interrupted`, as the run it would be pending in has ended.
+/// to `on_interrupt`, as the run it would be pending in has ended.
 fn root_exit_of(
     ruby: &Ruby,
     snapshot: &RuntimeSnapshot,
     verb: &str,
     pending_error: Option<&run::PendingError>,
-    interrupted: &mut dyn FnMut(MagnusError),
+    on_interrupt: &mut dyn FnMut(MagnusError),
 ) -> Vec<(Key, TraceValue)> {
     let exception = |failure: Exception| vec![(EXCEPTION, TraceValue::from(&failure))];
     if let Some(pending_error) = pending_error {
         if let ErrorType::Jump(tag) = pending_error.error().error_type() {
             return vec![(ABORTED, TraceValue::text(tag.to_string().to_lowercase()))];
         }
-        return read_exception(ruby, pending_error.error(), interrupted)
+        return read_exception(ruby, pending_error.error(), on_interrupt)
             .map(exception)
             .unwrap_or_default();
     }
@@ -81,7 +81,7 @@ fn root_exit_of(
             class_name_of(
                 ruby,
                 errors::trap_class(ruby, trap).as_r_class(),
-                interrupted,
+                on_interrupt,
             ),
             trap.to_string(),
         )),
@@ -98,20 +98,20 @@ pub(crate) fn exception_of(ruby: &Ruby, error: &MagnusError) -> Option<Exception
 }
 
 /// What `exception_of` answers, an interrupt landing meanwhile handed to
-/// `interrupted`.
+/// `on_interrupt`.
 fn read_exception(
     ruby: &Ruby,
     error: &MagnusError,
-    interrupted: &mut dyn FnMut(MagnusError),
+    on_interrupt: &mut dyn FnMut(MagnusError),
 ) -> Option<Exception> {
     match error.error_type() {
         ErrorType::Jump(_) => None,
         ErrorType::Error(class, message) => Some(Exception::new(
-            class_name_of(ruby, class.as_r_class(), interrupted),
+            class_name_of(ruby, class.as_r_class(), on_interrupt),
             message.to_string(),
         )),
         ErrorType::Exception(exception) => {
-            let class = class_name_of(ruby, exception.class(), interrupted);
+            let class = class_name_of(ruby, exception.class(), on_interrupt);
             let message = || {
                 exception
                     .funcall::<_, _, RString>("message", ())
@@ -119,7 +119,7 @@ fn read_exception(
             };
             Some(Exception::new(
                 class,
-                run::ok_unless_interrupted(ruby, message, interrupted).unwrap_or_default(),
+                run::ok_unless_interrupted(ruby, message, on_interrupt).unwrap_or_default(),
             ))
         }
     }
@@ -143,11 +143,11 @@ fn to_utf8(ruby: &Ruby, text: RString) -> Result<String, MagnusError> {
 fn class_name_of(
     ruby: &Ruby,
     mut class: RClass,
-    interrupted: &mut dyn FnMut(MagnusError),
+    on_interrupt: &mut dyn FnMut(MagnusError),
 ) -> String {
     loop {
         let name = || class.funcall::<_, _, Option<String>>("name", ());
-        let name = run::ok_unless_interrupted(ruby, name, interrupted).flatten();
+        let name = run::ok_unless_interrupted(ruby, name, on_interrupt).flatten();
         if let Some(name) = name.filter(|name| !name.starts_with("#<")) {
             return name;
         }
@@ -235,13 +235,13 @@ impl SealedPreamble {
 pub(crate) fn register(ruby: &Ruby, kobako: RModule) -> Result<(), MagnusError> {
     let runtime = crate::define_wrapped::<Runtime>(ruby, kobako, "Runtime")?;
     runtime.define_singleton_method("from_path", function!(Runtime::from_path, 2))?;
-    let sealed = crate::define_wrapped_subclass::<SealedPreamble>(
+    let sealed_preamble = crate::define_wrapped_subclass::<SealedPreamble>(
         ruby,
         runtime,
         "SealedPreamble",
         ruby.class_object(),
     )?;
-    sealed.define_singleton_method("new", function!(SealedPreamble::new, 1))?;
+    sealed_preamble.define_singleton_method("new", function!(SealedPreamble::new, 1))?;
     crate::define_wrapped_subclass::<RunTrace>(ruby, runtime, "RunTrace", ruby.class_object())?;
     let child_pipes = crate::define_wrapped_subclass::<HeldPipes>(
         ruby,

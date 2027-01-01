@@ -353,14 +353,14 @@ impl Sandbox {
         }
         let (catalog, handles) = self.begin_invocation()?;
         let overrides = collect_overrides(&catalog, overrides)?;
-        let mut unwritten = None;
+        let mut error = None;
         let entry = Entry::run(target, |message| {
             match payload.write(&handles, std::mem::take(message)) {
                 Ok(bytes) => *message = bytes,
-                Err(err) => unwritten = Some(err),
+                Err(err) => error = Some(err),
             }
         })?;
-        if let Some(err) = unwritten {
+        if let Some(err) = error {
             return Err(err);
         }
         self.invoke(catalog, handles, entry, overrides)

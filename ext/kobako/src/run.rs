@@ -110,9 +110,9 @@ impl Runs {
             return Vec::new();
         }
         let fork_waiters = std::mem::take(&mut self.fork_waiters);
-        let entered = fork_waiters.values().cloned().collect();
+        let states = fork_waiters.values().cloned().collect();
         self.by_fiber.extend(fork_waiters);
-        entered
+        states
     }
 }
 
@@ -169,22 +169,22 @@ pub(super) fn hold_runs_back(ruby: &Ruby) -> bool {
 /// before they do, and then wakes their callers. A forked child held none back.
 pub(super) fn let_runs_in(ruby: &Ruby) {
     let fiber = CallerId::current(ruby).ok().map(|caller| caller.fiber);
-    let entered: Vec<_> = with_runs(|runs| {
-        let forking = &mut runs.forking_callers;
-        if let Some(at) = forking
+    let states: Vec<_> = with_runs(|runs| {
+        let forking_callers = &mut runs.forking_callers;
+        if let Some(at) = forking_callers
             .iter()
             .position(|caller| caller.map(|caller| caller.fiber) == fiber)
         {
-            forking.swap_remove(at);
+            forking_callers.swap_remove(at);
         }
         runs.let_fork_waiters_in()
     });
-    wake(entered);
+    wake(states);
 }
 
-/// Wake the callers of the runs `entered`, which waited for a fork.
-fn wake(entered: Vec<Arc<RunState>>) {
-    for state in entered {
+/// Wake the callers of the runs in `states`, which waited for a fork.
+fn wake(states: Vec<Arc<RunState>>) {
+    for state in states {
         let activations = lock(&state.activations).clone();
         for activation in activations {
             activation.parker.unpark();
@@ -372,12 +372,12 @@ impl Run {
         lock(&state.activations).push(activation.clone());
         if !is_nested {
             with_runs(|runs| {
-                let entered = if runs.forking_callers.is_empty() {
+                let runs_by_fiber = if runs.forking_callers.is_empty() {
                     &mut runs.by_fiber
                 } else {
                     &mut runs.fork_waiters
                 };
-                entered.insert(fiber, state.clone());
+                runs_by_fiber.insert(fiber, state.clone());
             });
         }
         Self {
@@ -473,7 +473,7 @@ fn is_forking(thread: Thread) -> bool {
     let thread = number_of(thread.as_raw());
     with_runs(|runs| {
         let mut forking_callers = runs.forking_callers.iter().flatten();
-        forking_callers.any(|forking| Some(forking.thread.0) == thread)
+        forking_callers.any(|caller| Some(caller.thread.0) == thread)
     })
 }
 
@@ -487,13 +487,13 @@ fn is_forking(thread: Thread) -> bool {
 /// resume its `Fiber`s.
 pub(super) fn reap_orphans(ruby: &Ruby) -> Result<(), MagnusError> {
     let threads: RArray = ruby.class_thread().funcall("list", ())?;
-    let living: HashSet<u64> = threads
+    let living_threads: HashSet<u64> = threads
         .into_iter()
         .chain([main_thread(ruby)?.as_value()])
         .filter_map(|thread| number_of(thread.as_raw()))
         .collect();
-    let has_ended = |caller: CallerId| !living.contains(&caller.thread.0);
-    let (left, queued, entered) = with_runs(|runs| {
+    let has_ended = |caller: CallerId| !living_threads.contains(&caller.thread.0);
+    let (left, queued_runs, states) = with_runs(|runs| {
         let left: Vec<_> = runs
             .by_fiber
             .values()
@@ -501,13 +501,13 @@ pub(super) fn reap_orphans(ruby: &Ruby) -> Result<(), MagnusError> {
             .filter(|state| has_ended(state.caller))
             .cloned()
             .collect();
-        let queued: Vec<_> = runs
+        let queued_runs: Vec<_> = runs
             .queued_runs
             .extract_if(.., |(caller, _)| has_ended(*caller))
             .collect();
         runs.forking_callers
             .retain(|caller| !caller.is_some_and(has_ended));
-        (left, queued, runs.let_fork_waiters_in())
+        (left, queued_runs, runs.let_fork_waiters_in())
     });
     for state in left {
         let activations = lock(&state.activations).clone();
@@ -515,10 +515,10 @@ pub(super) fn reap_orphans(ruby: &Ruby) -> Result<(), MagnusError> {
             state.reap(&activation);
         }
     }
-    for (_, run) in queued {
+    for (_, run) in queued_runs {
         run.leave();
     }
-    wake(entered);
+    wake(states);
     Ok(())
 }
 
@@ -572,7 +572,7 @@ fn guest_threads_kept_by(thread: Thread) -> usize {
     let Some(thread) = number_of(thread.as_raw()).map(ThreadId) else {
         return 0;
     };
-    let (states, queued) = with_runs(|runs| {
+    let (states, queued_count) = with_runs(|runs| {
         let states: Vec<_> = runs
             .by_fiber
             .values()
@@ -580,12 +580,12 @@ fn guest_threads_kept_by(thread: Thread) -> usize {
             .filter(|state| state.caller.thread == thread)
             .cloned()
             .collect();
-        let queued = runs
+        let queued_count = runs
             .queued_runs
             .iter()
             .filter(|(caller, _)| caller.thread == thread)
             .count();
-        (states, queued)
+        (states, queued_count)
     });
     // A guest block enters its run again, which takes no thread more.
     let activations: HashSet<_> = states
@@ -593,7 +593,7 @@ fn guest_threads_kept_by(thread: Thread) -> usize {
         .flat_map(|state| lock(&state.activations).clone())
         .map(|activation| Arc::as_ptr(&activation))
         .collect();
-    activations.len() + queued
+    activations.len() + queued_count
 }
 
 /// Start an outermost run of `caller`'s. Unless a `Fiber` scheduler takes its
@@ -737,7 +737,7 @@ pub(super) fn refuse_beside_guest(ruby: &Ruby) -> Result<(), MagnusError> {
 pub(super) fn refuse_inside_fork(ruby: &Ruby, caller: CallerId) -> Result<(), MagnusError> {
     let inside = with_runs(|runs| {
         let mut forking_callers = runs.forking_callers.iter().flatten();
-        forking_callers.any(|&forking| caller.blocks(forking))
+        forking_callers.any(|&other| caller.blocks(other))
     });
     if inside {
         Err(errors::trap_err(
@@ -835,7 +835,7 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 /// one, is kept rooted while the guest finishes unwinding.
 pub(crate) struct PendingError {
     error: MagnusError,
-    _rooted: Option<BoxValue<Value>>,
+    _exception: Option<BoxValue<Value>>,
 }
 
 /// What a run, or a `Thread` outside any run, holds for the host to raise:
@@ -848,11 +848,11 @@ pub(crate) struct PendingErrorSlot(Mutex<Option<PendingError>>);
 impl PendingErrorSlot {
     /// Hold `error` in place of what the slot holds. Rooting the error may
     /// run Ruby's collector, whose marking takes a run's pins, so it is
-    /// rooted before the slot is taken and the replaced one let go after.
+    /// rooted before the slot is taken and the previous one let go after.
     pub(crate) fn replace(&self, error: MagnusError) {
         let pending_error = PendingError::new(error);
-        let replaced = lock(&self.0).replace(pending_error);
-        drop(replaced);
+        let prev = lock(&self.0).replace(pending_error);
+        drop(prev);
     }
 
     /// Take what the slot holds.
@@ -872,7 +872,7 @@ impl PendingError {
     /// Keep `error`, its exception rooted, on a thread holding the GVL.
     pub(crate) fn new(error: MagnusError) -> Self {
         Self {
-            _rooted: error.value().map(BoxValue::new),
+            _exception: error.value().map(BoxValue::new),
             error,
         }
     }
@@ -916,13 +916,13 @@ pub(super) fn ok_or_set_pending<T>(
     ok_unless_interrupted(ruby, question, &mut set_pending)
 }
 
-/// What `ok_or_set_pending` answers, the interrupt handed to `interrupted`. A
+/// What `ok_or_set_pending` answers, the interrupt handed to `on_interrupt`. A
 /// jump an earlier question was interrupted by keeps its target while this
 /// one runs.
 pub(super) fn ok_unless_interrupted<T>(
     ruby: &Ruby,
     question: impl FnOnce() -> Result<T, MagnusError>,
-    interrupted: &mut dyn FnMut(MagnusError),
+    on_interrupt: &mut dyn FnMut(MagnusError),
 ) -> Option<T> {
     let interrupt_of = |answer: &Result<T, MagnusError>| {
         let error = answer.as_ref().err()?;
@@ -930,7 +930,7 @@ pub(super) fn ok_unless_interrupted<T>(
     };
     let answer = gvl::keep_jump_unless(question, interrupt_of);
     if let Some(interrupt) = interrupt_of(&answer) {
-        interrupted(interrupt);
+        on_interrupt(interrupt);
     }
     answer.ok()
 }

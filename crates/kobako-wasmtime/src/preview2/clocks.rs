@@ -7,7 +7,7 @@ use wasmtime::component::Resource;
 
 use super::bindings::wasi::clocks::{monotonic_clock, timezone, wall_clock};
 use super::io::Pollable;
-use super::unoffered;
+use super::unoffered_error;
 use crate::invocation::Invocation;
 
 impl Invocation {
@@ -68,11 +68,11 @@ impl wall_clock::Host for Invocation {
 /// `@unstable`, so the linker leaves it out and no guest reaches it.
 impl timezone::Host for Invocation {
     fn display(&mut self, _: wall_clock::Datetime) -> wasmtime::Result<timezone::TimezoneDisplay> {
-        Err(unoffered("timezone.display"))
+        Err(unoffered_error("timezone.display"))
     }
 
     fn utc_offset(&mut self, _: wall_clock::Datetime) -> wasmtime::Result<i32> {
-        Err(unoffered("timezone.utc-offset"))
+        Err(unoffered_error("timezone.utc-offset"))
     }
 }
 
