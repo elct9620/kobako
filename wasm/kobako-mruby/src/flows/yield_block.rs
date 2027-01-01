@@ -74,7 +74,7 @@ pub(crate) fn yield_to_block<G: crate::MrbGuest>(frame: u32, args: &[u8]) -> Yie
     // of the GC arena.
     match result {
         Ok(value) => value_reply::<G>(mrb, &kobako, seq, value),
-        Err(raised) => raised_reply(mrb, &kobako, seq, &raised),
+        Err(error) => raised_reply(mrb, &kobako, seq, &error),
     }
 }
 
@@ -82,9 +82,9 @@ fn raised_reply(
     mrb: &'static beni::Mrb,
     kobako: &Kobako,
     seq: u32,
-    raised: &beni::Error,
+    error: &beni::Error,
 ) -> YieldReply<OkMessage> {
-    match raised {
+    match error {
         beni::Error::Exception(exc) => exit_reply(mrb, kobako, seq, *exc),
         // Neither calling a block nor reading a value compiles anything, so
         // no parse failure reaches here, and a Rust panic inside a protected
@@ -105,7 +105,7 @@ fn codec_reply(
 ) -> YieldReply<OkMessage> {
     match crate::refusal::at(position, err) {
         Ok(refusal) => error_reply(refusal.class, &refusal.message, Vec::new()),
-        Err(raised) => raised_reply(mrb, kobako, seq, &raised),
+        Err(error) => raised_reply(mrb, kobako, seq, &error),
     }
 }
 

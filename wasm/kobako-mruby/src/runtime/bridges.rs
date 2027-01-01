@@ -111,9 +111,9 @@ fn forward_to_dispatch(
     // An argument (or kwargs value) with no representation in this guest's
     // schema is rejected at the dispatch call site rather than coerced to
     // an Object#to_s string, uniform with the return / yield rejection.
-    let routed = CallMessage::new(target, &method_name)
+    let call = CallMessage::new(target, &method_name)
         .expect("a length in a 32-bit memory fits the u32 that prefixes it");
-    let message = match routed.write(|message| {
+    let message = match call.write(|message| {
         codec_slot::get().encode_call_arguments(kobako, &rest, kwargs_hash, message)
     }) {
         Ok(message) => message,
@@ -141,10 +141,10 @@ fn forward_to_dispatch(
             // itself rather than as a reconstruction. A `block` fault with
             // nothing held under its yield has no exception to continue,
             // as a refused block value, and takes the ordinary path.
-            let raised = (fault.kind == FaultKind::Block)
+            let exc = (fault.kind == FaultKind::Block)
                 .then(|| super::block_exit::BLOCK_RAISES.take(fault.seq))
                 .flatten();
-            Err(raised.map_or_else(|| kobako.service_error(&fault), beni::Error::Exception))
+            Err(exc.map_or_else(|| kobako.service_error(&fault), beni::Error::Exception))
         }
         // A block's `break` or `return` unwound the Service, so the exit
         // continues from this call as it would through a plain method. A
@@ -177,7 +177,7 @@ fn refusal(
 ) -> beni::Error {
     let refusal = match crate::refusal::at(position, err) {
         Ok(refusal) => refusal,
-        Err(raised) => return raised,
+        Err(error) => return error,
     };
     if refusal.class == crate::refusal::TRANSPORT_ERROR {
         return kobako.transport_error(&refusal.message);
@@ -194,33 +194,33 @@ pub(crate) fn proxy_method_missing(
     self_: Value,
     _args: &[Value],
 ) -> Result<Value, beni::Error> {
-    let scanned = beni::scan_args::scan_args::<(Value,), (), RArray, (), RHash, Option<Proc>>(mrb)?;
-    let (method,) = scanned.required;
+    let args = beni::scan_args::scan_args::<(Value,), (), RArray, (), RHash, Option<Proc>>(mrb)?;
+    let (method,) = args.required;
     let call = HostCall {
         method: method.to_sym(mrb)?,
-        args: scanned.splat.iter(mrb).collect(),
-        kwargs: scanned.keywords,
-        block: scanned.block,
+        args: args.splat.iter(mrb).collect(),
+        kwargs: args.keywords,
+        block: args.block,
     };
     forward_to_target(mrb, self_, call)
 }
 
 /// The host's `method`, called with all the running bridge was.
 pub(super) fn forward(mrb: &Mrb, self_: Value, method: Symbol) -> Result<Value, beni::Error> {
-    let scanned = beni::scan_args::scan_args::<(), (), RArray, (), RHash, Option<Proc>>(mrb)?;
+    let args = beni::scan_args::scan_args::<(), (), RArray, (), RHash, Option<Proc>>(mrb)?;
     let call = HostCall {
         method,
-        args: scanned.splat.iter(mrb).collect(),
-        kwargs: scanned.keywords,
-        block: scanned.block,
+        args: args.splat.iter(mrb).collect(),
+        kwargs: args.keywords,
+        block: args.block,
     };
     forward_to_target(mrb, self_, call)
 }
 
 /// The method the running `send` names first.
 pub(super) fn sent_name(mrb: &Mrb) -> Result<Symbol, beni::Error> {
-    let scanned = beni::scan_args::scan_args::<(Value,), (), RArray, (), RHash, Option<Proc>>(mrb)?;
-    scanned.required.0.to_sym(mrb)
+    let args = beni::scan_args::scan_args::<(Value,), (), RArray, (), RHash, Option<Proc>>(mrb)?;
+    args.required.0.to_sym(mrb)
 }
 
 /// The Call `Target` follows the receiver's identity: an exact

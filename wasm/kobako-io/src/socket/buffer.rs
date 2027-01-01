@@ -89,12 +89,12 @@ pub(super) fn fill(mrb: &Mrb, outbuf: Option<Value>, read: Value) -> Result<Valu
     let Some(outbuf) = outbuf else {
         return Ok(read);
     };
-    let filling = if read.is_nil() {
+    let content = if read.is_nil() {
         mrb.str_new_static(b"").as_value()
     } else {
         read
     };
-    outbuf.funcall::<_, _, Value>(mrb, c"replace", [filling])?;
+    outbuf.funcall::<_, _, Value>(mrb, c"replace", [content])?;
     Ok(if read.is_nil() { read } else { outbuf })
 }
 
@@ -131,11 +131,11 @@ fn socket_read(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> 
         };
         match some {
             Some(bytes) => {
-                let needed = read.len() + bytes.len();
-                if needed > read.capacity() {
+                let new_len = read.len() + bytes.len();
+                if new_len > read.capacity() {
                     // Doubled as `Vec` grows, but never past the length asked.
-                    let grown = needed.max(read.len() * 2);
-                    let capacity = length.map_or(grown, |length| grown.min(length));
+                    let capacity = new_len.max(read.len() * 2);
+                    let capacity = length.map_or(capacity, |length| capacity.min(length));
                     read.reserve_exact(capacity - read.len());
                 }
                 read.extend(bytes);
@@ -326,11 +326,11 @@ fn push_back(source: &dyn SocketIo, bytes: &[u8]) {
 /// `ungetc(string)` puts `string`, or the byte an Integer numbers, back for
 /// the next read, as CRuby's does in binary mode: a socket's character is
 /// one byte, so a number past 255 raises `RangeError`.
-fn socket_ungetc(mrb: &Mrb, self_: Value, pushed: Value) -> Result<Value, Error> {
+fn socket_ungetc(mrb: &Mrb, self_: Value, c: Value) -> Result<Value, Error> {
     let source = reader_of(mrb, self_)?;
-    let bytes = match Integer::from_value(pushed) {
+    let bytes = match Integer::from_value(c) {
         Some(_) => {
-            let code = i64::try_convert(pushed, mrb)?;
+            let code = i64::try_convert(c, mrb)?;
             let byte = u8::try_from(code).map_err(|_| {
                 crate::errno::to_error(
                     mrb,
@@ -340,7 +340,7 @@ fn socket_ungetc(mrb: &Mrb, self_: Value, pushed: Value) -> Result<Value, Error>
             })?;
             vec![byte]
         }
-        None => string_bytes_of(mrb, pushed)?,
+        None => string_bytes_of(mrb, c)?,
     };
     push_back(source, &bytes);
     Ok(qnil().as_value())
@@ -348,14 +348,14 @@ fn socket_ungetc(mrb: &Mrb, self_: Value, pushed: Value) -> Result<Value, Error>
 
 /// `ungetbyte(byte)` puts back an Integer's low byte, or a String's bytes;
 /// `nil` puts back nothing, as CRuby's does.
-fn socket_ungetbyte(mrb: &Mrb, self_: Value, pushed: Value) -> Result<Value, Error> {
+fn socket_ungetbyte(mrb: &Mrb, self_: Value, b: Value) -> Result<Value, Error> {
     let source = reader_of(mrb, self_)?;
-    if pushed.is_nil() {
+    if b.is_nil() {
         return Ok(qnil().as_value());
     }
-    match Integer::from_value(pushed) {
-        Some(_) => push_back(source, &[i64::try_convert(pushed, mrb)?.to_le_bytes()[0]]),
-        None => push_back(source, &string_bytes_of(mrb, pushed)?),
+    match Integer::from_value(b) {
+        Some(_) => push_back(source, &[i64::try_convert(b, mrb)?.to_le_bytes()[0]]),
+        None => push_back(source, &string_bytes_of(mrb, b)?),
     }
     Ok(qnil().as_value())
 }

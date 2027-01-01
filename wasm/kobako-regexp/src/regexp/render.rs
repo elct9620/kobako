@@ -39,8 +39,8 @@ pub(super) fn lift_inline_group(source: &str) -> Option<(i64, i64, &str)> {
         return None;
     }
     let mut i = 2;
-    let mut enabled = 0;
-    let mut disabled = 0;
+    let mut on = 0;
+    let mut off = 0;
     let mut in_disable = false;
     loop {
         match bytes.get(i)? {
@@ -55,9 +55,9 @@ pub(super) fn lift_inline_group(source: &str) -> Option<(i64, i64, &str)> {
             &letter if translate::flag_by_letter(letter as char).is_some() => {
                 let bit = translate::flag_by_letter(letter as char).expect("the guard named it");
                 if in_disable {
-                    disabled |= bit;
+                    off |= bit;
                 } else {
-                    enabled |= bit;
+                    on |= bit;
                 }
                 i += 1;
             }
@@ -87,7 +87,7 @@ pub(super) fn lift_inline_group(source: &str) -> Option<(i64, i64, &str)> {
         i += 1;
     }
     if depth == 0 && i == bytes.len() - 1 {
-        Some((enabled, disabled, &source[body_start..i]))
+        Some((on, off, &source[body_start..i]))
     } else {
         None
     }

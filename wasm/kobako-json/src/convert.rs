@@ -283,8 +283,8 @@ fn encode_via_as_json(mrb: &Mrb, val: Value, depth: usize) -> Result<JsonValue, 
     // object that overrode it returns a value to encode. The raise
     // resolves on `Object`, never `method_missing`, so a proxy refuses
     // here without forwarding to the host.
-    let projected = val.funcall(mrb, c"as_json", ())?;
-    encode(mrb, projected, depth + 1)
+    let value = val.funcall(mrb, c"as_json", ())?;
+    encode(mrb, value, depth + 1)
 }
 
 /// JSON text is UTF-8, so a non-UTF-8 byte sequence is refused rather than

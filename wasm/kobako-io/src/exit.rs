@@ -97,13 +97,13 @@ fn system_exit(
 fn system_exit_s_new(mrb: &Mrb, self_: Value, _args: &[Value]) -> Result<Value, Error> {
     let args = scan_args::<(), (Option<Value>, Option<Value>), (), (), (), ()>(mrb)?;
     let class = ExceptionClass::try_convert(self_, mrb)?;
-    let leading = args
+    let status = args
         .optional
         .0
         .map(|first| leading_status(mrb, first))
         .transpose()?
         .flatten();
-    let (status, message) = match (leading, args.optional) {
+    let (status, message) = match (status, args.optional) {
         (Some(status), (_, message)) => (status, message),
         (None, (message, _)) => (0, message),
     };

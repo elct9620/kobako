@@ -9,7 +9,7 @@ use beni::{
     Error, Module, Mrb, RArray, RClass, RHash, RModule, Symbol, TryConvert, TryIntoValue, Value,
 };
 
-use super::generic::{self, frozen_symbols, same, shown};
+use super::generic::{self, frozen_symbols, same, to_s_of};
 use super::{send, text_of, uri_error};
 use crate::errno::argument_error;
 use crate::values::{ivar_get, ivar_set};
@@ -60,36 +60,36 @@ pub(super) fn init(mrb: &Mrb, uri: RModule) -> Result<(), Error> {
 /// `Util.make_components_hash` gathers them: an Array in `component` order
 /// past the scheme, or a Hash, each value cloned, with the scheme named
 /// after the class.
-fn components_hash(mrb: &Mrb, class: Value, given: Value) -> Result<RHash, Error> {
+fn components_hash(mrb: &Mrb, class: Value, args: Value) -> Result<RHash, Error> {
     let component = RArray::try_convert(send(mrb, class, c"component", ())?, mrb)?;
     let names = component.iter(mrb).collect::<Vec<_>>();
     let hash = mrb.hash_new();
-    match (RArray::from_value(given), RHash::from_value(given)) {
+    match (RArray::from_value(args), RHash::from_value(args)) {
         (Some(array), _) if array.len() + 1 == names.len() => {
             for (name, value) in names[1..].iter().zip(array.iter(mrb).collect::<Vec<_>>()) {
-                hash.aset(mrb, *name, cloned(mrb, value)?)?;
+                hash.aset(mrb, *name, try_clone(mrb, value)?)?;
             }
         }
-        (_, Some(given)) => {
-            for key in given.keys(mrb)?.iter(mrb).collect::<Vec<_>>() {
-                let value: Value = given.aref(mrb, key)?;
-                hash.aset(mrb, key, cloned(mrb, value)?)?;
+        (_, Some(args)) => {
+            for key in args.keys(mrb)?.iter(mrb).collect::<Vec<_>>() {
+                let value: Value = args.aref(mrb, key)?;
+                hash.aset(mrb, key, try_clone(mrb, value)?)?;
             }
         }
         _ => {
-            let listed = names[1..]
+            let components = names[1..]
                 .iter()
                 .map(|name| Symbol::try_convert(*name, mrb)?.name(mrb))
                 .collect::<Result<Vec<_>, _>>()?;
             let message = format!(
                 "expected Array of or Hash of components of {} ({})",
-                shown(mrb, class)?,
-                listed.join(", ")
+                to_s_of(mrb, class)?,
+                components.join(", ")
             );
             return Err(argument_error(mrb, &message));
         }
     }
-    let name = shown(mrb, class)?;
+    let name = to_s_of(mrb, class)?;
     let scheme = name
         .rsplit("::")
         .next()
@@ -100,7 +100,7 @@ fn components_hash(mrb: &Mrb, class: Value, given: Value) -> Result<RHash, Error
 }
 
 /// `value.clone`, or `value` itself where cloning raises `TypeError`.
-fn cloned(mrb: &Mrb, value: Value) -> Result<Value, Error> {
+fn try_clone(mrb: &Mrb, value: Value) -> Result<Value, Error> {
     match send(mrb, value, c"clone", ()) {
         Ok(clone) => Ok(clone),
         Err(error) if error.is_kind_of(mrb, mrb.exception_type_error()?) => Ok(value),
@@ -110,8 +110,8 @@ fn cloned(mrb: &Mrb, value: Value) -> Result<Value, Error> {
 
 /// `HTTP.build`, `WS.build`, and `File.build`: `Generic.build` of the
 /// components gathered.
-fn s_build(mrb: &Mrb, self_: Value, given: Value) -> Result<Value, Error> {
-    let hash = components_hash(mrb, self_, given)?;
+fn s_build(mrb: &Mrb, self_: Value, args: Value) -> Result<Value, Error> {
+    let hash = components_hash(mrb, self_, args)?;
     generic::s_build(mrb, self_, hash.as_value())
 }
 
@@ -137,13 +137,13 @@ fn http_authority(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
     if same(mrb, port, send(mrb, self_, c"default_port", ())?)? {
         return Ok(host);
     }
-    format!("{}:{}", shown(mrb, host)?, shown(mrb, port)?).try_into_value(mrb)
+    format!("{}:{}", to_s_of(mrb, host)?, to_s_of(mrb, port)?).try_into_value(mrb)
 }
 
 /// `origin`: the scheme and authority.
 fn http_origin(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
-    let scheme = shown(mrb, send(mrb, self_, c"scheme", ())?)?;
-    let authority = shown(mrb, send(mrb, self_, c"authority", ())?)?;
+    let scheme = to_s_of(mrb, send(mrb, self_, c"scheme", ())?)?;
+    let authority = to_s_of(mrb, send(mrb, self_, c"authority", ())?)?;
     format!("{scheme}://{authority}").try_into_value(mrb)
 }
 

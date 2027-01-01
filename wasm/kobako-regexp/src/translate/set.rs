@@ -16,54 +16,54 @@ const EMPTY_CLASS: &str = "[a&&b]";
 pub(super) struct FoldedSet {
     negated: bool,
     /// What the class holds of the characters it writes, before it is folded.
-    written: ClassUnicode,
-    folded: ClassUnicode,
+    members: ClassUnicode,
+    folds: ClassUnicode,
 }
 
 impl FoldedSet {
-    /// The set `class` holds, written as the engine reads it. `written` is the
-    /// characters and ranges in it alone, and `ascii_folded` the stretches of
-    /// it MRI folds within ASCII alone, so that `\w` takes in neither `ſ` nor
-    /// the Kelvin sign.
+    /// The set `class` holds, written as the engine reads it. `members` is the
+    /// characters and ranges in it alone, and `ascii_fold_ranges` the
+    /// stretches of it MRI folds within ASCII alone, so that `\w` takes in
+    /// neither `ſ` nor the Kelvin sign.
     pub(super) fn read(
         class: &str,
-        written: &str,
-        ascii_folded: &[Range<usize>],
+        members: &str,
+        ascii_fold_ranges: &[Range<usize>],
     ) -> Result<Self, String> {
         let negated = class.starts_with("[^");
         let body = if negated { 2 } else { 1 };
         // Opening with a class keeps a `^` after it from negating.
         let opening = format!("[{EMPTY_CLASS}");
-        let named = read_class(&format!("{opening}{}", &class[body..]))?;
-        let mut written = read_class(&format!("{opening}{written}]"))?;
-        written.intersect(&named);
+        let class_set = read_class(&format!("{opening}{}", &class[body..]))?;
+        let mut members = read_class(&format!("{opening}{members}]"))?;
+        members.intersect(&class_set);
 
-        let mut anywhere_folded = opening;
+        let mut unicode_class = opening;
         let mut at = body;
-        for stretch in ascii_folded {
-            anywhere_folded.push_str(&class[at..stretch.start]);
-            anywhere_folded.push_str(EMPTY_CLASS);
+        for stretch in ascii_fold_ranges {
+            unicode_class.push_str(&class[at..stretch.start]);
+            unicode_class.push_str(EMPTY_CLASS);
             at = stretch.end;
         }
-        anywhere_folded.push_str(&class[at..]);
-        let mut folded = read_class(&anywhere_folded)?;
-        folded.intersect(&named);
-        folded.case_fold_simple();
+        unicode_class.push_str(&class[at..]);
+        let mut folds = read_class(&unicode_class)?;
+        folds.intersect(&class_set);
+        folds.case_fold_simple();
 
         let ascii = ClassUnicode::new([ClassUnicodeRange::new('\0', '\x7f')]);
         let mut beyond_ascii = ascii.clone();
         beyond_ascii.negate();
         for side in [ascii, beyond_ascii] {
-            let mut within = named.clone();
+            let mut within = class_set.clone();
             within.intersect(&side);
             within.case_fold_simple();
             within.intersect(&side);
-            folded.union(&within);
+            folds.union(&within);
         }
         Ok(Self {
             negated,
-            written,
-            folded,
+            members,
+            folds,
         })
     }
 
@@ -71,18 +71,18 @@ impl FoldedSet {
     pub(super) fn writes(&self, c: char) -> bool {
         !self.negated
             && self
-                .written
+                .members
                 .iter()
                 .any(|range| (range.start()..=range.end()).contains(&c))
     }
 
     /// The set as a class the engine must not fold again.
     pub(super) fn write(&self) -> String {
-        if self.folded.ranges().is_empty() {
+        if self.folds.ranges().is_empty() {
             return if self.negated { "(?s:.)" } else { "(?!)" }.to_string();
         }
         let mut out = String::from(if self.negated { "(?-i:[^" } else { "(?-i:[" });
-        for range in self.folded.iter() {
+        for range in self.folds.iter() {
             let (start, end) = (u32::from(range.start()), u32::from(range.end()));
             let _ = write!(out, r"\x{{{start:X}}}-\x{{{end:X}}}");
         }
@@ -133,8 +133,8 @@ mod tests {
 
     #[test]
     fn folds_a_shorthand_within_ascii_alone() {
-        let write = |ascii_folded: &[Range<usize>]| {
-            FoldedSet::read("[k]", "", ascii_folded)
+        let write = |ascii_fold_ranges: &[Range<usize>]| {
+            FoldedSet::read("[k]", "", ascii_fold_ranges)
                 .expect("the class is well formed")
                 .write()
         };
@@ -150,8 +150,8 @@ mod tests {
 
     #[test]
     fn writes_only_what_the_class_keeps() {
-        let set = |class, written| {
-            FoldedSet::read(class, written, &[]).expect("the class is well formed")
+        let set = |class, members| {
+            FoldedSet::read(class, members, &[]).expect("the class is well formed")
         };
         assert!(set("[\u{DE}-\u{E0}]", "\u{DE}-\u{E0}").writes('\u{DF}'));
         assert!(!set("[\u{DF}&&a]", "\u{DF}a").writes('\u{DF}'));

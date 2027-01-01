@@ -32,11 +32,11 @@ use beni::{Mrb, Value};
 use kobako_core::instance_cell::InstanceCell;
 
 /// An exit rooted on the instance's one VM.
-type Rooted = BoxValue<'static, Value>;
+type RootedExit = BoxValue<'static, Value>;
 
 /// The slot for the `break` or `return` a guest block left with. Each method
 /// holds its borrow only for its own body, so none outlives a write.
-pub(crate) struct HeldExit(InstanceCell<Option<Rooted>>);
+pub(crate) struct HeldExit(InstanceCell<Option<RootedExit>>);
 
 impl HeldExit {
     /// Hold `exit` in place of whatever was held.
@@ -71,7 +71,7 @@ pub(crate) struct HeldRaises(InstanceCell<Raises>);
 struct Raises {
     /// How many yields the host sent, which numbers the next one.
     yields: u32,
-    exceptions: VecDeque<(u32, Rooted)>,
+    exceptions: VecDeque<(u32, RootedExit)>,
 }
 
 impl HeldRaises {

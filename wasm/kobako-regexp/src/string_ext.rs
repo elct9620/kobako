@@ -273,9 +273,9 @@ impl StrBuf {
         let len = self.string.len() + text.len();
         if len >= self.capacity && len < MAX_STR_CAPACITY {
             self.capacity = (self.capacity * 2).clamp(len + 1, MAX_STR_CAPACITY);
-            let grown = mrb.str_buf_new(self.capacity)?;
-            grown.buf_append(mrb, self.string)?;
-            self.string = grown;
+            let string = mrb.str_buf_new(self.capacity)?;
+            string.buf_append(mrb, self.string)?;
+            self.string = string;
         }
         self.string.cat(mrb, text.as_bytes())
     }
@@ -496,7 +496,7 @@ fn str_slice_bang(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Erro
     let nth = args[0];
     let result: Value = self_.funcall(mrb, c"slice", args)?;
     let regexp_form = regexp::is_regexp(mrb, nth);
-    let saved = regexp_form
+    let backref = regexp_form
         .then(|| mrb.gv_get::<_, Value>(c"$~"))
         .transpose()?;
     if !result.is_nil() && slice_bang_should_delete(mrb, self_, args, regexp_form)? {
@@ -506,8 +506,8 @@ fn str_slice_bang(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Erro
             None => self_.funcall::<_, _, Value>(mrb, c"[]=", [nth, empty])?,
         };
     }
-    if let Some(last_match) = saved {
-        mrb.gv_set(c"$~", last_match)?;
+    if let Some(backref) = backref {
+        mrb.gv_set(c"$~", backref)?;
     }
     Ok(result)
 }

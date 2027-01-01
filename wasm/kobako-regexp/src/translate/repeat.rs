@@ -109,8 +109,8 @@ pub(super) fn write(unit: &str, quantities: &[Quantity]) -> String {
             Some(inner) => fold(&mut text, inner, outer),
         });
         if quantity.possessive {
-            if let Some(folded) = current.take() {
-                folded.write(&mut text);
+            if let Some(quantity) = current.take() {
+                quantity.write(&mut text);
             }
             text = format!("(?>{text})");
         }
@@ -125,11 +125,11 @@ pub(super) fn write(unit: &str, quantities: &[Quantity]) -> String {
 /// the unit the answer repeats.
 fn fold(text: &mut String, inner: Quantity, outer: Quantity) -> Quantity {
     let outer = bound_by_inner_star(inner, outer);
-    let folded = match (inner.popular(), outer.popular()) {
+    let fold = match (inner.popular(), outer.popular()) {
         (Some(row), Some(column)) => FOLDS[row][column],
         _ => Fold::AsIs,
     };
-    match folded {
+    match fold {
         Fold::Inner => inner,
         Fold::Star => Quantity::greedy(0, None),
         Fold::LazyStar => Quantity::lazy(0, None),

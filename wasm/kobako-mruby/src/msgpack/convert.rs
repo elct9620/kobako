@@ -87,14 +87,14 @@ impl Kobako {
         message: Vec<u8>,
     ) -> Result<Vec<u8>, CodecError> {
         let mut encoder = Encoder::from(message);
-        let malformed = |_| CodecError::Malformed;
-        encoder.write_array_len(2).map_err(malformed)?;
-        encoder.write_array_len(rest.len()).map_err(malformed)?;
+        let to_error = |_| CodecError::Malformed;
+        encoder.write_array_len(2).map_err(to_error)?;
+        encoder.write_array_len(rest.len()).map_err(to_error)?;
         for &arg in rest {
             self.write_at(&mut encoder, arg, ARGUMENT_DEPTH)
                 .map_err(|refusal| refusal.into_codec_error(self, arg))?;
         }
-        encoder.write_map_len(kwargs.len()).map_err(malformed)?;
+        encoder.write_map_len(kwargs.len()).map_err(to_error)?;
         let mut first_refusal = None;
         let iteration = kwargs.foreach(self.mrb(), |key: Value, value: Value| {
             match self.write_kwarg(&mut encoder, key, value) {
@@ -254,9 +254,9 @@ fn name_of(kobako: &Kobako, symbol: Symbol) -> Result<Option<String>, beni::Erro
 /// What mruby raised as a decode made its values, kept beside the decode
 /// since a `kobako_codec` error holds no exception.
 #[derive(Default)]
-pub(crate) struct Raised(Cell<Option<beni::Error>>);
+pub(crate) struct ErrorCell(Cell<Option<beni::Error>>);
 
-impl Raised {
+impl ErrorCell {
     /// Why the decode that stopped with an error did: what mruby raised, or
     /// bytes it could not read.
     pub(crate) fn into_codec_error(self) -> CodecError {
@@ -271,18 +271,18 @@ impl Raised {
 #[derive(Clone, Copy)]
 pub(crate) struct MrbVisitor<'k> {
     kobako: &'k Kobako,
-    raised: &'k Raised,
+    error: &'k ErrorCell,
 }
 
 impl<'k> MrbVisitor<'k> {
-    pub(crate) fn new(kobako: &'k Kobako, raised: &'k Raised) -> Self {
-        Self { kobako, raised }
+    pub(crate) fn new(kobako: &'k Kobako, error: &'k ErrorCell) -> Self {
+        Self { kobako, error }
     }
 
-    /// What mruby made, or the decode stopped with what it raised kept.
-    fn made<T>(self, result: Result<T, beni::Error>) -> Result<T, Error> {
+    /// What mruby made, or the decode stopped with what it raised recorded.
+    fn record_error<T>(self, result: Result<T, beni::Error>) -> Result<T, Error> {
         result.map_err(|error| {
-            self.raised.0.set(Some(error));
+            self.error.0.set(Some(error));
             Error::PayloadTooLarge
         })
     }
@@ -310,7 +310,9 @@ impl Visitor for MrbVisitor<'_> {
         self.visit_bytes(text.as_bytes())
     }
     fn visit_bytes(self, bytes: &[u8]) -> Result<Value, Error> {
-        Ok(self.made(self.kobako.mrb().str_new(bytes))?.as_value())
+        Ok(self
+            .record_error(self.kobako.mrb().str_new(bytes))?
+            .as_value())
     }
     fn visit_sym(self, name: &str) -> Result<Value, Error> {
         let mrb = self.kobako.mrb();
@@ -318,16 +320,18 @@ impl Visitor for MrbVisitor<'_> {
         if name.len() >= usize::from(u16::MAX) {
             return self.visit_bytes(name.as_bytes());
         }
-        Ok(self.made(mrb.intern(name.as_bytes()))?.into_value(mrb))
+        Ok(self
+            .record_error(mrb.intern(name.as_bytes()))?
+            .into_value(mrb))
     }
     fn visit_handle(self, id: u32) -> Result<Value, Error> {
         Ok(self.kobako.mint_handle(id))
     }
     fn visit_seq<A: SeqAccess>(self, mut seq: A) -> Result<Value, Error> {
         let mrb = self.kobako.mrb();
-        let array = self.made(mrb.ary_new_capa(cautious::<Value>(seq.size_hint())))?;
+        let array = self.record_error(mrb.ary_new_capa(cautious::<Value>(seq.size_hint())))?;
         while let Some(item) = seq.next_element_seed(self)? {
-            self.made(array.push(mrb, item))?;
+            self.record_error(array.push(mrb, item))?;
         }
         Ok(array.as_value())
     }
@@ -336,7 +340,7 @@ impl Visitor for MrbVisitor<'_> {
         let hash = mrb.hash_new();
         while let Some(key) = map.next_key_seed(self)? {
             let value = map.next_value_seed(self)?;
-            self.made(hash.aset(mrb, key, value))?;
+            self.record_error(hash.aset(mrb, key, value))?;
         }
         Ok(hash.as_value())
     }

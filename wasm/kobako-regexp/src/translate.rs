@@ -42,7 +42,7 @@ pub(crate) const FLAG_LETTERS: [(i64, char); 3] =
 pub(crate) fn flag_by_letter(letter: char) -> Option<i64> {
     FLAG_LETTERS
         .iter()
-        .find(|&&(_, named)| named == letter)
+        .find(|&&(_, entry)| entry == letter)
         .map(|&(bit, _)| bit)
 }
 
@@ -55,7 +55,7 @@ pub(crate) fn parse_flag_string(flags: &str) -> Option<i64> {
 }
 
 /// A source as the engine's pattern.
-pub(crate) struct Translated {
+pub(crate) struct Translation {
     /// Matches wherever MRI does. With an `exact` beside it, its `^` may also
     /// match after a final newline, where MRI's does not.
     pub(crate) pattern: String,
@@ -69,10 +69,10 @@ pub(crate) struct Translated {
 /// Where the source keeps the linear matching, that searches first: what it
 /// does not find, MRI does not either. Where the source gives it up itself,
 /// the exact pattern is the only one.
-pub(crate) fn pattern(source: &str, options: i64) -> Result<Translated, String> {
+pub(crate) fn pattern(source: &str, options: i64) -> Result<Translation, String> {
     let linear = write_pattern(source, options, None)?;
     if !linear.bare_line_starts.contains(&true) {
-        return Ok(Translated {
+        return Ok(Translation {
             pattern: linear.text,
             exact: None,
         });
@@ -80,12 +80,12 @@ pub(crate) fn pattern(source: &str, options: i64) -> Result<Translated, String> 
     let exact = write_pattern(source, options, Some(&linear.bare_line_starts))?.text;
     Ok(
         if gives_up_linear_matching(source, options & EXTENDED != 0) {
-            Translated {
+            Translation {
                 pattern: exact,
                 exact: None,
             }
         } else {
-            Translated {
+            Translation {
                 pattern: linear.text,
                 exact: Some(exact),
             }
@@ -120,8 +120,8 @@ fn gives_up_linear_matching(source: &str, extended: bool) -> bool {
     })
 }
 
-/// A source written once, and where it may differ from MRI.
-struct Written {
+/// A source rewritten once, and where it may differ from MRI.
+struct Rewrite {
     text: String,
     /// For each `^` in turn, whether it may match with no text after it, as
     /// one after a final newline would.
@@ -136,7 +136,7 @@ fn write_pattern(
     source: &str,
     options: i64,
     bare_line_starts: Option<&[bool]>,
-) -> Result<Written, String> {
+) -> Result<Rewrite, String> {
     let mut out = String::with_capacity(source.len() + 8);
     out.push_str("(?m");
     if options & IGNORECASE != 0 {
@@ -183,7 +183,7 @@ fn collect_names(source: &str, extended: bool) -> Vec<(&str, Vec<usize>)> {
             continue;
         };
         number += 1;
-        match names.iter_mut().find(|(existing, _)| *existing == name) {
+        match names.iter_mut().find(|(entry, _)| *entry == name) {
             Some((_, numbers)) => numbers.push(number),
             None => names.push((name, vec![number])),
         }
@@ -310,7 +310,7 @@ struct Rewriter<'n, 's> {
     has_calls: bool,
     /// For exact text, whether each `^` may match with no text after it.
     exact: Option<&'n [bool]>,
-    /// What the text turned out to be, as `Written` tells it.
+    /// What the text turned out to be, as `Rewrite` tells it.
     bare_line_starts: Vec<bool>,
     out: String,
     /// The source itself comes first, so this is never empty.
@@ -353,10 +353,10 @@ struct FoldedClass {
     /// Where it starts in `out`.
     start: usize,
     /// The characters and ranges written inside it, nested classes' included.
-    written: String,
+    members: String,
     /// Where in it, from its start, each part was written that MRI folds
     /// within ASCII alone.
-    ascii_folded: Vec<Range<usize>>,
+    ascii_fold_ranges: Vec<Range<usize>>,
 }
 
 impl<'n, 's> Rewriter<'n, 's> {
@@ -389,16 +389,16 @@ impl<'n, 's> Rewriter<'n, 's> {
         }
     }
 
-    fn finish(mut self) -> Result<Written, String> {
+    fn finish(mut self) -> Result<Rewrite, String> {
         self.close_literal_run(false)?;
         self.settle_unit();
-        let owed = self.groups.iter().map(|group| group.owed_closes).sum();
-        self.out.push_str(&")".repeat(owed));
+        let close_count = self.groups.iter().map(|group| group.owed_closes).sum();
+        self.out.push_str(&")".repeat(close_count));
         // A called group is read where other text follows it, or none.
         if self.has_calls {
             self.bare_line_starts.fill(true);
         }
-        Ok(Written {
+        Ok(Rewrite {
             text: self.out,
             bare_line_starts: self.bare_line_starts,
         })
@@ -433,7 +433,7 @@ impl<'n, 's> Rewriter<'n, 's> {
         let may_be_empty = piece.may_be_empty();
         let role = self.push_piece(piece)?;
         if let Some(class) = self.folded_class.as_mut().filter(|_| writes_in_class) {
-            class.written.push_str(&self.out[start..]);
+            class.members.push_str(&self.out[start..]);
         }
         if closes_class {
             self.close_folded_class()?;
@@ -486,7 +486,7 @@ impl<'n, 's> Rewriter<'n, 's> {
                 } else {
                     None
                 };
-                let owed = group.as_ref().map_or(0, |group| group.owed_closes);
+                let close_count = group.as_ref().map_or(0, |group| group.owed_closes);
                 self.unit_is_look_around = group.as_ref().is_some_and(|group| {
                     group.kind == GroupKind::LookAround || holds_one_look_around
                 });
@@ -496,7 +496,7 @@ impl<'n, 's> Rewriter<'n, 's> {
                 }) {
                     self.out.push('|');
                 }
-                self.out.push_str(&")".repeat(owed + 1));
+                self.out.push_str(&")".repeat(close_count + 1));
                 if let Some(group) = &group {
                     self.unit_may_be_empty = group.whole_may_be_empty();
                 }
@@ -724,7 +724,7 @@ impl<'n, 's> Rewriter<'n, 's> {
             // The engine has no condition by name, and MRI asks a shared name's
             // first group alone.
             Piece::NamedCondition { text, name } => {
-                match self.names.iter().find(|(existing, _)| *existing == name) {
+                match self.names.iter().find(|(entry, _)| *entry == name) {
                     Some((_, numbers)) => {
                         self.out.push_str("(?(");
                         self.out.push_str(&numbers[0].to_string());
@@ -783,11 +783,9 @@ impl<'n, 's> Rewriter<'n, 's> {
                 Role::Unit
             }
             Piece::NamedReference {
-                kind: 'k',
-                name: leveled,
-                ..
-            } if split_level(leveled).is_some() => {
-                let (name, level) = split_level(leveled).expect("the guard split it");
+                kind: 'k', name, ..
+            } if split_level(name).is_some() => {
+                let (name, level) = split_level(name).expect("the guard split it");
                 self.push_leveled_reference(name, level)?;
                 Role::Unit
             }
@@ -865,7 +863,7 @@ impl<'n, 's> Rewriter<'n, 's> {
             self.out.push(')');
         } else if let Some(class) = self.folded_class.as_mut() {
             class
-                .ascii_folded
+                .ascii_fold_ranges
                 .push(start - class.start..self.out.len() - class.start);
         }
     }
@@ -976,7 +974,7 @@ impl<'n, 's> Rewriter<'n, 's> {
             return Ok(());
         };
         let text = self.out.split_off(class.start);
-        let set = FoldedSet::read(&text, &class.written, &class.ascii_folded)?;
+        let set = FoldedSet::read(&text, &class.members, &class.ascii_fold_ranges)?;
         self.out.push_str(&set.write());
         let folds = fold::class_folds(|c| set.writes(c));
         if !folds.is_empty() {
@@ -1050,7 +1048,7 @@ fn push_options(letters: &str, out: &mut String) {
 fn find_shared_numbers<'n>(names: &'n [(&str, Vec<usize>)], name: &str) -> Option<&'n [usize]> {
     names
         .iter()
-        .find(|(existing, numbers)| *existing == name && numbers.len() > 1)
+        .find(|(entry, numbers)| *entry == name && numbers.len() > 1)
         .map(|(_, numbers)| numbers.as_slice())
 }
 
@@ -1149,8 +1147,8 @@ mod tests {
     #[test]
     fn an_exact_pattern_stands_beside_one_the_linear_matcher_takes() {
         let exact = |source: &str| {
-            let translated = pattern(source, 0).expect("the pattern is not refused");
-            (translated.pattern, translated.exact)
+            let translation = pattern(source, 0).expect("the pattern is not refused");
+            (translation.pattern, translation.exact)
         };
         let line_start = r"^(?:(?!\z)|\A)";
         assert_eq!(

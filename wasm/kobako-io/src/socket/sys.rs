@@ -88,8 +88,9 @@ unsafe extern "C" {
     fn fcntl(fd: c_int, cmd: c_int, ...) -> c_int;
 }
 
-/// `Ok` for a call answering 0 or more, else the failure its `errno` names.
-fn checked(answer: c_int) -> io::Result<()> {
+/// `Ok` for a call answering 0 or more, else the failure its `errno` names,
+/// as `std`'s own `cvt` converts one.
+fn cvt(answer: c_int) -> io::Result<()> {
     if answer < 0 {
         Err(io::Error::last_os_error())
     } else {
@@ -101,7 +102,7 @@ fn checked(answer: c_int) -> io::Result<()> {
 fn open(kind: c_int) -> io::Result<OwnedFd> {
     // SAFETY: `socket` takes plain integers.
     let fd = unsafe { socket(c_int::from(AF_INET), kind, 0) };
-    checked(fd)?;
+    cvt(fd)?;
     // SAFETY: `fd` is a descriptor `socket` just handed out, owned by no one else.
     Ok(unsafe { OwnedFd::from_raw_fd(fd) })
 }
@@ -120,7 +121,7 @@ pub(super) fn open_udp() -> io::Result<OwnedFd> {
 pub(super) fn bind(fd: RawFd, end: (Ipv4Addr, u16)) -> io::Result<()> {
     let addr = SockaddrIn::of(end);
     // SAFETY: `addr` lives across the call, which reads `SOCKADDR_IN_LEN` bytes.
-    checked(unsafe { bind_raw(fd, &raw const addr, SOCKADDR_IN_LEN) })
+    cvt(unsafe { bind_raw(fd, &raw const addr, SOCKADDR_IN_LEN) })
 }
 
 /// Connect `fd` to `end`; one that does not wait answers `EINPROGRESS` while
@@ -128,20 +129,20 @@ pub(super) fn bind(fd: RawFd, end: (Ipv4Addr, u16)) -> io::Result<()> {
 pub(super) fn connect(fd: RawFd, end: (Ipv4Addr, u16)) -> io::Result<()> {
     let addr = SockaddrIn::of(end);
     // SAFETY: `addr` lives across the call, which reads `SOCKADDR_IN_LEN` bytes.
-    checked(unsafe { connect_raw(fd, &raw const addr, SOCKADDR_IN_LEN) })
+    cvt(unsafe { connect_raw(fd, &raw const addr, SOCKADDR_IN_LEN) })
 }
 
 /// Whether a call on `fd` waits, as `O_NONBLOCK` sets it.
 pub(super) fn set_waiting(fd: RawFd, wait: Wait) -> io::Result<()> {
     // SAFETY: F_GETFL only reads the descriptor's flags.
     let flags = unsafe { fcntl(fd, F_GETFL) };
-    checked(flags)?;
+    cvt(flags)?;
     let flags = match wait {
         Wait::Blocking => flags & !O_NONBLOCK,
         Wait::DontWait => flags | O_NONBLOCK,
     };
     // SAFETY: F_SETFL takes the flags as an `int`.
-    checked(unsafe { fcntl(fd, F_SETFL, flags) })
+    cvt(unsafe { fcntl(fd, F_SETFL, flags) })
 }
 
 /// How a connect that went on ended, as `SO_ERROR` reads it.
@@ -197,7 +198,7 @@ pub(super) fn send(fd: RawFd, bytes: &[u8], wait: Wait) -> io::Result<usize> {
 /// Shut `fd`'s writing side, sending the FIN once what was written is sent.
 pub(super) fn shutdown_write(fd: RawFd) -> io::Result<()> {
     // SAFETY: `shutdown` takes plain integers.
-    checked(unsafe { shutdown(fd, SHUT_WR) })
+    cvt(unsafe { shutdown(fd, SHUT_WR) })
 }
 
 /// An end `answer` fills: `local` as `getsockname`, or the peer as
@@ -209,7 +210,7 @@ fn end_of(
     let mut addr = SockaddrIn::default();
     let mut len = SOCKADDR_IN_LEN;
     // SAFETY: `addr` holds `len` bytes, which the call writes within.
-    checked(unsafe { answer(fd, &raw mut addr, &raw mut len) })?;
+    cvt(unsafe { answer(fd, &raw mut addr, &raw mut len) })?;
     Ok(addr.end().unwrap_or((Ipv4Addr::UNSPECIFIED, 0)))
 }
 
@@ -236,7 +237,7 @@ fn option_at(fd: RawFd, level: c_int, name: c_int) -> io::Result<i32> {
     let mut value: c_int = 0;
     let mut len = INT_LEN;
     // SAFETY: `value` holds `len` bytes, which the call writes within.
-    checked(unsafe { getsockopt(fd, level, name, (&raw mut value).cast(), &raw mut len) })?;
+    cvt(unsafe { getsockopt(fd, level, name, (&raw mut value).cast(), &raw mut len) })?;
     Ok(value)
 }
 
@@ -248,5 +249,5 @@ pub(super) fn option(fd: RawFd, (level, name): (i32, i32)) -> io::Result<i32> {
 /// Set the option Linux numbers `(level, name)` on `fd` to `int`.
 pub(super) fn set_option(fd: RawFd, (level, name): (i32, i32), int: i32) -> io::Result<()> {
     // SAFETY: `int` holds `INT_LEN` bytes the call only reads.
-    checked(unsafe { setsockopt(fd, level_of(level), name, (&raw const int).cast(), INT_LEN) })
+    cvt(unsafe { setsockopt(fd, level_of(level), name, (&raw const int).cast(), INT_LEN) })
 }

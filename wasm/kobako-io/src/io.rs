@@ -362,7 +362,7 @@ fn io_write(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
                 };
                 // After an append wasi-libc holds "the end", read only when
                 // next asked, by when another writer may have moved it.
-                let _where_it_landed = crate::stream::position(fd);
+                let _position = crate::stream::position(fd);
                 if n == 0 {
                     break;
                 }
@@ -759,11 +759,11 @@ pub(crate) fn time_interval_of(mrb: &Mrb, sec: Value) -> Result<Option<Duration>
         };
     }
     let seconds = f64::try_convert(sec, mrb)?;
-    let out_of_range = |shown: &str| {
+    let out_of_range = |text: &str| {
         crate::errno::to_error(
             mrb,
             mrb.exception_range_error(),
-            &format!("{shown} out of Time range"),
+            &format!("{text} out of Time range"),
         )
     };
     if seconds.is_nan() {
@@ -798,9 +798,9 @@ pub(crate) fn is_closed(mrb: &Mrb, self_: Value) -> bool {
 /// Takes `self_`'s descriptor from the stream, as `close` does, or `None` for
 /// one that stands for none.
 pub(crate) fn release(mrb: &Mrb, self_: Value) -> Option<SharedFd> {
-    let mut released = None;
-    Stream::update(mrb, self_, |state| released = state.fd.take());
-    released
+    let mut fd = None;
+    Stream::update(mrb, self_, |state| fd = state.fd.take());
+    fd
 }
 
 /// The descriptor `self_` stands for, checked again where it reaches a

@@ -10,7 +10,7 @@
 
 mod convert;
 
-use convert::{ElementsVisitor, MrbVisitor, Raised};
+use convert::{ElementsVisitor, ErrorCell, MrbVisitor};
 
 use beni::{ForEach, FromValue, RArray, RHash, Symbol, Value};
 use kobako_codec::msgpack::{Decoder, Error, Visitor};
@@ -74,15 +74,15 @@ impl PayloadCodec for MsgpackCodec {
     }
 
     fn decode_yield_arguments(kobako: &Kobako, bytes: &[u8]) -> Result<Vec<Value>, CodecError> {
-        let raised = Raised::default();
-        let elements = ElementsVisitor(MrbVisitor::new(kobako, &raised));
-        read_sole(bytes, elements).map_err(|_| raised.into_codec_error())
+        let error = ErrorCell::default();
+        let elements = ElementsVisitor(MrbVisitor::new(kobako, &error));
+        read_sole(bytes, elements).map_err(|_| error.into_codec_error())
     }
 }
 
 fn read_value(kobako: &Kobako, bytes: &[u8]) -> Result<Value, CodecError> {
-    let raised = Raised::default();
-    read_sole(bytes, MrbVisitor::new(kobako, &raised)).map_err(|_| raised.into_codec_error())
+    let error = ErrorCell::default();
+    read_sole(bytes, MrbVisitor::new(kobako, &error)).map_err(|_| error.into_codec_error())
 }
 
 /// Read a payload's one value as `visitor` makes it, refusing any bytes

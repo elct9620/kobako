@@ -14,7 +14,7 @@
 //! the `upcall` import so the demux logic tests without a real wasm
 //! runtime.
 
-use crate::abi::framed;
+use crate::abi::expect_message;
 #[cfg(target_arch = "wasm32")]
 use crate::abi::{take_list, upcall};
 use kobako_transport::envelope::{self, CallMessage, CallReply, SpanEntry, SpanExit, Upcall};
@@ -155,7 +155,10 @@ pub fn enter_span(label: &str) -> Option<u32> {
     if !SERVES_SPANS.get() {
         return None;
     }
-    let reply = host_call(&framed(Upcall::SpanEntry(SpanEntry { label }).encode())).ok()?;
+    let reply = host_call(&expect_message(
+        Upcall::SpanEntry(SpanEntry { label }).encode(),
+    ))
+    .ok()?;
     match CallReply::decode(&reply).ok()? {
         CallReply::Ok(body) => Some(u32::from_be_bytes(body.try_into().ok()?)),
         CallReply::Unsupported(_) => {
@@ -169,7 +172,7 @@ pub fn enter_span(label: &str) -> Option<u32> {
 /// Close the span `exit` names. Its answer carries nothing, so a span the
 /// host could not close leaves the guest as it was.
 pub fn exit_span(exit: SpanExit<'_>) {
-    let _ = host_call(&framed(Upcall::SpanExit(exit).encode()));
+    let _ = host_call(&expect_message(Upcall::SpanExit(exit).encode()));
 }
 
 // ---------------------------------------------------------------------

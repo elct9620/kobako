@@ -62,12 +62,12 @@ pub(super) fn snippet_constants(kobako: &Kobako, bind_paths: &[String]) -> Vec<S
     let boot = BOOT_CONSTANTS
         .as_ref()
         .expect("boot constants recorded by boot_vm alongside the VM");
-    let mut installed: HashSet<&str> = boot.iter().map(String::as_str).collect();
-    installed.extend(bind_paths.iter().filter_map(|path| path.split("::").next()));
+    let mut name_set: HashSet<&str> = boot.iter().map(String::as_str).collect();
+    name_set.extend(bind_paths.iter().filter_map(|path| path.split("::").next()));
 
     kobako
         .top_level_constants()
         .into_iter()
-        .filter(|name| !installed.contains(name.as_str()))
+        .filter(|name| !name_set.contains(name.as_str()))
         .collect()
 }

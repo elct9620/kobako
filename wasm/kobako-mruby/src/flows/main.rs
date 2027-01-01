@@ -63,7 +63,7 @@ fn parse(args: Vec<String>) -> Result<Program, Refusal> {
             "-e" => rest
                 .next()
                 .ok_or_else(|| Refusal::new("no code specified for -e (RuntimeError)", 1))?,
-            joined if joined.starts_with("-e") => joined[2..].to_owned(),
+            arg if arg.starts_with("-e") => arg[2..].to_owned(),
             switch => {
                 return Err(Refusal::new(
                     format!("invalid option {switch} (RuntimeError)"),
@@ -176,12 +176,12 @@ fn run_process<G: crate::MrbGuest>(
 fn is_allocation_failure(mrb: &beni::Mrb, err: &beni::Error) -> bool {
     use beni::sys::AsRawValue;
 
-    let beni::Error::Exception(raised) = err else {
+    let beni::Error::Exception(exc) = err else {
         return false;
     };
     // SAFETY: a raised exception is an object, and `nomem_err` is the
     // state's own, read while the state lives.
-    unsafe { beni::sys::mrb_obj_ptr_func(raised.as_raw()) == (*mrb.as_ptr()).nomem_err }
+    unsafe { beni::sys::mrb_obj_ptr_func(exc.as_raw()) == (*mrb.as_ptr()).nomem_err }
 }
 
 /// The `SystemExit` that escaped the program, which ends it with its status
@@ -191,8 +191,8 @@ fn exit_of(mrb: &beni::Mrb, err: &beni::Error) -> Option<beni::Exception> {
 
     let system_exit = mrb.exc_get(c"SystemExit").ok()?;
     match err {
-        beni::Error::Exception(raised) if err.is_kind_of(mrb, system_exit) => {
-            beni::Exception::from_value(*raised)
+        beni::Error::Exception(exc) if err.is_kind_of(mrb, system_exit) => {
+            beni::Exception::from_value(*exc)
         }
         _ => None,
     }

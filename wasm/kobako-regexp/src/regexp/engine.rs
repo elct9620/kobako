@@ -5,7 +5,7 @@ use std::sync::OnceLock;
 
 use fancy_regex::{Captures, Error, Regex, RegexBuilder};
 
-use crate::translate::Translated;
+use crate::translate::Translation;
 
 /// Fancy-mode backtracking ceiling. A pattern that exceeds it fails with
 /// `RegexpError` instead of burning the invocation's wall-clock budget;
@@ -27,10 +27,10 @@ pub(crate) struct Engine {
 }
 
 impl Engine {
-    pub(super) fn compile(translated: Translated) -> Result<Self, Error> {
+    pub(super) fn compile(translation: Translation) -> Result<Self, Error> {
         Ok(Self {
-            regex: compile(&translated.pattern)?,
-            exact: translated.exact.map(|exact| (exact, OnceLock::new())),
+            regex: compile(&translation.pattern)?,
+            exact: translation.exact.map(|exact| (exact, OnceLock::new())),
         })
     }
 
@@ -52,7 +52,7 @@ impl Engine {
         match self.exact_for(subject, &span)? {
             Some(exact) => match exact.captures_from_pos(subject, span.start) {
                 Err(Error::RuntimeError(_)) => Ok(captures),
-                settled => settled,
+                result => result,
             },
             None => Ok(captures),
         }
@@ -66,7 +66,7 @@ impl Engine {
         match self.exact_for(subject, &mat.range())? {
             Some(exact) => match exact.find_from_pos(subject, mat.start()) {
                 Err(Error::RuntimeError(_)) => Ok(true),
-                settled => Ok(settled?.is_some()),
+                result => Ok(result?.is_some()),
             },
             None => Ok(true),
         }
@@ -76,18 +76,18 @@ impl Engine {
     /// match over `span` may rest on a `^` after the final newline, as only
     /// one reaching past that newline can.
     fn exact_for(&self, subject: &str, span: &Range<usize>) -> Result<Option<&Regex>, Error> {
-        let Some((exact, compiled)) = &self.exact else {
+        let Some((exact, cell)) = &self.exact else {
             return Ok(None);
         };
         let ends_after_final_newline = span.end == subject.len() && subject.ends_with('\n');
         if !ends_after_final_newline || span.len() > MAX_EXACT_SPAN {
             return Ok(None);
         }
-        if let Some(regex) = compiled.get() {
+        if let Some(regex) = cell.get() {
             return Ok(Some(regex));
         }
         let regex = compile(exact)?;
-        Ok(Some(compiled.get_or_init(|| regex)))
+        Ok(Some(cell.get_or_init(|| regex)))
     }
 }
 

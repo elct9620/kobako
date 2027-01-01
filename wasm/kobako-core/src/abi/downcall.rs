@@ -5,7 +5,7 @@ use kobako_transport::envelope::{
     CompileReply, Downcall, EncodeError, OkMessage, Outcome, Preamble, TRANSPORT_ERROR, Unsupported,
 };
 
-use super::framed;
+use super::expect_message;
 use crate::{Guest, preamble, sandbox_panic};
 
 /// Answer one downcall request as the encoded message the host reads.
@@ -15,7 +15,7 @@ use crate::{Guest, preamble, sandbox_panic};
 /// not frame answers with the Panic of a guest that could not read its
 /// invocation, in wording apart from every refusal of its arguments.
 pub fn handle<G: Guest>(request: &[u8]) -> Vec<u8> {
-    framed(match Downcall::decode(request) {
+    expect_message(match Downcall::decode(request) {
         Ok(Downcall::Eval(source)) => invoke(|preamble| G::eval(preamble, source)),
         Ok(Downcall::Run(run)) => invoke(|preamble| G::run(preamble, run)),
         Ok(Downcall::Yield { frame, args }) => G::yield_to_block(frame, args).encode(),

@@ -169,26 +169,26 @@ impl Components {
 /// makes the path and query opaque.
 fn split(mrb: &Mrb, uri: Value) -> Result<Components, Error> {
     let Some(string) = check_string_type(mrb, uri)? else {
-        let shown = inspect_of(mrb, uri)?;
+        let text = inspect_of(mrb, uri)?;
         return Err(uri_error(
             mrb,
             c"InvalidURIError",
-            &format!("bad URI (is not URI?): {shown}"),
+            &format!("bad URI (is not URI?): {text}"),
         ));
     };
     let bytes = bytes_of(mrb, string);
     if !bytes.is_ascii() {
-        let dumped = RString::try_convert(send(mrb, string.as_value(), c"dump", ())?, mrb)?;
-        let message = format!("URI must be ascii only {}", dumped.to_string(mrb)?);
+        let text = RString::try_convert(send(mrb, string.as_value(), c"dump", ())?, mrb)?;
+        let message = format!("URI must be ascii only {}", text.to_string(mrb)?);
         return Err(uri_error(mrb, c"InvalidURIError", &message));
     }
     let whole = String::from_utf8(bytes).expect("ASCII is UTF-8");
     let bad = || {
-        let shown = inspect_of(mrb, string.as_value())?;
+        let text = inspect_of(mrb, string.as_value())?;
         Err(uri_error(
             mrb,
             c"InvalidURIError",
-            &format!("bad URI (is not URI?): {shown}"),
+            &format!("bad URI (is not URI?): {text}"),
         ))
     };
     let (rest, fragment) = match whole.split_once('#') {
@@ -199,11 +199,11 @@ fn split(mrb: &Mrb, uri: Value) -> Result<Components, Error> {
         Some((hierarchy, query)) => (hierarchy, Some(query)),
         None => (rest, None),
     };
-    let checked = match fragment {
+    let text = match fragment {
         Some(fragment) => format!("{hierarchy}#{fragment}"),
         None => hierarchy.to_string(),
     };
-    let Ok(reference) = UriReferenceStr::new(&checked) else {
+    let Ok(reference) = UriReferenceStr::new(&text) else {
         return bad();
     };
     let scheme = reference.scheme_str().map(str::to_string);
@@ -276,11 +276,11 @@ fn parser_parse(mrb: &Mrb, self_: Value, uri: Value) -> Result<Value, Error> {
 /// `join(*uris)`: the first as a URI, each later one merged onto it.
 fn parser_join(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
     let first = args.first().copied().unwrap_or(qnil().as_value());
-    let mut joined = send(mrb, self_, c"convert_to_uri", [first])?;
+    let mut result = send(mrb, self_, c"convert_to_uri", [first])?;
     for uri in args.iter().skip(1) {
-        joined = send(mrb, joined, c"merge", [*uri])?;
+        result = send(mrb, result, c"merge", [*uri])?;
     }
-    Ok(joined)
+    Ok(result)
 }
 
 /// A URI as itself, a String parsed, anything else refused.
@@ -330,8 +330,8 @@ fn uri_for(mrb: &Mrb, _self: Value, args: &[Value]) -> Result<Value, Error> {
             {
                 Some(name) if name == "default" => default = options.aref(mrb, key)?,
                 _ => {
-                    let shown = inspect_of(mrb, key)?;
-                    return Err(argument_error(mrb, &format!("unknown keyword: {shown}")));
+                    let text = inspect_of(mrb, key)?;
+                    return Err(argument_error(mrb, &format!("unknown keyword: {text}")));
                 }
             }
         }
@@ -370,7 +370,7 @@ fn check_constant_name(mrb: &Mrb, name: &str) -> Result<(), Error> {
     if admitted {
         return Ok(());
     }
-    let escaped: String = name
+    let output: String = name
         .chars()
         .map(|c| match c {
             '.' => '\u{1C0}',
@@ -379,7 +379,7 @@ fn check_constant_name(mrb: &Mrb, name: &str) -> Result<(), Error> {
             c => c,
         })
         .collect();
-    let message = format!("wrong constant name {escaped}");
+    let message = format!("wrong constant name {output}");
     Err(to_error(mrb, mrb.exception_name_error(), &message))
 }
 
@@ -393,8 +393,8 @@ fn uri_register_scheme(
     class: Value,
 ) -> Result<Value, Error> {
     let Some(name) = scheme_name(mrb, scheme)? else {
-        let shown = String::from_utf8_lossy(&obj_as_bytes(mrb, scheme)?).into_owned();
-        let message = format!("invalid character as scheme - {shown}");
+        let text = String::from_utf8_lossy(&obj_as_bytes(mrb, scheme)?).into_owned();
+        let message = format!("invalid character as scheme - {text}");
         return Err(argument_error(mrb, &message));
     };
     check_constant_name(mrb, &name)?;
@@ -440,11 +440,8 @@ fn uri_decode_uri_component(mrb: &Mrb, _self: Value, args: &[Value]) -> Result<V
 pub(super) fn decode_component(mrb: &Mrb, component: Value, form: bool) -> Result<Value, Error> {
     let bytes = string_bytes_of(mrb, component)?;
     if invalid_escape_at(&bytes).is_some() {
-        let shown = String::from_utf8_lossy(&bytes);
-        return Err(argument_error(
-            mrb,
-            &format!("invalid %-encoding ({shown})"),
-        ));
+        let text = String::from_utf8_lossy(&bytes);
+        return Err(argument_error(mrb, &format!("invalid %-encoding ({text})")));
     }
     Ok(mrb.str_new(&unescape(&bytes, form))?.as_value())
 }
@@ -464,22 +461,22 @@ pub(super) fn is_escape(bytes: &[u8]) -> bool {
 
 /// `bytes` with each `%XX` decoded, and each `+` as a space for a form.
 fn unescape(bytes: &[u8], form: bool) -> Vec<u8> {
-    let mut decoded = Vec::with_capacity(bytes.len());
+    let mut output = Vec::with_capacity(bytes.len());
     let mut at = 0;
     while at < bytes.len() {
         if is_escape(&bytes[at..]) {
             let hex = core::str::from_utf8(&bytes[at + 1..at + 3]).expect("hex digits are ASCII");
-            decoded.push(u8::from_str_radix(hex, 16).expect("two hex digits"));
+            output.push(u8::from_str_radix(hex, 16).expect("two hex digits"));
             at += 3;
             continue;
         }
-        decoded.push(match bytes[at] {
+        output.push(match bytes[at] {
             b'+' if form => b' ',
             byte => byte,
         });
         at += 1;
     }
-    decoded
+    output
 }
 
 /// One component as CRuby's `encode_www_form_component` and
@@ -563,8 +560,8 @@ fn uri_decode_www_form(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value,
                 Some("isindex") => isindex = value.to_bool(),
                 Some("use__charset_") => {}
                 _ => {
-                    let shown = inspect_of(mrb, key)?;
-                    return Err(argument_error(mrb, &format!("unknown keyword: {shown}")));
+                    let text = inspect_of(mrb, key)?;
+                    return Err(argument_error(mrb, &format!("unknown keyword: {text}")));
                 }
             }
         }
@@ -589,8 +586,8 @@ fn uri_decode_www_form(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value,
             isindex = false;
         }
         let pair = [
-            scrubbed(mrb, &unescape(name, true))?,
-            scrubbed(mrb, &unescape(value.unwrap_or(b""), true))?,
+            scrub(mrb, &unescape(name, true))?,
+            scrub(mrb, &unescape(value.unwrap_or(b""), true))?,
         ];
         pairs.push(mrb, mrb.ary_new_from_values(&pair)?)?;
     }
@@ -628,7 +625,7 @@ fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
 
 /// `bytes` as a String, each invalid UTF-8 sequence replaced by U+FFFD, as
 /// CRuby's `scrub!` replaces it.
-fn scrubbed(mrb: &Mrb, bytes: &[u8]) -> Result<Value, Error> {
+fn scrub(mrb: &Mrb, bytes: &[u8]) -> Result<Value, Error> {
     String::from_utf8_lossy(bytes).as_ref().try_into_value(mrb)
 }
 

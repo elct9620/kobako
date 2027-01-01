@@ -111,20 +111,24 @@ pub(super) fn init(mrb: &Mrb, uri: RModule) -> Result<RClass, Error> {
         generic.define_method(mrb, name, func)?;
     }
     // What `initialize` and `merge` send, protected as CRuby's are.
-    let protected = [
-        "set_scheme",
-        "set_userinfo",
-        "set_user",
-        "set_password",
-        "set_host",
-        "set_authority",
-        "set_port",
-        "set_registry",
-        "set_path",
-        "set_opaque",
-        "component_ary",
-    ];
-    restrict(mrb, generic, c"protected", &protected)?;
+    restrict(
+        mrb,
+        generic,
+        c"protected",
+        &[
+            "set_scheme",
+            "set_userinfo",
+            "set_user",
+            "set_password",
+            "set_host",
+            "set_authority",
+            "set_port",
+            "set_registry",
+            "set_path",
+            "set_opaque",
+            "component_ary",
+        ],
+    )?;
     // What each setter checks first, private as CRuby's are.
     let private = [
         "check_scheme",
@@ -168,7 +172,7 @@ pub(super) fn frozen_symbols(mrb: &Mrb, names: &[&str]) -> Result<Value, Error> 
 }
 
 /// `value` as `#{value}` interpolates it.
-pub(super) fn shown(mrb: &Mrb, value: Value) -> Result<String, Error> {
+pub(super) fn to_s_of(mrb: &Mrb, value: Value) -> Result<String, Error> {
     RString::try_convert(send(mrb, value, c"to_s", ())?, mrb)?.to_string(mrb)
 }
 
@@ -202,12 +206,12 @@ fn s_component(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
 
 /// `build(args)`: a URI of this class from the nine components as an Array or
 /// a Hash, each checked as its setter checks it.
-pub(super) fn s_build(mrb: &Mrb, self_: Value, given: Value) -> Result<Value, Error> {
+pub(super) fn s_build(mrb: &Mrb, self_: Value, args: Value) -> Result<Value, Error> {
     let mut components: Vec<Value> = if let Some(array) =
-        RArray::from_value(given).filter(|array| array.len() == COMPONENT.len())
+        RArray::from_value(args).filter(|array| array.len() == COMPONENT.len())
     {
         array.iter(mrb).collect::<Vec<_>>()
-    } else if let Some(hash) = RHash::from_value(given) {
+    } else if let Some(hash) = RHash::from_value(args) {
         let mut components = Vec::with_capacity(COMPONENT.len());
         for name in COMPONENT {
             let key = Symbol::new(mrb, name)?.as_value();
@@ -234,8 +238,8 @@ pub(super) fn s_build(mrb: &Mrb, self_: Value, given: Value) -> Result<Value, Er
 
 /// `build2(args)`: `build`, and once a component is refused, `build` again
 /// with each String escaped as CRuby's RFC 2396 parser escapes it.
-fn s_build2(mrb: &Mrb, self_: Value, given: Value) -> Result<Value, Error> {
-    let error = match send(mrb, self_, c"build", [given]) {
+fn s_build2(mrb: &Mrb, self_: Value, args: Value) -> Result<Value, Error> {
+    let error = match send(mrb, self_, c"build", [args]) {
         Ok(uri) => return Ok(uri),
         Err(error) => error,
     };
@@ -243,10 +247,10 @@ fn s_build2(mrb: &Mrb, self_: Value, given: Value) -> Result<Value, Error> {
     if !error.is_kind_of(mrb, error_class) {
         return Err(error);
     }
-    if let Some(array) = RArray::from_value(given) {
-        let escaped = mrb.ary_new();
+    if let Some(array) = RArray::from_value(args) {
+        let args = mrb.ary_new();
         for value in array.iter(mrb).collect::<Vec<_>>() {
-            escaped.push(
+            args.push(
                 mrb,
                 match RString::from_value(value) {
                     Some(string) => escape_rfc2396(&bytes_of(mrb, string)).try_into_value(mrb)?,
@@ -254,10 +258,10 @@ fn s_build2(mrb: &Mrb, self_: Value, given: Value) -> Result<Value, Error> {
                 },
             )?;
         }
-        return send(mrb, self_, c"build", [escaped.as_value()]);
+        return send(mrb, self_, c"build", [args.as_value()]);
     }
-    if let Some(hash) = RHash::from_value(given) {
-        let escaped = mrb.hash_new();
+    if let Some(hash) = RHash::from_value(args) {
+        let args = mrb.hash_new();
         for key in hash.keys(mrb)?.iter(mrb).collect::<Vec<_>>() {
             let value: Value = hash.aref(mrb, key)?;
             let value = if value.to_bool() {
@@ -265,9 +269,9 @@ fn s_build2(mrb: &Mrb, self_: Value, given: Value) -> Result<Value, Error> {
             } else {
                 value
             };
-            escaped.aset(mrb, key, value)?;
+            args.aset(mrb, key, value)?;
         }
-        return send(mrb, self_, c"build", [escaped.as_value()]);
+        return send(mrb, self_, c"build", [args.as_value()]);
     }
     Ok(qnil().as_value())
 }
@@ -275,7 +279,7 @@ fn s_build2(mrb: &Mrb, self_: Value, given: Value) -> Result<Value, Error> {
 /// `bytes` with each byte RFC 2396 leaves unreserved or reserved kept and
 /// every other as `%XX`, as CRuby's `RFC2396_PARSER.escape` writes it.
 fn escape_rfc2396(bytes: &[u8]) -> String {
-    let mut escaped = String::with_capacity(bytes.len());
+    let mut output = String::with_capacity(bytes.len());
     for &byte in bytes {
         match byte {
             b'a'..=b'z'
@@ -301,13 +305,13 @@ fn escape_rfc2396(bytes: &[u8]) -> String {
             | b'$'
             | b','
             | b'['
-            | b']' => escaped.push(char::from(byte)),
+            | b']' => output.push(char::from(byte)),
             _ => {
-                let _ = write!(escaped, "%{byte:02X}");
+                let _ = write!(output, "%{byte:02X}");
             }
         }
     }
-    escaped
+    output
 }
 
 /// `initialize(scheme, userinfo, host, port, registry, path, opaque, query,
@@ -376,8 +380,8 @@ pub(super) fn initialize(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Valu
         send(mrb, self_, setter, [value])?;
     }
     if registry.to_bool() {
-        let scheme = shown(mrb, ivar_get(mrb, self_, c"@scheme")?)?;
-        let registry = shown(mrb, registry)?;
+        let scheme = to_s_of(mrb, ivar_get(mrb, self_, c"@scheme")?)?;
+        let registry = to_s_of(mrb, registry)?;
         let message = format!(
             "the scheme {scheme} does not accept registry part: {registry} (or bad hostname?)"
         );
@@ -608,14 +612,14 @@ fn authority(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
 }
 
 fn decoded_user(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
-    decoded(mrb, ivar_get(mrb, self_, c"@user")?)
+    decode_optional(mrb, ivar_get(mrb, self_, c"@user")?)
 }
 
 fn decoded_password(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
-    decoded(mrb, ivar_get(mrb, self_, c"@password")?)
+    decode_optional(mrb, ivar_get(mrb, self_, c"@password")?)
 }
 
-fn decoded(mrb: &Mrb, component: Value) -> Result<Value, Error> {
+fn decode_optional(mrb: &Mrb, component: Value) -> Result<Value, Error> {
     if component.to_bool() {
         super::decode_component(mrb, component, false)
     } else {
@@ -718,8 +722,8 @@ fn check_port(mrb: &Mrb, self_: Value, port: Value) -> Result<Value, Error> {
     }
     if Integer::from_value(port).is_none() && !is_port(&string_value_of(mrb, port)?.to_string(mrb)?)
     {
-        let shown = inspect_of(mrb, port)?;
-        let message = format!("bad component(expected port component): {shown}");
+        let text = inspect_of(mrb, port)?;
+        let message = format!("bad component(expected port component): {text}");
         return Err(uri_error(mrb, c"InvalidComponentError", &message));
     }
     Ok(true.into_value(mrb))
@@ -842,7 +846,7 @@ fn assign_query(mrb: &Mrb, self_: Value, query: Value) -> Result<Value, Error> {
             "query conflicts with opaque",
         ));
     }
-    let bytes = stripped(mrb, query)?;
+    let bytes = strip_line_breaks(mrb, query)?;
     let bad = (0..bytes.len()).find(|&at| {
         bytes[at] == b'%'
             && bytes.len() >= at + 3
@@ -854,17 +858,17 @@ fn assign_query(mrb: &Mrb, self_: Value, query: Value) -> Result<Value, Error> {
         let message = format!("invalid percent escape: {escape}");
         return Err(uri_error(mrb, c"InvalidURIError", &message));
     }
-    let escaped = escape_except(
+    let value = escape_except(
         &bytes,
         |byte| matches!(byte, b'!' | b'$'..=b'&' | b'('..=b';' | b'=' | b'?'..=b'_' | b'a'..=b'~'),
     )
     .try_into_value(mrb)?;
-    ivar_set(mrb, self_, c"@query", escaped)?;
+    ivar_set(mrb, self_, c"@query", value)?;
     Ok(query)
 }
 
 /// `value`'s bytes through `to_str`, tabs and line breaks dropped.
-fn stripped(mrb: &Mrb, value: Value) -> Result<Vec<u8>, Error> {
+fn strip_line_breaks(mrb: &Mrb, value: Value) -> Result<Vec<u8>, Error> {
     let mut bytes = string_bytes_of(mrb, value)?;
     bytes.retain(|byte| !matches!(byte, b'\t' | b'\r' | b'\n'));
     Ok(bytes)
@@ -873,22 +877,22 @@ fn stripped(mrb: &Mrb, value: Value) -> Result<Vec<u8>, Error> {
 /// `bytes` with each `%XX` and each byte `keeps` takes kept, every other as
 /// `%XX`.
 fn escape_except(bytes: &[u8], keeps: impl Fn(u8) -> bool) -> String {
-    let mut escaped = String::with_capacity(bytes.len());
+    let mut output = String::with_capacity(bytes.len());
     let mut at = 0;
     while at < bytes.len() {
         if is_escape(&bytes[at..]) {
-            escaped.push_str(core::str::from_utf8(&bytes[at..at + 3]).expect("ASCII"));
+            output.push_str(core::str::from_utf8(&bytes[at..at + 3]).expect("ASCII"));
             at += 3;
             continue;
         }
         if keeps(bytes[at]) {
-            escaped.push(char::from(bytes[at]));
+            output.push(char::from(bytes[at]));
         } else {
-            let _ = write!(escaped, "%{:02X}", bytes[at]);
+            let _ = write!(output, "%{:02X}", bytes[at]);
         }
         at += 1;
     }
-    escaped
+    output
 }
 
 fn opaque(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
@@ -908,8 +912,8 @@ fn check_opaque(mrb: &Mrb, self_: Value, opaque: Value) -> Result<Value, Error> 
     let bytes = string_bytes_of(mrb, opaque)?;
     // `\A(?:[^/].*)?\z`: any first character but `/`, then no line break.
     if bytes.first() == Some(&b'/') || bytes.iter().skip(1).any(|&byte| byte == b'\n') {
-        let shown = String::from_utf8_lossy(&bytes);
-        let message = format!("bad component(expected opaque component): {shown}");
+        let text = String::from_utf8_lossy(&bytes);
+        let message = format!("bad component(expected opaque component): {text}");
         return Err(uri_error(mrb, c"InvalidComponentError", &message));
     }
     Ok(true.into_value(mrb))
@@ -937,10 +941,9 @@ fn assign_fragment(mrb: &Mrb, self_: Value, fragment: Value) -> Result<Value, Er
         ivar_set(mrb, self_, c"@fragment", fragment)?;
         return Ok(fragment);
     }
-    let bytes = stripped(mrb, fragment)?;
-    let escaped =
-        escape_except(&bytes, |byte| (b'!'..=b'~').contains(&byte)).try_into_value(mrb)?;
-    ivar_set(mrb, self_, c"@fragment", escaped)?;
+    let bytes = strip_line_breaks(mrb, fragment)?;
+    let value = escape_except(&bytes, |byte| (b'!'..=b'~').contains(&byte)).try_into_value(mrb)?;
+    ivar_set(mrb, self_, c"@fragment", value)?;
     Ok(fragment)
 }
 
@@ -1054,11 +1057,11 @@ pub(super) fn merge(mrb: &Mrb, self_: Value, oth: Value) -> Result<Value, Error>
         send(mrb, base, c"set_authority", parts.as_slice())?;
         send(mrb, base, c"set_path", [rel_path])?;
     } else if base_path.to_bool() && rel_path.to_bool() {
-        let merged = merge_path(
+        let path = merge_path(
             &string_value_of(mrb, base_path)?.to_string(mrb)?,
             &string_value_of(mrb, rel_path)?.to_string(mrb)?,
         );
-        send(mrb, base, c"set_path", [merged.try_into_value(mrb)?])?;
+        send(mrb, base, c"set_path", [path.try_into_value(mrb)?])?;
     }
     if rel_query.to_bool() {
         send(mrb, base, c"query=", [rel_query])?;
@@ -1071,11 +1074,11 @@ pub(super) fn merge(mrb: &Mrb, self_: Value, oth: Value) -> Result<Value, Error>
 
 /// `merge!(oth)`: `self` replaced by the merge, `nil` when nothing changed.
 fn merge_bang(mrb: &Mrb, self_: Value, oth: Value) -> Result<Value, Error> {
-    let merged = send(mrb, self_, c"merge", [oth])?;
-    if same(mrb, self_, merged)? {
+    let uri = send(mrb, self_, c"merge", [oth])?;
+    if same(mrb, self_, uri)? {
         return Ok(qnil().as_value());
     }
-    send(mrb, self_, c"replace!", [merged])?;
+    send(mrb, self_, c"replace!", [uri])?;
     Ok(self_)
 }
 
@@ -1083,7 +1086,7 @@ fn merge_bang(mrb: &Mrb, self_: Value, oth: Value) -> Result<Value, Error> {
 fn replace_bang(mrb: &Mrb, self_: Value, oth: Value) -> Result<Value, Error> {
     let class = self_.class(mrb).as_value();
     if !same(mrb, oth.class(mrb).as_value(), class)? {
-        let message = format!("expected {} object", shown(mrb, class)?);
+        let message = format!("expected {} object", to_s_of(mrb, class)?);
         return Err(argument_error(mrb, &message));
     }
     let names = RArray::try_convert(send(mrb, self_, c"component", ())?, mrb)?;
@@ -1154,14 +1157,14 @@ fn route_from(mrb: &Mrb, self_: Value, oth: Value) -> Result<Value, Error> {
     }
     let oth_path = string_value_of(mrb, send(mrb, oth, c"path", ())?)?.to_string(mrb)?;
     let path = string_value_of(mrb, send(mrb, self_, c"path", ())?)?.to_string(mrb)?;
-    let routed = route_from_path(&oth_path, &path);
+    let rel_path = route_from_path(&oth_path, &path);
     send(
         mrb,
         rel,
         c"set_path",
-        [routed.as_str().try_into_value(mrb)?],
+        [rel_path.as_str().try_into_value(mrb)?],
     )?;
-    if routed == "./" && send(mrb, self_, c"query", ())?.to_bool() {
+    if rel_path == "./" && send(mrb, self_, c"query", ())?.to_bool() {
         send(mrb, rel, c"set_path", [mrb.str_new_static(b"").as_value()])?;
     }
     Ok(rel)
@@ -1174,7 +1177,7 @@ fn route_from0(mrb: &Mrb, self_: Value, oth: Value) -> Result<(Value, Value), Er
     let oth = send(mrb, parser, c"convert_to_uri", [oth])?;
     for uri in [self_, oth] {
         if send(mrb, uri, c"relative?", ())?.to_bool() {
-            let message = format!("relative URI: {}", shown(mrb, uri)?);
+            let message = format!("relative URI: {}", to_s_of(mrb, uri)?);
             return Err(uri_error(mrb, c"BadURIError", &message));
         }
     }
@@ -1202,7 +1205,7 @@ fn route_from0(mrb: &Mrb, self_: Value, oth: Value) -> Result<(Value, Value), Er
         components.as_slice(),
     )?;
     let host_of = |uri: Value| -> Result<String, Error> {
-        Ok(shown(mrb, read(uri, c"host")?)?.to_ascii_lowercase())
+        Ok(to_s_of(mrb, read(uri, c"host")?)?.to_ascii_lowercase())
     };
     let differs = !same(mrb, read(rel, c"userinfo")?, read(oth, c"userinfo")?)?
         || host_of(rel)? != host_of(oth)?
@@ -1307,7 +1310,7 @@ pub(super) fn to_s(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
         let port = ivar_get(mrb, self_, c"@port")?;
         if port.to_bool() && !same(mrb, port, send(mrb, self_, c"default_port", ())?)? {
             uri.push(':');
-            uri.push_str(&shown(mrb, port)?);
+            uri.push_str(&to_s_of(mrb, port)?);
         }
         let path = text_of(mrb, ivar_get(mrb, self_, c"@path")?)?.unwrap_or_default();
         if (host.is_some() || port.to_bool()) && !path.is_empty() && !path.starts_with('/') {
@@ -1375,7 +1378,7 @@ fn select(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
     for name in args {
         if !send(mrb, names, c"include?", [*name])?.to_bool() {
             let class = self_.class(mrb).as_value();
-            let listed = send(
+            let components = send(
                 mrb,
                 send(mrb, class, c"component", ())?,
                 c"join",
@@ -1383,8 +1386,8 @@ fn select(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
             )?;
             let message = format!(
                 "expected of components of {} ({})",
-                shown(mrb, class)?,
-                shown(mrb, listed)?
+                to_s_of(mrb, class)?,
+                to_s_of(mrb, components)?
             );
             return Err(argument_error(mrb, &message));
         }
@@ -1395,19 +1398,19 @@ fn select(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, Error> {
 
 /// `inspect`: `#<URI::HTTP http://example.com/>`.
 fn inspect(mrb: &Mrb, self_: Value) -> Result<Value, Error> {
-    let class = shown(mrb, self_.class(mrb).as_value())?;
-    format!("#<{class} {}>", shown(mrb, self_)?).try_into_value(mrb)
+    let class = to_s_of(mrb, self_.class(mrb).as_value())?;
+    format!("#<{class} {}>", to_s_of(mrb, self_)?).try_into_value(mrb)
 }
 
 /// `coerce(oth)`: a String parsed, paired with this URI; anything else finds
 /// no `coerce` above `Generic`'s, as CRuby's `super` finds none.
 fn coerce(mrb: &Mrb, self_: Value, oth: Value) -> Result<Value, Error> {
     let Some(string) = RString::from_value(oth) else {
-        let class = shown(mrb, self_.class(mrb).as_value())?;
+        let class = to_s_of(mrb, self_.class(mrb).as_value())?;
         let message = format!("super: no superclass method 'coerce' for an instance of {class}");
         return Err(to_error(mrb, mrb.exception_no_method_error(), &message));
     };
     let parser = send(mrb, self_, c"parser", ())?;
-    let parsed = send(mrb, parser, c"parse", [string.as_value()])?;
-    Ok(mrb.ary_new_from_values(&[parsed, self_])?.as_value())
+    let uri = send(mrb, parser, c"parse", [string.as_value()])?;
+    Ok(mrb.ary_new_from_values(&[uri, self_])?.as_value())
 }
