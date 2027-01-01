@@ -19,13 +19,13 @@ class TestE2ERubyFilesystemStatAnswers < Minitest::Test
   # @behavior RF-039
   def test_a_link_a_stat_reports_shows_as_a_link
     filesystem = HoldsOneFile.new(KindStat.new(directory: false, size: 14, ino: 42, ftype: "link"))
-    seen = Kobako::Sandbox.new(wasm_path: REAL_WASM).mount("/data", filesystem).eval(<<~RUBY).value
+    result = Kobako::Sandbox.new(wasm_path: REAL_WASM).mount("/data", filesystem).eval(<<~RUBY).value
       stat = File.lstat("/data/f")
       read = begin; File.read("/data/f"); rescue Errno::ELOOP; "loop"; end
       [stat.symlink?, stat.size, read]
     RUBY
 
-    assert_equal [true, 0, "loop"], seen,
+    assert_equal [true, 0, "loop"], result,
                  "File.lstat of what a Ruby Filesystem's stat calls a link must report a link of no size, and " \
                  "File.read of it must raise Errno::ELOOP"
   end
@@ -38,8 +38,8 @@ class TestE2ERubyFilesystemStatAnswers < Minitest::Test
   end
 
   def same_ino_alike?(first, second)
-    mounted = [first, second].map { |stat| HoldsOneFile.new(stat.new(directory: false, size: 5, ino: 42)) }
-    Kobako::Sandbox.new(wasm_path: REAL_WASM, profile: :permissive).mount("/a", mounted[0]).mount("/b", mounted[1])
+    a, b = [first, second].map { |stat| HoldsOneFile.new(stat.new(directory: false, size: 5, ino: 42)) }
+    Kobako::Sandbox.new(wasm_path: REAL_WASM, profile: :permissive).mount("/a", a).mount("/b", b)
                    .eval('File.stat("/a/f").ino == File.stat("/b/f").ino').value
   end
 
@@ -81,8 +81,8 @@ class TestE2ERubyFilesystemStatAnswers < Minitest::Test
   # The inode numbers a permissive guest reads for two files on one device,
   # the first read twice.
   def inos_of(first, second)
-    mounted = [first, second].map { |ino| HoldsOneFile.new(on_device(1).new(directory: false, size: 5, ino:)) }
-    Kobako::Sandbox.new(wasm_path: REAL_WASM, profile: :permissive).mount("/a", mounted[0]).mount("/b", mounted[1])
+    a, b = [first, second].map { |ino| HoldsOneFile.new(on_device(1).new(directory: false, size: 5, ino:)) }
+    Kobako::Sandbox.new(wasm_path: REAL_WASM, profile: :permissive).mount("/a", a).mount("/b", b)
                    .eval('[File.stat("/a/f").ino, File.stat("/a/f").ino, File.stat("/b/f").ino]').value
   end
 

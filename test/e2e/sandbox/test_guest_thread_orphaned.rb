@@ -56,7 +56,7 @@ class TestE2EGuestThreadOrphaned < Minitest::Test
 
   # Two runs queue behind the two standing ones, whose threads they are then
   # handed.
-  QUEUED = (NEVER_RESUMES + <<~RUBY).freeze
+  QUEUE_SCRIPT = (NEVER_RESUMES + <<~RUBY).freeze
     Kobako.max_guest_threads = 2
     GC.disable
     go = Queue.new
@@ -74,7 +74,7 @@ class TestE2EGuestThreadOrphaned < Minitest::Test
 
   # @behavior S-333
   def test_a_run_answers_after_runs_queued_on_ended_threads_were_handed_every_guest_thread
-    assert_equal "[2, 42]", run_guest_threads_child(QUEUED),
+    assert_equal "[2, 42]", run_guest_threads_child(QUEUE_SCRIPT),
                  "Sandbox#eval must answer after both guest threads went to runs that had queued for them on Fibers " \
                  "whose Threads ended, before Ruby collects those Fibers"
   end

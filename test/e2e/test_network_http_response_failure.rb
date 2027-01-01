@@ -84,11 +84,11 @@ class TestE2ENetworkHttpResponseFailure < Minitest::Test
   def test_a_request_a_server_closes_unanswered_is_sent_once
     requests = Queue.new
     close_unanswered = ->(peer) { (requests << peer.gets) && peer.close }
-    raised = with_peers(close_unanswered, count: 2) do |port, mock|
+    error = with_peers(close_unanswered, count: 2) do |port, mock|
       http_sandbox(port, network: mock).eval(format(GET, port:)).value
     end
 
-    assert_equal ["EOFError", 1], [raised, requests.size],
+    assert_equal ["EOFError", 1], [error, requests.size],
                  "Net::HTTP.get from a server that closes unanswered must raise EOFError after one request, never " \
                  "sending it again"
   end

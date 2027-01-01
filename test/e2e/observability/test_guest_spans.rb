@@ -10,7 +10,7 @@ class TestObservabilityGuestSpans < Minitest::Test
   include E2eGuestHelper
   include NetworkPairs
 
-  def sampled(**) = Kobako::Sandbox.new(wasm_path: REAL_WASM, sample_rate: 1.0, **)
+  def sampled_sandbox(**) = Kobako::Sandbox.new(wasm_path: REAL_WASM, sample_rate: 1.0, **)
 
   def guest_spans(events) = events.select { |event| event.name == "guest:instrument" }
 
@@ -18,7 +18,7 @@ class TestObservabilityGuestSpans < Minitest::Test
 
   # @behavior OB-044
   def test_an_instrument_call_opens_a_span_under_the_guest_with_its_label
-    events = sampled.eval('Kobako.instrument("parse", rows: 2) { 1 }').events
+    events = sampled_sandbox.eval('Kobako.instrument("parse", rows: 2) { 1 }').events
     guest = events.find { |event| event.name == "sandbox:guest" }
     entry = guest_spans(events).first
 
@@ -31,7 +31,7 @@ class TestObservabilityGuestSpans < Minitest::Test
   def test_a_guest_spans_exit_carries_the_payload_the_block_left
     script = 'Kobako.instrument("parse", rows: 2) { |payload| payload[:parsed] = 3; payload[:ratio] = 1.5 }'
 
-    assert_equal({ rows: 2, parsed: 3, ratio: 1.5 }, exit_of(sampled.eval(script).events)&.payload,
+    assert_equal({ rows: 2, parsed: 3, ratio: 1.5 }, exit_of(sampled_sandbox.eval(script).events)&.payload,
                  "a guest's instrument block setting parsed: 3 and ratio: 1.5 on a payload of rows: 2 must " \
                  "close its guest:instrument span carrying all three")
   end
@@ -45,7 +45,7 @@ class TestObservabilityGuestSpans < Minitest::Test
   # @behavior OB-059
   def test_an_instrument_field_that_cannot_be_read_is_left_out_and_counted
     answers = UNREADABLE.transform_values do |script|
-      execution = sampled.eval(script)
+      execution = sampled_sandbox.eval(script)
       [execution.value, exit_of(execution.events)&.payload]
     end
 
@@ -56,7 +56,7 @@ class TestObservabilityGuestSpans < Minitest::Test
 
   # @behavior OB-101
   def test_an_instrument_label_or_field_utf8_cannot_spell_keeps_its_text
-    execution = sampled.eval('Kobako.instrument("x\xff") { |payload| payload["k\xff"] = "v\xff"; 42 }')
+    execution = sampled_sandbox.eval('Kobako.instrument("x\xff") { |payload| payload["k\xff"] = "v\xff"; 42 }')
     entry = guest_spans(execution.events).find { |event| event.phase == :entry }
 
     assert_equal [42, { label: "x�" }, { k�: "v�" }],
@@ -84,14 +84,16 @@ class TestObservabilityGuestSpans < Minitest::Test
 
   # @behavior OB-047
   def test_a_failing_instrument_block_closes_its_span_with_the_exception
-    assert_equal %w[RuntimeError boom], exit_of(sampled.eval(RAISE_IN_A_SPAN).events)&.payload&.fetch(:exception, nil),
+    events = sampled_sandbox.eval(RAISE_IN_A_SPAN).events
+
+    assert_equal %w[RuntimeError boom], exit_of(events)&.payload&.fetch(:exception, nil),
                  "a guest's instrument block raising RuntimeError, 'boom' must close its guest:instrument span " \
                  "with that class and message"
   end
 
   # @behavior OB-048
   def test_a_failing_instrument_block_raises_its_exception_again
-    assert_equal %w[RuntimeError boom], sampled.eval(RAISE_IN_A_SPAN).value,
+    assert_equal %w[RuntimeError boom], sampled_sandbox.eval(RAISE_IN_A_SPAN).value,
                  "a guest rescuing around Kobako.instrument must receive the RuntimeError, 'boom' its block raised"
   end
 
@@ -107,7 +109,7 @@ class TestObservabilityGuestSpans < Minitest::Test
   # @behavior OB-049
   def test_an_instrument_payload_naming_a_key_kobako_writes_is_refused
     %w[label exception forced dropped_fields kobako.event].each do |key|
-      assert_equal :refused, sampled.eval(format(RESERVED_KEY, key:)).value,
+      assert_equal :refused, sampled_sandbox.eval(format(RESERVED_KEY, key:)).value,
                    "a guest's Kobako.instrument with the payload key #{key.inspect} must raise ArgumentError " \
                    "before its block runs"
     end
@@ -115,7 +117,7 @@ class TestObservabilityGuestSpans < Minitest::Test
 
   # @behavior OB-055
   def test_a_guest_span_still_open_when_the_run_times_out_closes_as_forced
-    sandbox = sampled(timeout: 0.05)
+    sandbox = sampled_sandbox(timeout: 0.05)
     error = assert_raises(Kobako::TimeoutError) { sandbox.eval('Kobako.instrument("spin") { loop {} }') }
 
     assert_equal({ forced: true }, exit_of(error.execution.events)&.payload,

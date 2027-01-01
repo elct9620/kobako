@@ -13,12 +13,12 @@ class TestExecutionVerb < Minitest::Test
     sandbox = Kobako::Sandbox.new
     sandbox.preload(code: "Worker = ->(*) { 1 }", name: :Worker)
     _stdin, _stdout, _stderr, waiter = sandbox.open("-e", "exit 0", in: :null, out: :capture, err: :capture)
-    opened = within("the process's end") { waiter.value }
-    raised = assert_raises(Kobako::SandboxError) { sandbox.eval("raise 'x'") }
+    status = within("the process's end") { waiter.value }
+    error = assert_raises(Kobako::SandboxError) { sandbox.eval("raise 'x'") }
 
     assert_equal %i[eval run open eval],
-                 [sandbox.eval("1").verb, sandbox.run(:Worker).verb, opened.execution.verb,
-                  raised.execution.verb],
+                 [sandbox.eval("1").verb, sandbox.run(:Worker).verb, status.execution.verb,
+                  error.execution.verb],
                  "Sandbox#eval, #run, and #open must each leave an Execution naming its verb, " \
                  "and an eval that raised must name eval on the error's Execution"
   end

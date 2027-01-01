@@ -154,12 +154,12 @@ class TestE2EDispatchArgs < Minitest::Test
   # @behavior T-153
   def test_rpc_array_arg_ignores_guest_overridden_length
     sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM)
-    seen = []
-    sandbox.bind("Echo::Identity", ->(arg) { arg.tap { seen << arg } })
+    args = []
+    sandbox.bind("Echo::Identity", ->(arg) { arg.tap { args << arg } })
 
     result = sandbox.eval(OVERRIDDEN_LENGTH_SCRIPT).value
 
-    assert_equal [1, 2, 3], seen.first,
+    assert_equal [1, 2, 3], args.first,
                  "transport arg: a guest-overridden Array#length must not steer the conversion — " \
                  "the Service receives the real elements"
     assert_equal [1, 2, 3], result,

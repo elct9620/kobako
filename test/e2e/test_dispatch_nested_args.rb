@@ -12,9 +12,9 @@ class TestE2EDispatchNestedArgs < Minitest::Test
 
   # @behavior T-152
   def test_rpc_nested_array_of_hash_arrives_natively
-    seen, = echo_nested_array_of_hash
+    arg, = echo_nested_array_of_hash
 
-    assert_equal NESTED_AOH, seen,
+    assert_equal NESTED_AOH, arg,
                  "a nested Array-of-Hash passed to a Service through #eval must arrive natively"
   end
 
@@ -32,9 +32,9 @@ class TestE2EDispatchNestedArgs < Minitest::Test
   # Service received and what the guest got back.
   def echo_nested_array_of_hash
     sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM)
-    seen = []
-    sandbox.bind("Echo::Identity", ->(arg) { arg.tap { seen << arg } })
+    args = []
+    sandbox.bind("Echo::Identity", ->(arg) { arg.tap { args << arg } })
     result = sandbox.eval("Echo::Identity.call([{x: 1}, {y: 2}])").value
-    [seen.first, result]
+    [args.first, result]
   end
 end

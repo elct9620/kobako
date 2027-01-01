@@ -52,8 +52,8 @@ class TestE2EFileTruncate < Minitest::Test
 
   # @behavior FL-063
   def test_a_truncate_by_path_with_nothing_mounted_is_unimplemented
-    unmounted = Kobako::Sandbox.new(wasm_path: REAL_WASM)
-    assert_equal "NotImplementedError", unmounted.eval(ATTEMPT + UNMOUNTED_TRUNCATE).value,
+    sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM)
+    assert_equal "NotImplementedError", sandbox.eval(ATTEMPT + UNMOUNTED_TRUNCATE).value,
                  "File.truncate with nothing mounted through the bundled guest must raise NotImplementedError"
   end
 end

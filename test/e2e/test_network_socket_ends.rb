@@ -83,12 +83,12 @@ class TestE2ENetworkSocketEnds < Minitest::Test
   # address at +local_port+ for TCP and +udp_port+ for UDP once connected.
   def answered_ends(tcp, udp, local_port, udp_port)
     own = "198.19.255.254"
-    unconnected = ["Errno::ENOTCONN", "Transport endpoint is not connected - getpeername(2)"]
+    enotconn = ["Errno::ENOTCONN", "Transport endpoint is not connected - getpeername(2)"]
     [
       [[local_port, own], ["AF_INET", local_port, own, own], [tcp, "127.0.0.1"],
        ["AF_INET", tcp, "127.0.0.1", "127.0.0.1"]],
       [["IOError", "closed stream"]] * 2,
-      [[0, "0.0.0.0"], unconnected, unconnected],
+      [[0, "0.0.0.0"], enotconn, enotconn],
       [[udp, "127.0.0.1"], ["AF_INET", udp, "127.0.0.1", "127.0.0.1"], [udp_port, own], ["AF_INET", udp_port, own, own]]
     ]
   end

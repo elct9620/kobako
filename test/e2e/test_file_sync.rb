@@ -15,7 +15,7 @@ class TestE2EFileSync < Minitest::Test
 
     def open(_path, _flags) = ReportsSyncs.new(self)
     def stat(path) = FilesystemStat.new(directory: path.empty?, size: 5, ino: path.empty? ? 1 : 2)
-    def synced = @syncs += 1
+    def count_sync = @syncs += 1
   end
 
   # A file answering the read subset and counting its syncs on its Filesystem.
@@ -24,7 +24,7 @@ class TestE2EFileSync < Minitest::Test
 
     def pread(length, offset) = "hello".byteslice(offset, length)
     def size = 5
-    def fsync = @filesystem.synced
+    def fsync = @filesystem.count_sync
   end
 
   SYNCS = 'File.open("/data/note") { |file| [file.fsync, file.fdatasync] }'

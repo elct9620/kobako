@@ -83,11 +83,12 @@ class TestE2ENetworkHttpDenial < Minitest::Test
 
   # @behavior NW-324
   def test_a_request_dials_only_where_an_endpoint_allowing_it_leads
-    seen = [PRIVATE_NAME, "*"].product(%i[health_check_in_one_entry health_check_in_two_entries]).map do |host, build|
+    builds = %i[health_check_in_one_entry health_check_in_two_entries]
+    results = [PRIVATE_NAME, "*"].product(builds).map do |host, build|
       requests_to_private_name { |mock| send(build, mock, host) }
     end
 
-    assert_equal [[["200", :refused], 1]] * 4, seen,
+    assert_equal [[["200", :refused], 1]] * 4, results,
                  "Net::HTTP must reach a private address for the one request its endpoint allows, and be refused " \
                  "undialed for another that only an endpoint leading to public addresses allows, the two " \
                  "endpoints in one entry or in two"

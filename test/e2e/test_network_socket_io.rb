@@ -64,8 +64,8 @@ class TestE2ENetworkSocketIo < Minitest::Test
       value = loopback_sandbox(port, network: mock).eval(format(NO_POSITION, port:)).value
 
       answers = (["Errno::ESPIPE"] * 3) + (["Errno::EINVAL"] * 2) + [nil, true, false, false] + (["NoMethodError"] * 2)
-      closed = (["IOError"] * 6) + ["NotImplementedError"]
-      assert_equal [answers, answers, closed, closed], value,
+      closed_answers = (["IOError"] * 6) + ["NotImplementedError"]
+      assert_equal [answers, answers, closed_answers, closed_answers], value,
                    "TCPSocket and UDPSocket #seek, #pos, and #rewind must raise Errno::ESPIPE, #fsync and " \
                    "#fdatasync Errno::EINVAL, #advise answer nil, #sync start true and read back what #sync= " \
                    "set, and #dup and #clone raise NoMethodError; once closed, each position, sync, and advice " \

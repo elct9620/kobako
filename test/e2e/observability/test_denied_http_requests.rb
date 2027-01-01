@@ -31,13 +31,13 @@ class TestObservabilityDeniedHttpRequests < Minitest::Test
 
   # @behavior OB-151
   def test_a_refused_http_request_is_recorded_with_what_refused_it
-    seen = %w[http://other.test/v1/a http://api.test/v2/a http://api.test/v1/secret].map do |url|
+    results = %w[http://other.test/v1/a http://api.test/v2/a http://api.test/v1/secret].map do |url|
       http_denials(http_ruled_sandbox(PUBLIC), url)
     end
 
     assert_equal [["Errno::EACCES", [["other.test", 80, "http", "endpoint"]]],
                   ["Errno::EACCES", [["api.test", 80, "http", "rule"]]],
-                  ["Errno::EACCES", [["api.test", 80, "http", "denied"]]]], seen,
+                  ["Errno::EACCES", [["api.test", 80, "http", "denied"]]]], results,
                  "a guest's Net::HTTP.get must read Errno::EACCES and record one net:deny_access, its reason " \
                  "endpoint for a host no endpoint names, rule for a path none allows, and denied for one denied"
   end

@@ -103,9 +103,9 @@ class TestE2ERubyFilesystem < Minitest::Test
   # @behavior RF-006 RF-020
   def test_a_close_a_ruby_filesystems_file_refuses_still_closes_the_scripts_file
     %w[EACCES ENOTSUP].each do |errno|
-      refusing = Class.new(ServesHashEntry) { define_method(:close) { raise Errno.const_get(errno) } }
+      refusing_class = Class.new(ServesHashEntry) { define_method(:close) { raise Errno.const_get(errno) } }
       filesystem = KeepsFilesInHash.new("note.txt" => "hello")
-      filesystem.define_singleton_method(:open) { |path, _flags| refusing.new(files, path) }
+      filesystem.define_singleton_method(:open) { |path, _flags| refusing_class.new(files, path) }
       script = %(f = File.open("/data/note.txt"); begin; f.close; "closed"; rescue Errno::#{errno}; "refused"; end)
 
       assert_equal "closed", read_note(filesystem, script),
@@ -117,10 +117,10 @@ class TestE2ERubyFilesystem < Minitest::Test
   # landing before the close cannot tell.
   # @behavior RF-047
   def test_a_close_a_ruby_file_refuses_still_lets_a_whole_file_read_or_write_answer
-    refusing = Class.new(ServesHashEntry) { define_method(:close) { raise Errno::EACCES } }
+    refusing_class = Class.new(ServesHashEntry) { define_method(:close) { raise Errno::EACCES } }
     ['File.read("/data/note.txt")', 'File.write("/data/note.txt", "x")'].each do |call|
       filesystem = KeepsFilesInHash.new("note.txt" => "hello")
-      filesystem.define_singleton_method(:open) { |path, _flags| refusing.new(files, path) }
+      filesystem.define_singleton_method(:open) { |path, _flags| refusing_class.new(files, path) }
       script = %(begin; #{call}; "answered"; rescue Errno::EACCES; "refused"; end)
 
       assert_equal "answered", read_note(filesystem, script, access: :read_write),
@@ -147,23 +147,23 @@ class TestE2ERubyFilesystem < Minitest::Test
 
   # The arguments and keywords a Ruby Filesystem's +rename+ is told as the
   # script renames a file beneath a mount with a block.
-  def told_on_rename
-    told = []
+  def rename_calls
+    calls = []
     filesystem = KeepsFilesInHash.new("a" => "x")
     filesystem.define_singleton_method(:rename) do |*args, **kwargs|
-      told << [args, kwargs]
+      calls << [args, kwargs]
       files[args[1]] = files.delete(args[0])
     end
     Kobako::Sandbox.new(wasm_path: REAL_WASM).mount("/data", filesystem, access: :read_write) { true }
                    .eval('File.rename("/data/a", "/data/b")')
-    told
+    calls
   end
 
   # The runtime refuses what may not move before the object is asked, so
   # a block's mount tells the object no more than File.rename does.
   # @behavior RF-010
   def test_a_ruby_filesystems_rename_is_told_the_two_paths_alone
-    assert_equal [[%w[a b], {}]], told_on_rename,
+    assert_equal [[%w[a b], {}]], rename_calls,
                  "a Ruby Filesystem's rename through File.rename beneath a Sandbox#mount with a block must " \
                  "be told the old and new paths alone"
   end

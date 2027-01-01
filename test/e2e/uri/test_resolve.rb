@@ -15,15 +15,15 @@ class TestE2EUriResolve < Minitest::Test
                 begin; URI("g").merge("h"); rescue URI::BadURIError => e; e.message; end]
   RUBY
 
-  MERGED = ["g:h", "http://a/b/c/g", "http://a/b/c/g", "http://a/b/c/g/", "http://a/g", "http://g",
-            "http://a/b/c/d;p?y", "http://a/b/c/g?y", "http://a/b/c/d;p?q#s", "http://a/b/c/g;x", "http://a/b/c/",
-            "http://a/b/c/", "http://a/b/", "http://a/b/", "http://a/b/g", "http://a/", "http://a/g", "http://a/g",
-            "http://a/g", "http://a/g", "http://a/b/c/g.", "http://a/b/c/.g", "http://a/b/g", "http://a/b/c/g/",
-            "http://a/b/c/g/h", "http://a/b/c/h", "http://a/e?f", "http://a/c", "both URI are relative"].freeze
+  MERGE_ANSWERS = ["g:h", "http://a/b/c/g", "http://a/b/c/g", "http://a/b/c/g/", "http://a/g", "http://g",
+                   "http://a/b/c/d;p?y", "http://a/b/c/g?y", "http://a/b/c/d;p?q#s", "http://a/b/c/g;x", "http://a/b/c/",
+                   "http://a/b/c/", "http://a/b/", "http://a/b/", "http://a/b/g", "http://a/", "http://a/g", "http://a/g",
+                   "http://a/g", "http://a/g", "http://a/b/c/g.", "http://a/b/c/.g", "http://a/b/g", "http://a/b/c/g/",
+                   "http://a/b/c/g/h", "http://a/b/c/h", "http://a/e?f", "http://a/c", "both URI are relative"].freeze
 
   # @behavior UR-003
   def test_a_script_resolves_a_reference_against_a_base_uri
-    assert_equal MERGED, Kobako::Sandbox.new.eval(MERGE).value,
+    assert_equal MERGE_ANSWERS, Kobako::Sandbox.new.eval(MERGE).value,
                  "URI#merge must resolve each RFC 3986 reference example as CRuby's uri does, URI.join must merge " \
                  "each in turn, and two relative URIs must raise URI::BadURIError"
   end
@@ -34,11 +34,11 @@ class TestE2EUriResolve < Minitest::Test
       .map { |from, to| [URI(to).route_from(from).to_s, URI(from).route_to(to).to_s, (URI(to) - from).to_s] }
   RUBY
 
-  ROUTED = [["../e"] * 3, [""] * 3, ["?y"] * 3, ["//b/b/c"] * 3, ["https://a/x"] * 3, ["?q"] * 3].freeze
+  ROUTE_ANSWERS = [["../e"] * 3, [""] * 3, ["?y"] * 3, ["//b/b/c"] * 3, ["https://a/x"] * 3, ["?q"] * 3].freeze
 
   # @behavior UR-004
   def test_a_script_routes_one_uri_to_another
-    assert_equal ROUTED, Kobako::Sandbox.new.eval(ROUTE).value,
+    assert_equal ROUTE_ANSWERS, Kobako::Sandbox.new.eval(ROUTE).value,
                  "route_from, route_to, and - must answer the relative reference CRuby's uri does between URIs " \
                  "differing in path, query, host, and scheme"
   end

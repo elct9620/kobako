@@ -11,12 +11,12 @@ class TestE2EYieldBlockSpent < Minitest::Test
 
   # @behavior T-097
   def test_a_rescued_block_raise_leaves_nothing_behind
-    seen = swallowing_sandbox.eval(<<~RUBY).value
+    result = swallowing_sandbox.eval(<<~RUBY).value
       first = Probe::Swallow.call { raise "swallowed" }
       first.to_s + ' then ' + Probe::Echo.call(42).to_s
     RUBY
 
-    assert_equal "rescued then 42", seen,
+    assert_equal "rescued then 42", result,
                  "a block failure the Service rescued is spent, so a later call on the same " \
                  "invocation must answer normally rather than re-raising it"
   end
@@ -44,9 +44,9 @@ class TestE2EYieldBlockSpent < Minitest::Test
     sandbox = twice_sandbox
     sandbox.bind("Probe::Once", ->(&blk) { blk.call(1) })
 
-    seen = sandbox.eval(STOLEN_PROBE).value
+    message = sandbox.eval(STOLEN_PROBE).value
 
-    assert_match(/not a supported sandbox value type/, seen,
+    assert_match(/not a supported sandbox value type/, message,
                  "a nested block that refused a value must hear about that refusal, not " \
                  "inherit the exception an outer block raised and its Service rescued")
   end

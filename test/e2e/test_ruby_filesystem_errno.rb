@@ -99,10 +99,10 @@ class TestE2ERubyFilesystemErrno < Minitest::Test
   # @behavior RF-044
   def test_a_name_that_is_not_utf8_fails_the_listing_as_an_illegal_sequence
     filesystem = ListsNames.new(["f", "b\xFF".b.force_encoding(Encoding::UTF_8)])
-    listed = Kobako::Sandbox.new(wasm_path: REAL_WASM).mount("/data", filesystem)
-                            .eval('begin; Dir.children("/data"); rescue SystemCallError => e; e.class.to_s; end').value
+    error = Kobako::Sandbox.new(wasm_path: REAL_WASM).mount("/data", filesystem)
+                           .eval('begin; Dir.children("/data"); rescue SystemCallError => e; e.class.to_s; end').value
 
-    assert_equal "Errno::EILSEQ", listed,
+    assert_equal "Errno::EILSEQ", error,
                  "Dir.children through Sandbox#eval of a Ruby Filesystem whose children answers a name no UTF-8 " \
                  "spells must raise Errno::EILSEQ in the script"
   end
@@ -111,9 +111,9 @@ class TestE2ERubyFilesystemErrno < Minitest::Test
   class FailsEachCall
     Stat = Data.define(:directory?, :size, :ino)
 
-    attr_reader :asked
+    attr_reader :calls
 
-    def initialize = @asked = []
+    def initialize = @calls = []
     def open(*) = refuse(:open)
     def children(*) = refuse(:children)
     def stat(path) = Stat.new(path.empty?, 0, path.empty? ? 1 : 2)
@@ -121,7 +121,7 @@ class TestE2ERubyFilesystemErrno < Minitest::Test
     private
 
     def refuse(call)
-      @asked << call
+      @calls << call
       raise Errno::EIO
     end
   end
@@ -136,9 +136,9 @@ class TestE2ERubyFilesystemErrno < Minitest::Test
       filesystem = FailsEachCall.new
       box = Kobako::Sandbox.new(wasm_path: REAL_WASM).mount("/data", filesystem)
                            .mount("/held", Kobako::Filesystem::Tmpfs.new("a" => ""))
-      rescued = box.eval(format(HOLDS_ONE_OPEN, script)).value
+      result = box.eval(format(HOLDS_ONE_OPEN, script)).value
 
-      assert_equal [false, [call]], [rescued, filesystem.asked],
+      assert_equal [false, [call]], [result, filesystem.calls],
                    "#{script} on a Ruby Filesystem whose #{call} raises Errno::EIO must raise it, asking that once"
     end
   end

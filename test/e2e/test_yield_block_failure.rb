@@ -42,9 +42,9 @@ class TestE2EYieldBlockFailure < Minitest::Test
 
   # @behavior T-095
   def test_unrescued_block_raise_is_rescuable_in_the_guest_as_itself
-    seen = yielding_sandbox.eval(IDENTITY_PROBE).value
+    result = yielding_sandbox.eval(IDENTITY_PROBE).value
 
-    assert_equal "same object", seen,
+    assert_equal "same object", result,
                  "a block raise the Service left unrescued must continue in the guest as the " \
                  "very object it raised, so a rescue reads the class and every field it set"
   end

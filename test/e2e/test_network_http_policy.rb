@@ -27,14 +27,14 @@ class TestE2ENetworkHttpPolicy < Minitest::Test
   # The request a policy(:request) block is handed for a POST, and the code
   # the script reads back.
   def handed_post
-    seen = []
+    requests = []
     value = with_http_peer do |port, _, mock|
       answer(port, 'post("/items?x=1", "secret", { "X-Probe" => "yes" })', mock) do |net|
         net.endpoint("127.0.0.1", port:)
-        net.policy(:request) { |request| (seen << request) && false }
+        net.policy(:request) { |request| (requests << request) && false }
       end
     end
-    [value, seen.first]
+    [value, requests.first]
   end
 
   # @behavior NW-046
@@ -64,12 +64,12 @@ class TestE2ENetworkHttpPolicy < Minitest::Test
 
   # @behavior NW-052
   def test_a_credential_is_never_set_on_a_request_in_clear
-    asked = 0
+    call_count = 0
     with_http_peer do |port, requests, mock|
-      bearer_sandbox(port, mock) { (asked += 1) && "s3cret" }.eval(format(BEARER, port:))
-      sent = requests.pop.first.grep(/\Aauthorization:/i).first&.split(": ", 2)&.last
+      bearer_sandbox(port, mock) { (call_count += 1) && "s3cret" }.eval(format(BEARER, port:))
+      authorization = requests.pop.first.grep(/\Aauthorization:/i).first&.split(": ", 2)&.last
 
-      assert_equal ["Bearer kobako-token", 0], [sent, asked],
+      assert_equal ["Bearer kobako-token", 0], [authorization, call_count],
                    "a credential must never be set on a request over http, nor asked for its value"
     end
   end
@@ -88,11 +88,11 @@ class TestE2ENetworkHttpPolicy < Minitest::Test
   # block answers with +value+, and the addresses the Mock was asked to dial.
   def bound_request_with(&value)
     mock = mock_resolving({ "api.test" => "93.184.216.34" })
-    raised = mock_sandbox(mock) do |net|
+    error = mock_sandbox(mock) do |net|
       net.endpoint "api.test", port: 443
       net.credential(:bearer, placeholder: "kobako-token", &value)
     end.eval(BOUND_HTTPS).value
-    [raised, mock.dialed_addresses.size]
+    [error, mock.dialed_addresses.size]
   end
 
   # @behavior NW-226

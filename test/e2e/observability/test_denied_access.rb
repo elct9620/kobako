@@ -26,21 +26,21 @@ class TestObservabilityDeniedAccess < Minitest::Test
   # The attributes of each refusal exported on +span+, and whether it stands
   # within the time the span lasted.
   def denials_on(span)
-    lasted = span.start_timestamp..span.end_timestamp
+    period = span.start_timestamp..span.end_timestamp
     span.events.select { |event| event.name == "net:deny_access" }
-        .map { |event| [event.attributes, lasted.cover?(event.timestamp)] }
+        .map { |event| [event.attributes, period.cover?(event.timestamp)] }
   end
 
   # @behavior OB-147
   def test_a_connect_no_endpoint_opens_is_recorded_once_for_tcp_and_udp
     connects = { "tcp" => "TCPSocket.new(#{LITERAL.dump}, 5432)",
                  "udp" => "UDPSocket.new.connect(#{LITERAL.dump}, 53)" }
-    seen = connects.values.map { |script| denials(sandbox, script) }
+    actual = connects.values.map { |script| denials(sandbox, script) }
 
     expected = connects.keys.zip([5432, 53]).map do |protocol, port|
       ["Errno::EACCES", [["net:deny_access", { host: LITERAL, port:, protocol:, reason: "endpoint" }]]]
     end
-    assert_equal expected, seen,
+    assert_equal expected, actual,
                  "a guest's TCPSocket.new and UDPSocket#connect to an address no endpoint holds must each read " \
                  "Errno::EACCES and record one net:deny_access with its host, port, protocol, and reason endpoint"
   end
@@ -70,12 +70,12 @@ class TestObservabilityDeniedAccess < Minitest::Test
   # api.test, which an endpoint allows over HTTP and TCP and the +hook+ policy
   # refuses.
   def policy_denial(hook, script)
-    guarded = mock_sandbox(mock_resolving({ "api.test" => PUBLIC }), sample_rate: 1.0) do |net|
+    policy_sandbox = mock_sandbox(mock_resolving({ "api.test" => PUBLIC }), sample_rate: 1.0) do |net|
       net.endpoint "api.test", port: 80
       net.endpoint "api.test", port: 5432, protocol: :tcp
       net.policy(hook) { false }
     end
-    _, instants = denials(guarded, script)
+    _, instants = denials(policy_sandbox, script)
     instants.map(&:last)
   end
 
@@ -83,13 +83,13 @@ class TestObservabilityDeniedAccess < Minitest::Test
   def test_an_access_each_policy_refuses_is_recorded_once
     tcp = 'TCPSocket.new("api.test", 5432)'
     http = 'Net::HTTP.get(URI("http://api.test/"))'
-    seen = [[:resolve, tcp], [:connect, tcp], [:resolve, http], [:connect, http], [:request, http]]
-           .map { |hook, script| policy_denial(hook, script) }
+    payloads = [[:resolve, tcp], [:connect, tcp], [:resolve, http], [:connect, http], [:request, http]]
+               .map { |hook, script| policy_denial(hook, script) }
 
     over_http = [{ host: "api.test", port: 80, protocol: "http", reason: "policy" }]
     assert_equal [[{ host: "api.test", reason: "policy" }],
                   [{ host: "api.test", port: 5432, protocol: "tcp", reason: "policy" }],
-                  over_http, over_http, over_http], seen,
+                  over_http, over_http, over_http], payloads,
                  "an access an endpoint allows and a net.policy(:resolve), (:connect), or (:request) block refuses " \
                  "must record one net:deny_access with reason policy, by TCPSocket.new and by Net::HTTP.get alike"
   end

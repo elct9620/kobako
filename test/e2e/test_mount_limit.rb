@@ -98,11 +98,11 @@ class TestE2EMountLimit < Minitest::Test
   # @behavior MT-017
   def test_nr_inodes_given_in_ruby_bound_what_the_guest_creates
     script = '(1..3).map { |n| begin; File.write("/data/f" + n.to_s, ""); :made; rescue Errno::ENOSPC; :refused; end }'
-    made = Kobako::Sandbox.new(wasm_path: REAL_WASM)
-                          .mount("/data", Kobako::Filesystem::Tmpfs.new(nr_inodes: 3), access: :read_write)
-                          .eval(script).value
+    results = Kobako::Sandbox.new(wasm_path: REAL_WASM)
+                             .mount("/data", Kobako::Filesystem::Tmpfs.new(nr_inodes: 3), access: :read_write)
+                             .eval(script).value
 
-    assert_equal %i[made made refused], made,
+    assert_equal %i[made made refused], results,
                  "an entry past nr_inodes given through Tmpfs.new must raise Errno::ENOSPC in the guest"
   end
 end

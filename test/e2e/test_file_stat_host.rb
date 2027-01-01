@@ -38,7 +38,7 @@ class TestE2EFileStatHost < Minitest::Test
     Kobako::Sandbox.new(wasm_path: REAL_WASM).mount("/d", Kobako::Filesystem::Bind.new(host), &block)
   end
 
-  def linked(host)
+  def link_sandbox(host)
     File.write(File.join(host, "f"), "hello")
     File.symlink("f", File.join(host, "l"))
     File.symlink("missing", File.join(host, "dangling"))
@@ -47,7 +47,7 @@ class TestE2EFileStatHost < Minitest::Test
 
   # @behavior FL-039
   def test_a_stat_follows_a_link_and_an_lstat_reports_it
-    answer = TestPaths.host_directory { |host| linked(host).eval(LINKS).value }
+    answer = TestPaths.host_directory { |host| link_sandbox(host).eval(LINKS).value }
 
     assert_equal [["link", true, false], ["file", false, true, 5], "link", true, [true, false, false, true]], answer,
                  "File.lstat, File.ftype, and File.symlink? through a Bind must read a link as itself, and File.stat " \

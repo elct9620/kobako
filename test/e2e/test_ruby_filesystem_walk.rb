@@ -12,10 +12,10 @@ class TestE2ERubyFilesystemWalk < Minitest::Test
   class HoldsDeepFile
     DIRECTORIES = ["", "a", "a/b", "a/b/c"].freeze
 
-    attr_reader :asked
+    attr_reader :stat_paths
 
     def initialize
-      @asked = []
+      @stat_paths = []
     end
 
     def open(path, _flags)
@@ -25,7 +25,7 @@ class TestE2ERubyFilesystemWalk < Minitest::Test
     end
 
     def stat(path)
-      @asked << path
+      @stat_paths << path
       depth = DIRECTORIES.index(path)
       return FilesystemStat.new(directory: true, size: 7, ino: depth + 1) if depth
       raise Errno::ENOENT, path unless path == "a/b/c/note.txt"
@@ -43,7 +43,7 @@ class TestE2ERubyFilesystemWalk < Minitest::Test
                    .mount("/data", filesystem, access: :read)
                    .eval('File.read("/data/a/b/c/note.txt")')
 
-    assert_equal ["a", "a/b", "a/b/c", "a/b/c/note.txt", "a/b/c/note.txt"], filesystem.asked,
+    assert_equal ["a", "a/b", "a/b/c", "a/b/c/note.txt", "a/b/c/note.txt"], filesystem.stat_paths,
                  "a file three directories deep read through Sandbox#mount of a Ruby Filesystem must ask its stat " \
                  "once about each name on the way, and again about the file once open"
   end
@@ -60,7 +60,7 @@ class TestE2ERubyFilesystemWalk < Minitest::Test
                    .mount("/data", filesystem, access: :read)
                    .eval('2.times { File.read("/data/a/b/c/note.txt") }')
 
-    assert_equal [1, 1, 1], %w[a a/b a/b/c].map { |name| filesystem.asked.count(name) },
+    assert_equal [1, 1, 1], %w[a a/b a/b/c].map { |name| filesystem.stat_paths.count(name) },
                  "a file three directories deep read twice through Sandbox#mount of a Ruby Filesystem whose " \
                  "exclusive? answers true must ask its stat about each directory once"
   end
@@ -98,11 +98,10 @@ class TestE2ERubyFilesystemWalk < Minitest::Test
   # @behavior RF-046
   def test_an_exclusive_filesystem_reaches_a_directory_the_script_made
     filesystem = MakesDirectoriesExclusively.new
-    made = Kobako::Sandbox.new(wasm_path: REAL_WASM)
-                          .mount("/data", filesystem, access: :read_write)
-                          .eval('Dir.mkdir("/data/d"); File.write("/data/d/note.txt", "x"); File.directory?("/data/d")')
+    script = 'Dir.mkdir("/data/d"); File.write("/data/d/note.txt", "x"); File.directory?("/data/d")'
+    execution = Kobako::Sandbox.new(wasm_path: REAL_WASM).mount("/data", filesystem, access: :read_write).eval(script)
 
-    assert_equal [true, false], [made.value, filesystem.entries["d/note.txt"]],
+    assert_equal [true, false], [execution.value, filesystem.entries["d/note.txt"]],
                  "a directory made through Sandbox#mount of a Ruby Filesystem whose exclusive? answers true " \
                  "must stand for File.directory?, and take the file File.write makes in it"
   end

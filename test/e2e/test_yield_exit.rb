@@ -90,13 +90,13 @@ class TestE2EYieldExit < Minitest::Test
   # waits for the outer Service, as two frames of plain Ruby would.
   # @behavior T-466
   def test_a_nested_calls_block_exit_leaves_the_outer_one_in_place
-    { RecordsEnsure => :inner, ReturnsFromEnsure => :returned }.each do |inner, answered|
+    { RecordsEnsure => :inner, ReturnsFromEnsure => :returned }.each do |inner, answer|
       service = YieldsFromEnsure.new
       result = eval_with(service, <<~GUEST, "Probe::Inner" => inner.new)
         Probe::Service.run { |x| x == 1 ? (break :first) : Probe::Inner.run { break :inner } }
       GUEST
 
-      assert_equal [:first, answered], [result, service.second],
+      assert_equal [:first, answer], [result, service.second],
                    "a `break` from a Service call made as an outer `break` unwinds must end at that call, " \
                    "and Sandbox#eval must still answer the outer break's value (inner Service: #{inner.name})"
     end
@@ -106,7 +106,7 @@ class TestE2EYieldExit < Minitest::Test
 
   def eval_with(service, script, others = {})
     sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM)
-    { "Probe::Service" => service, **others }.each { |path, bound| sandbox.bind(path, bound) }
+    { "Probe::Service" => service, **others }.each { |path, object| sandbox.bind(path, object) }
     sandbox.eval(script).value
   end
 end

@@ -26,11 +26,11 @@ class TestObservabilitySubscriberFailures < Minitest::Test
 
     failing_twice = sandbox(RaisesOnEmit.new, second, KeepsRecords.new)
     error = nil
-    _, warned = capture_io { error = assert_raises(ArgumentError) { failing_twice.eval("1") } }
+    _, warning = capture_io { error = assert_raises(ArgumentError) { failing_twice.eval("1") } }
 
-    assert_equal ["subscriber failed", true], [error.message, warned.include?("TypeError: second failed")],
+    assert_equal ["subscriber failed", true], [error.message, warning.include?("TypeError: second failed")],
                  "a run whose first two subscribers raise must raise the first one's error and warn of the " \
-                 "second one's TypeError, got the warning #{warned.inspect}"
+                 "second one's TypeError, got the warning #{warning.inspect}"
   end
 
   # @behavior OB-077
@@ -69,13 +69,14 @@ class TestObservabilitySubscriberFailures < Minitest::Test
 
   # @behavior OB-140
   def test_a_subscriber_failing_after_a_frozen_exception_leaves_a_warning
-    stopping = sandbox(RaisesOnEmit.new).bind("Host::Stop", -> { raise Interrupt.new("stop").freeze })
+    stopping_sandbox = sandbox(RaisesOnEmit.new).bind("Host::Stop", -> { raise Interrupt.new("stop").freeze })
     error = nil
-    _, warned = capture_io { error = assert_raises(Interrupt) { stopping.eval("Host::Stop.call") } }
+    _, warning = capture_io { error = assert_raises(Interrupt) { stopping_sandbox.eval("Host::Stop.call") } }
 
-    assert_equal ["stop", nil, true], [error.message, error.cause, warned.include?("ArgumentError: subscriber failed")],
+    assert_equal ["stop", nil, true],
+                 [error.message, error.cause, warning.include?("ArgumentError: subscriber failed")],
                  "a Service raising a frozen Interrupt, on a Sandbox whose subscriber raises ArgumentError, must " \
-                 "raise the Interrupt and warn of the ArgumentError, got the warning #{warned.inspect}"
+                 "raise the Interrupt and warn of the ArgumentError, got the warning #{warning.inspect}"
   end
 
   # @behavior OB-079

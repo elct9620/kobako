@@ -80,30 +80,32 @@ class TestE2ENetworkMockFailures < Minitest::Test
   RUBY
 
   # An entry recording each read of its endpoints, each name its resolve
-  # hook is asked, and each host its connect hook judges into +seen+, its
+  # hook is asked, and each host its connect hook judges into +calls+, its
   # connect hook refusing `refused.test`.
-  def watched_entry(seen)
+  def watched_entry(calls)
     entry = Object.new
     entry.define_singleton_method(:endpoints) do
-      seen[:reads] << :read
+      calls[:endpoints] << :read
       %w[refused.test ::1].map { |host| Kobako::Egress::Endpoint.new(host:, port: 80) }
     end
-    entry.define_singleton_method(:resolve?) { |name| seen[:resolved] << name }
-    entry.define_singleton_method(:connect?) { |connection| (seen[:judged] << connection.host).last != "refused.test" }
+    entry.define_singleton_method(:resolve?) { |name| calls[:resolve?] << name }
+    entry.define_singleton_method(:connect?) do |connection|
+      (calls[:connect?] << connection.host).last != "refused.test"
+    end
     entry
   end
 
   # @behavior NW-077
   def test_a_request_is_judged_once_in_order_and_never_over_ipv6
     mock = mock_resolving({ "refused.test" => PUBLIC })
-    seen = { reads: [], resolved: [], judged: [] }
+    calls = { endpoints: [], resolve?: [], connect?: [] }
     sandbox = Kobako::Sandbox.new(wasm_path: E2eGuestHelper::REAL_WASM, network: mock)
-                             .egress(:watched, watched_entry(seen))
+                             .egress(:watched, watched_entry(calls))
     value = sandbox.eval(format(HTTP_EACH, hosts: %w[refused.test [::1]])).value
 
-    expected_seen = { reads: [:read], resolved: [], judged: ["refused.test", "::1"] }
+    expected_calls = { endpoints: [:read], resolve?: [], connect?: ["refused.test", "::1"] }
 
-    assert_equal [%w[Errno::EACCES Errno::EACCES], expected_seen, []], [value, seen, mock.lookups],
+    assert_equal [%w[Errno::EACCES Errno::EACCES], expected_calls, []], [value, calls, mock.lookups],
                  "a request a connect hook refuses must ask no resolve hook and no resolver, an IPv6 authority an " \
                  "endpoint names must meet the connect hook and then be refused, and the endpoints must be read once"
   end

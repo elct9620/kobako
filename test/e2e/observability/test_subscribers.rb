@@ -13,7 +13,7 @@ class TestObservabilitySubscribers < Minitest::Test
   include SampledSubscribers
 
   # Run the block with +subscriber+ on the process list, then remove it.
-  def subscribed(subscriber)
+  def with_subscriber(subscriber)
     yield Kobako.subscribe(subscriber)
   ensure
     Kobako.unsubscribe(subscriber)
@@ -46,7 +46,7 @@ class TestObservabilitySubscribers < Minitest::Test
 
   # @behavior OB-013
   def test_a_subscriber_receives_each_sampled_run_once_it_ends
-    subscribed(KeepsRecords.new) do |keeper|
+    with_subscriber(KeepsRecords.new) do |keeper|
       execution = Kobako::Sandbox.new(wasm_path: REAL_WASM, sample_rate: 1.0).eval("1")
 
       assert_equal [[execution, nil]], keeper.emits,
@@ -57,7 +57,7 @@ class TestObservabilitySubscribers < Minitest::Test
 
   # @behavior OB-014
   def test_a_subscriber_hears_nothing_of_a_run_left_out_of_the_sample
-    subscribed(KeepsRecords.new) do |keeper|
+    with_subscriber(KeepsRecords.new) do |keeper|
       Kobako::Sandbox.new(wasm_path: REAL_WASM, sample_rate: 0).eval("1")
 
       assert_empty keeper.emits, "a subscriber must not have emit called for a run on a Sandbox with sample_rate: 0"
@@ -66,7 +66,7 @@ class TestObservabilitySubscribers < Minitest::Test
 
   # @behavior OB-015
   def test_a_sandboxs_subscribers_replace_the_process_list
-    subscribed(KeepsRecords.new) do |process|
+    with_subscriber(KeepsRecords.new) do |process|
       own = KeepsRecords.new
       sandbox(own).eval("1")
 
@@ -78,10 +78,10 @@ class TestObservabilitySubscribers < Minitest::Test
   # @behavior OB-083
   def test_a_subscriber_the_host_app_removes_hears_no_later_run
     keeper = Kobako.subscribe(KeepsRecords.new)
-    removed = Kobako.unsubscribe(keeper)
+    result = Kobako.unsubscribe(keeper)
     Kobako::Sandbox.new(wasm_path: REAL_WASM, sample_rate: 1.0).eval("1")
 
-    assert_equal [keeper, [], nil], [removed, keeper.emits, Kobako.unsubscribe(keeper)],
+    assert_equal [keeper, [], nil], [result, keeper.emits, Kobako.unsubscribe(keeper)],
                  "Kobako.unsubscribe must return the subscriber Kobako.subscribe added, leave its emit uncalled " \
                  "for a later #eval, and return nil when handed it again"
   ensure
@@ -90,15 +90,15 @@ class TestObservabilitySubscribers < Minitest::Test
 
   # @behavior OB-091
   def test_a_subscriber_class_the_host_app_removes_takes_every_subscriber_of_it
-    added = [Kobako.subscribe(KeepsRecords.new), Kobako.subscribe(KeepsRecords.new)]
-    removed = Kobako.unsubscribe(KeepsRecords)
+    subscribers = [Kobako.subscribe(KeepsRecords.new), Kobako.subscribe(KeepsRecords.new)]
+    result = Kobako.unsubscribe(KeepsRecords)
     Kobako::Sandbox.new(wasm_path: REAL_WASM, sample_rate: 1.0).eval("1")
 
-    assert_equal [KeepsRecords, [[], []]], [removed, added.map(&:emits)],
+    assert_equal [KeepsRecords, [[], []]], [result, subscribers.map(&:emits)],
                  "Kobako.unsubscribe handed the class of two subscribers Kobako.subscribe added must return that " \
                  "class and leave both subscribers' emit uncalled for a later #eval"
   ensure
-    added&.each { |subscriber| Kobako.unsubscribe(subscriber) }
+    subscribers&.each { |subscriber| Kobako.unsubscribe(subscriber) }
   end
 
   # @behavior OB-016

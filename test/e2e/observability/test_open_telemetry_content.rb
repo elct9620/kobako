@@ -19,7 +19,7 @@ class TestObservabilityOpenTelemetryContent < Minitest::Test
                    .bind("Host::Audit", ->(*) { 1 })
   end
 
-  def shown(span, *keys) = span&.attributes&.slice(*keys)
+  def attributes_of(span, *keys) = span&.attributes&.slice(*keys)
 
   # @behavior OB-129
   def test_a_recorded_service_call_shows_its_arguments_and_answer
@@ -40,7 +40,7 @@ class TestObservabilityOpenTelemetryContent < Minitest::Test
     expected = { "input.value" => script, "input.mime_type" => "text/plain",
                  "output.value" => "3", "output.mime_type" => "application/json", "kobako.stdout" => "hi" }
 
-    assert_equal expected, shown(span, *expected.keys),
+    assert_equal expected, attributes_of(span, *expected.keys),
                  "an #eval printing hi and answering 3 with trace_content: true must show its script as the " \
                  "root's input.value, 3 as its output.value, and hi as kobako.stdout"
   end
@@ -53,7 +53,7 @@ class TestObservabilityOpenTelemetryContent < Minitest::Test
     expected = { "input.value" => '["-e","print 1"]', "input.mime_type" => "application/json",
                  "output.value" => "1", "output.mime_type" => "text/plain" }
 
-    assert_equal expected, shown(span, *expected.keys),
+    assert_equal expected, attributes_of(span, *expected.keys),
                  'an #open of -e "print 1" with trace_content: true must show its argv as the root\'s ' \
                  "input.value and what it printed as its output.value"
   end
@@ -69,7 +69,7 @@ class TestObservabilityOpenTelemetryContent < Minitest::Test
   # @behavior OB-136
   def test_a_hash_keyed_by_nested_hashes_shows_its_key_quoted_once
     span = export_span(recording.eval('k = "x"; 12.times { k = { k => 0 } }; k'), "sandbox:invocation")
-    key = 11.times.reduce("x") { |nested, _| { nested => 0 } }
+    key = 11.times.reduce("x") { |inner, _| { inner => 0 } }
 
     assert_equal JSON.generate({ key.inspect => 0 }), span&.attributes&.fetch("output.value", nil),
                  "an #eval answering a Hash keyed by 11 nested Hashes with trace_content: true must show the key as " \
@@ -88,9 +88,9 @@ class TestObservabilityOpenTelemetryContent < Minitest::Test
   # @behavior OB-141
   def test_hash_keys_no_inspection_tells_apart_keep_the_last_value
     execution = recording.eval("h = {}; 20.times { |i| h[0.0 / 0] = i }; h")
-    shown = export_span(execution, "sandbox:invocation")&.attributes&.fetch("output.value", nil)
+    output = export_span(execution, "sandbox:invocation")&.attributes&.fetch("output.value", nil)
 
-    assert_equal [20, '{"NaN":0,"\\"NaN\\"":19}'], [execution.value.size, shown],
+    assert_equal [20, '{"NaN":0,"\\"NaN\\"":19}'], [execution.value.size, output],
                  "an #eval answering a Hash keyed by 20 NaNs with trace_content: true must answer all 20, and " \
                  "show the first under NaN and the last under its inspection, so no name grows with their number"
   end
@@ -98,9 +98,9 @@ class TestObservabilityOpenTelemetryContent < Minitest::Test
   # @behavior OB-133
   def test_a_value_nested_as_deep_as_the_wire_allows_shows_whole
     execution = recording.eval("a = 1; 101.times { a = [a] }; Host::Audit.call(a)")
-    shown = export_span(execution, "Host::Audit/call")&.attributes&.fetch("input.value", nil)
+    input = export_span(execution, "Host::Audit/call")&.attributes&.fetch("input.value", nil)
 
-    assert_equal [1, "[[#{"[" * 101}1#{"]" * 101}],{}]"], [execution.value, shown],
+    assert_equal [1, "[[#{"[" * 101}1#{"]" * 101}],{}]"], [execution.value, input],
                  "a guest's Host::Audit.call of 1 wrapped in 101 Arrays with trace_content: true must answer 1 " \
                  "and show all 101 Arrays as its input.value"
   end

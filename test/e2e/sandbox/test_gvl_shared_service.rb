@@ -15,9 +15,9 @@ class TestE2EGvlSharedService < Minitest::Test
     sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM, gvl: :release)
     sandbox.bind("Gate::Meet", -> { rendezvous.meet })
 
-    met = Array.new(2) { Thread.new { sandbox.eval("Gate::Meet.call").value } }.map(&:value)
+    results = Array.new(2) { Thread.new { sandbox.eval("Gate::Meet.call").value } }.map(&:value)
 
-    assert_equal [true, true], met,
+    assert_equal [true, true], results,
                  "two invocations on one shared Sandbox must be inside its Service at once, not serialized"
   end
 end

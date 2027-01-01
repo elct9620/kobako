@@ -15,7 +15,7 @@ class TestE2EUriParse < Minitest::Test
     end
   RUBY
 
-  PARSED = [
+  PARSE_ANSWERS = [
     ["URI::HTTP", "http", "user:pa%20ss", "Example.COM", 8080, "/a/b", "q=1", nil, "frag",
      "http://user:pa%20ss@Example.COM:8080/a/b?q=1#frag"],
     ["URI::HTTPS", "https", nil, "example.com", 443, "", nil, nil, nil, "https://example.com"],
@@ -28,7 +28,7 @@ class TestE2EUriParse < Minitest::Test
 
   # @behavior UR-001
   def test_a_script_parses_a_uri_into_crubys_components
-    assert_equal PARSED, Kobako::Sandbox.new.eval(PARSE).value,
+    assert_equal PARSE_ANSWERS, Kobako::Sandbox.new.eval(PARSE).value,
                  "URI.parse must answer the class, components, default port, and string CRuby's uri does for " \
                  "each scheme and each kind of reference"
   end

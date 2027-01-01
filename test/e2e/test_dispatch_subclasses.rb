@@ -27,14 +27,14 @@ class TestE2EDispatchSubclasses < Minitest::Test
   DynamicTable = Class.new(Hash) { include Dynamic }
 
   # The same types, each saying the guest may call nothing on it.
-  module Sealed
+  module SealsItself
     private
 
     def respond_to_guest?(_name) = false
   end
-  SealedText = Class.new(String) { include Sealed }
-  SealedList = Class.new(Array) { include Sealed }
-  SealedTable = Class.new(Hash) { include Sealed }
+  SealedText = Class.new(String) { include SealsItself }
+  SealedList = Class.new(Array) { include SealsItself }
+  SealedTable = Class.new(Hash) { include SealsItself }
 
   # Seals itself, and answers respond_to? as it likes.
   class SilentList < SealedList
@@ -43,7 +43,7 @@ class TestE2EDispatchSubclasses < Minitest::Test
 
   # Refuses to be asked anything by the methods +names+, which Ruby's own type
   # answers.
-  def self.unasked(type, *names)
+  def self.subclass(type, *names)
     Class.new(type) { names.each { |name| define_method(name) { |*| raise "#{name} was asked" } } }
   end
 
@@ -58,7 +58,7 @@ class TestE2EDispatchSubclasses < Minitest::Test
     "a String of a subclass" => Text.new("secret"),
     "a String with a method of its own" => "secret".dup.tap { |text| def text.own = 1 },
     "a String whose singleton class was opened" => "secret".dup.tap(&:singleton_class),
-    "a String with its own valid_encoding?" => unasked(String, :valid_encoding?).new("secret"),
+    "a String with its own valid_encoding?" => subclass(String, :valid_encoding?).new("secret"),
     "a String of a subclass that is not UTF-8" => Text.new("\xFF")
   }.freeze
 
@@ -67,13 +67,13 @@ class TestE2EDispatchSubclasses < Minitest::Test
     "a Hash of a subclass" => [Table.new.merge!("a" => 1), ["Hash", { "a" => 1 }]],
     "an Array answering for any name" => [DynamicList.new([1]), ["Array", [1]]],
     "a Hash answering for any name" => [DynamicTable.new.merge!("a" => 1), ["Hash", { "a" => 1 }]],
-    "an Array with its own each" => [unasked(Array, :each, :all?, :any?, :empty?).new(["a"]), ["Array", ["a"]]],
-    "a Hash with its own keys" => [unasked(Hash, :keys, :values, :empty?).new.merge!("a" => 1), ["Hash", { "a" => 1 }]]
+    "an Array with its own each" => [subclass(Array, :each, :all?, :any?, :empty?).new(["a"]), ["Array", ["a"]]],
+    "a Hash with its own keys" => [subclass(Hash, :keys, :values, :empty?).new.merge!("a" => 1), ["Hash", { "a" => 1 }]]
   }.freeze
 
-  EXTENDED = TEXTS.merge(COLLECTIONS.transform_values(&:first)).freeze
+  SUBCLASS_VALUES = TEXTS.merge(COLLECTIONS.transform_values(&:first)).freeze
 
-  SEALED = {
+  SEALED_VALUES = {
     "a String" => SealedText.new("secret"),
     "an Array" => SealedList.new(["secret"]),
     "an Array whose own respond_to? denies it," => SilentList.new(["secret"]),
@@ -84,7 +84,7 @@ class TestE2EDispatchSubclasses < Minitest::Test
 
   # @behavior T-475
   def test_a_subclass_a_service_answers_crosses_as_a_reference
-    EXTENDED.each do |name, value|
+    SUBCLASS_VALUES.each do |name, value|
       assert_equal ["Kobako::Handle", value], eval_with(value, "#{READ}.call(Held.get)"),
                    "#{name} a service answers must arrive as a reference, not as what it holds"
     end
@@ -92,7 +92,7 @@ class TestE2EDispatchSubclasses < Minitest::Test
 
   # @behavior T-475
   def test_a_subclass_is_never_yielded_as_what_it_holds
-    EXTENDED.each do |name, value|
+    SUBCLASS_VALUES.each do |name, value|
       assert_raises(Kobako::ServiceError, "#{name} a service yields must not reach the block as data") do
         eval_with(value, "Held.each { |value| value.class.to_s }")
       end
@@ -123,7 +123,7 @@ class TestE2EDispatchSubclasses < Minitest::Test
 
   # @behavior T-476
   def test_a_value_narrowing_itself_crosses_as_a_reference
-    SEALED.each do |name, value|
+    SEALED_VALUES.each do |name, value|
       assert_equal ["Kobako::Handle", value], run_with(value),
                    "#{name} defining respond_to_guest? must reach an entrypoint as a reference"
       assert_equal ["Kobako::Handle", value], eval_with(value, "#{READ}.call(Held.get)"),
@@ -133,7 +133,7 @@ class TestE2EDispatchSubclasses < Minitest::Test
 
   # @behavior T-476
   def test_a_value_narrowing_itself_is_never_yielded_as_what_it_holds
-    SEALED.each do |name, value|
+    SEALED_VALUES.each do |name, value|
       [value, [value]].each do |argument|
         assert_raises(Kobako::ServiceError, "#{name} defining respond_to_guest? must not reach a block as data") do
           eval_with(argument, "Held.each { |value| value.class.to_s }")

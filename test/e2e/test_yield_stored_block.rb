@@ -64,10 +64,10 @@ class TestE2EYieldStoredBlock < Minitest::Test
   # that stopped at its Call would show as its answer.
   # @behavior T-398
   def test_a_break_inside_another_sandboxs_call_ends_the_call_that_carried_the_block
-    finished = []
-    result = outer_sandbox(finished).eval("Outer.call { |_| break :out }").value
+    sides = []
+    result = outer_sandbox(sides).eval("Outer.call { |_| break :out }").value
 
-    assert_equal [:out, []], [result, finished],
+    assert_equal [:out, []], [result, sides],
                  "a break from a block that another Sandbox's service calls must end the Call that carried " \
                  "the block with the break value, that Sandbox's guest and both services going no further"
   end
@@ -87,13 +87,13 @@ class TestE2EYieldStoredBlock < Minitest::Test
   private
 
   # A sandbox whose service runs another, handing that one's service its
-  # block. Each side that goes past the yield adds its name to +finished+.
-  def outer_sandbox(finished)
+  # block. Each side that goes past the yield adds its name to +sides+.
+  def outer_sandbox(sides)
     Kobako::Sandbox.new(wasm_path: REAL_WASM).tap do |outer|
       outer.bind("Outer", lambda do |&block|
         inner = Kobako::Sandbox.new(wasm_path: REAL_WASM)
-        inner.bind("Inner", -> { block.call(1).tap { finished << :inner } })
-        inner.eval("begin; Inner.call; rescue => e; end; :went_on").value.tap { finished << :outer }
+        inner.bind("Inner", -> { block.call(1).tap { sides << :inner } })
+        inner.eval("begin; Inner.call; rescue => e; end; :went_on").value.tap { sides << :outer }
       end)
     end
   end

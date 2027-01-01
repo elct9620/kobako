@@ -128,7 +128,7 @@ class TestE2EHandleProxy < Minitest::Test
 
   private
 
-  def proxy_sandbox(bound)
-    Kobako::Sandbox.new(wasm_path: REAL_WASM).tap { |sandbox| sandbox.bind("Models::User", bound) }
+  def proxy_sandbox(object)
+    Kobako::Sandbox.new(wasm_path: REAL_WASM).tap { |sandbox| sandbox.bind("Models::User", object) }
   end
 end

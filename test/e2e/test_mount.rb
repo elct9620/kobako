@@ -89,10 +89,10 @@ class TestE2EMount < Minitest::Test
 
   # @behavior MT-025
   def test_a_block_is_asked_once_for_a_read_as_a_read
-    asked = []
-    sandbox = sandbox_with_note { |_path, access| asked << access }
+    accesses = []
+    sandbox = sandbox_with_note { |_path, access| accesses << access }
 
-    assert_equal ["hello", [:read]], [sandbox.eval('File.read("/data/note.txt")').value, asked],
+    assert_equal ["hello", [:read]], [sandbox.eval('File.read("/data/note.txt")').value, accesses],
                  "File.read beneath a Sandbox#mount block must ask the block once, as a read"
   end
 
@@ -123,11 +123,11 @@ class TestE2EMount < Minitest::Test
   # @behavior MT-009
   def test_a_context_replaces_a_mount_for_its_invocation_only
     sandbox = sandbox_with_note
-    replaced = sandbox.eval('File.read("/data/note.txt")') do |ctx|
+    content = sandbox.eval('File.read("/data/note.txt")') do |ctx|
       ctx.mount("/data", Kobako::Filesystem::Tmpfs.new("note.txt" => "other"))
     end.value
 
-    assert_equal "other", replaced, "ctx.mount must replace the mount for its own invocation"
+    assert_equal "other", content, "ctx.mount must replace the mount for its own invocation"
     assert_equal "hello", sandbox.eval('File.read("/data/note.txt")').value,
                  "the invocation after a ctx.mount must read the Sandbox's own mount"
   end

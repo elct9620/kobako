@@ -69,11 +69,11 @@ class TestE2EWakeupDuringLookup < Minitest::Test
 
     # @behavior S-222
     define_method(:"test_a_wakeup_that_raises_ends_the_run_under_#{gvl}") do
-      raised, went = stop_lookup(gvl)
-      assert_equal [Stop, false], [raised.class, went],
+      error, went = stop_lookup(gvl)
+      assert_equal [Stop, false], [error.class, went],
                    "a Thread#raise(Stop) into a guest's Net::HTTP lookup the Mock holds, with gvl: :#{gvl}, " \
                    "must end the run before the lookup's own open_timeout and raise Stop in the Host App, " \
-                   "got #{raised.inspect}"
+                   "got #{error.inspect}"
     end
   end
 

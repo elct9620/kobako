@@ -132,9 +132,9 @@ class TestE2ESandboxOpen < Minitest::Test
 
   # @behavior PS-011
   def test_a_wait_on_a_pipe_counts_as_an_io_delay
-    waiting, status = waiting_and_status_of_a_stdin_reader
+    waiting_runs, status = waiting_runs_and_status_of_a_stdin_reader
 
-    assert_equal [1, true], [waiting, status.execution.usage.delays[:io][:count] >= 1],
+    assert_equal [1, true], [waiting_runs, status.execution.usage.delays[:io][:count] >= 1],
                  "Sandbox#open of a script waiting on its stdin must count it in :waiting_runs while it waits, " \
                  "and count the wait as an :io delay"
   end
@@ -143,13 +143,13 @@ class TestE2ESandboxOpen < Minitest::Test
 
   # The :waiting_runs a script reading its stdin leaves once it waits, and
   # its status once the stdin closes.
-  def waiting_and_status_of_a_stdin_reader
+  def waiting_runs_and_status_of_a_stdin_reader
     target = sandbox
     stdin, stdout, _, waiter = target.open("-e", "$stdin.read", err: :capture)
     wait_until_run_waits("the process neither waited on its stdin nor ended", target, waiter)
-    waiting = target.stat(:waiting_runs)
+    waiting_runs = target.stat(:waiting_runs)
     stdin.close
-    [waiting, within("the process's end once its stdin closed") { waiter.value }]
+    [waiting_runs, within("the process's end once its stdin closed") { waiter.value }]
   ensure
     stdout&.close
   end
@@ -347,10 +347,10 @@ class TestE2ESandboxOpenStatus < Minitest::Test
 
   # @behavior PS-025
   def test_abort_writes_its_message_and_ends_with_one
-    aborted = converse(["-e", "abort('bye')"]).then { |out, err, status| [out, err, status.exitstatus] }
-    rescued, = converse(["-e", "begin; abort('m'); rescue SystemExit => e; p [e.status, e.message]; end"])
+    result = converse(["-e", "abort('bye')"]).then { |out, err, status| [out, err, status.exitstatus] }
+    rescue_output, = converse(["-e", "begin; abort('m'); rescue SystemExit => e; p [e.status, e.message]; end"])
 
-    assert_equal [["", "bye\n", 1], "[1, \"m\"]\n"], [aborted, rescued],
+    assert_equal [["", "bye\n", 1], "[1, \"m\"]\n"], [result, rescue_output],
                  "Sandbox#open of abort('bye') must write bye to the stderr and end with 1, and a rescued " \
                  "abort('m') must carry status 1 and message m, as ruby's abort does"
   end

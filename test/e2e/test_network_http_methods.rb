@@ -68,7 +68,7 @@ class TestE2ENetworkHttpMethods < Minitest::Test
      "wrong number of arguments (given 1, expected 2..3)", "wrong number of arguments (given 4, expected 2..3)"]
   ].freeze
 
-  WEBDAV_SENT = [
+  WEBDAV_REQUESTS = [
     ["TRACE /t HTTP/1.1", nil, []],
     ["PROPFIND /pf HTTP/1.1", nil, ["depth: 0", "content-type: application/x-www-form-urlencoded"]],
     ["PROPFIND /pf2 HTTP/1.1", "<x/>", ["depth: 1", "content-type: application/x-www-form-urlencoded"]],
@@ -83,7 +83,7 @@ class TestE2ENetworkHttpMethods < Minitest::Test
 
   # The request line, body, and the headers a WebDAV method names, of the next
   # +count+ requests.
-  def webdav_sent(requests, count)
+  def take_webdav_requests(requests, count)
     Array.new(count) do
       line, body, headers = requests.pop
       [line, body, headers.map(&:downcase).grep(/\A(depth|content-type|destination):/)]
@@ -95,7 +95,7 @@ class TestE2ENetworkHttpMethods < Minitest::Test
     with_recording_peers(10) do |port, requests, mock|
       value = http_sandbox(port, network: mock).eval(format(WEBDAV, port:)).value
 
-      assert_equal [WEBDAV_ANSWERS, WEBDAV_SENT], [value, webdav_sent(requests, 10)],
+      assert_equal [WEBDAV_ANSWERS, WEBDAV_REQUESTS], [value, take_webdav_requests(requests, 10)],
                    "Net::HTTP#trace and the WebDAV methods must send their name, body, and default Depth, and " \
                    "take the arguments CRuby's do"
     end

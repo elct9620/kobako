@@ -50,10 +50,10 @@ class TestE2EMountHeld < Minitest::Test
   def test_a_nested_mount_hides_what_its_parent_holds_in_every_later_run
     TestPaths.host_directory do |host|
       sandbox = hiding_secret(host)
-      moved = sandbox.eval('begin; File.rename("/data/repo", "/data/r2"); :moved; rescue Errno::EBUSY; :ebusy; end')
+      rename = sandbox.eval('begin; File.rename("/data/repo", "/data/r2"); :moved; rescue Errno::EBUSY; :ebusy; end')
       read = sandbox.eval('begin; File.read("/data/r2/secret/key"); rescue Errno::ENOENT; :enoent; end')
 
-      assert_equal %i[ebusy enoent], [moved.value, read.value],
+      assert_equal %i[ebusy enoent], [rename.value, read.value],
                    "a later Sandbox#eval must never read what a nested Sandbox#mount hides in its parent"
     end
   end

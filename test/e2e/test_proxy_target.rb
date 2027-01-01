@@ -58,9 +58,9 @@ class TestE2EProxyTarget < Minitest::Test
   # @behavior T-274
   def test_an_impostor_of_the_reference_type_never_reaches_the_service
     FORWARDING_IMPOSTORS.each do |shape, script|
-      _, asked = run_impostor(script)
+      _, keys = run_impostor(script)
 
-      assert_empty asked, "#{shape} through #eval must never reach the Service"
+      assert_empty keys, "#{shape} through #eval must never reach the Service"
     end
   end
 
@@ -125,10 +125,10 @@ class TestE2EProxyTarget < Minitest::Test
   # Run an impostor +script+ against a recording Service, then answer the
   # guest's failure and the keys the Service was asked for.
   def run_impostor(script)
-    asked = []
+    keys = []
     sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM)
-    sandbox.bind("KV::Lookup", ->(key) { asked << key })
-    [assert_raises(Kobako::SandboxError) { sandbox.eval(script) }, asked]
+    sandbox.bind("KV::Lookup", ->(key) { keys << key })
+    [assert_raises(Kobako::SandboxError) { sandbox.eval(script) }, keys]
   end
 
   # A Sandbox whose first Service answers an object the wire cannot carry, so

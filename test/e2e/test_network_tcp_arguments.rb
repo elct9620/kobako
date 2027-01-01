@@ -78,10 +78,10 @@ class TestE2ENetworkTcpArguments < Minitest::Test
   def test_a_tcp_socket_bounds_its_name_lookup_by_resolv_timeout
     with_idle_peer do |port, mock|
       sandbox = slow_test_sandbox(mock, port)
-      timed_out = mock.hold("slow.test") { sandbox.eval(format(HELD_LOOKUP, port:)).value }
-      connected = sandbox.eval(format(UNTIMED_LOOKUP, port:)).value
+      message = mock.hold("slow.test") { sandbox.eval(format(HELD_LOOKUP, port:)).value }
+      peer_port = sandbox.eval(format(UNTIMED_LOOKUP, port:)).value
 
-      assert_equal ["Connection timed out - user specified timeout", port], [timed_out, connected],
+      assert_equal ["Connection timed out - user specified timeout", port], [message, peer_port],
                    "TCPSocket.new with a resolv_timeout: shorter than a lookup the resolver has not answered " \
                    "must raise Errno::ETIMEDOUT, and with fast_fallback: false must read no resolv_timeout: " \
                    "and connect"

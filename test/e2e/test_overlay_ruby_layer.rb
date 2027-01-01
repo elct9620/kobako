@@ -46,11 +46,11 @@ class TestE2EOverlayRubyLayer < Minitest::Test
   # run having asked about the file amid the copy up of +layer+'s.
   def append_met_by_a_stat(layer)
     overlay = Kobako::Filesystem::Overlay.new(lower: [layer], upper: Kobako::Filesystem::Tmpfs.new)
-    appending = Thread.new { run_over(overlay, APPENDS) }
+    appender = Thread.new { run_over(overlay, APPENDS) }
     layer.entered.pop(timeout: 30)
     run_over(overlay, 'File.exist?("/data/f")')
     layer.release.close
-    [appending.value, run_over(overlay, 'File.read("/data/f")')]
+    [appender.value, run_over(overlay, 'File.read("/data/f")')]
   end
 
   # @behavior FS-254

@@ -43,18 +43,18 @@ class TestE2ENetworkHttpUri < Minitest::Test
      ["not an HTTP URI", "no host component for URI"]]
   end
 
-  SENT = [["GET /u?q=1 HTTP/1.1", nil], ["GET /h HTTP/1.1", nil], ["GET /r HTTP/1.1", nil],
-          ["POST /p HTTP/1.1", "d"], ["PUT /t HTTP/1.1", "e"], ["POST /f HTTP/1.1", "a=1+2"],
-          ["GET /z HTTP/1.1", nil], ["GET /i HTTP/1.1", nil], ["GET /old HTTP/1.1", nil]].freeze
+  REQUESTS = [["GET /u?q=1 HTTP/1.1", nil], ["GET /h HTTP/1.1", nil], ["GET /r HTTP/1.1", nil],
+              ["POST /p HTTP/1.1", "d"], ["PUT /t HTTP/1.1", "e"], ["POST /f HTTP/1.1", "a=1+2"],
+              ["GET /z HTTP/1.1", nil], ["GET /i HTTP/1.1", nil], ["GET /old HTTP/1.1", nil]].freeze
 
   # Each request's line and body, and whether get carried the headers it was
   # given and post_form the URI's user as basic authentication.
-  def sent_with_authorization(requests)
-    sent = Array.new(SENT.size) { requests.pop }
+  def take_requests_with_authorization(queue)
+    requests = Array.new(REQUESTS.size) { queue.pop }
     carried = [[1, "x-a: 1"], [5, "authorization: Basic dTpwdw=="]].all? do |at, field|
-      sent[at][2].any? { |header| header.casecmp?(field) }
+      requests[at][2].any? { |header| header.casecmp?(field) }
     end
-    [sent.map { |request| request.first(2) }, carried]
+    [requests.map { |request| request.first(2) }, carried]
   end
 
   # @behavior NW-265
@@ -62,7 +62,7 @@ class TestE2ENetworkHttpUri < Minitest::Test
     with_recording_peers(9) do |port, requests, mock|
       value = http_sandbox(port, network: mock).eval(format(URI_FORMS, port:)).value
 
-      assert_equal [answers(port), SENT, true], [value, *sent_with_authorization(requests)],
+      assert_equal [answers(port), REQUESTS, true], [value, *take_requests_with_authorization(requests)],
                    "Net::HTTP.get, get_response, post, put, post_form, a request built from a URI, and a " \
                    "response's uri must send and answer what CRuby's net/http does, post_form authenticating " \
                    "as the URI's user"
