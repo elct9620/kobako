@@ -9,7 +9,7 @@
       "include-component-in-tag": false,
       "release-type": "ruby",
       "version-file": "lib/kobako/version.rb",
-      "exclude-paths": ["wasm", "crates"]
+      "exclude-paths": ["wasm", "crates", "web"]
     },
     "wasm/kobako-core": {
       "component": "kobako-core",

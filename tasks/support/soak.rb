@@ -34,9 +34,10 @@ module Soak
   module_function
 
   # The files that differ from +base+, committed or not, with the new ones
-  # Git does not yet track.
+  # Git does not yet track. A file deleted or moved away is among them, as
+  # what it took with it is a change too.
   def changed_files(base, root: ROOT)
-    diff_files = git(root, "diff", "--name-only", "--diff-filter=d", base)
+    diff_files = git(root, "diff", "--name-only", "--no-renames", base)
     untracked_files = git(root, "ls-files", "--others", "--exclude-standard")
     (diff_files + untracked_files).uniq
   end
@@ -73,6 +74,8 @@ module Soak
   end
 
   def rust_target(path, root)
+    return unless File.exist?(File.join(root, path))
+
     RUST_SOURCES.each do |pattern, manifest|
       next unless (match = pattern.match(path))
       # A crate that builds only a binary has no unit-test binary to repeat.

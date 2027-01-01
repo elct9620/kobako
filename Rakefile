@@ -120,7 +120,18 @@ namespace :check do
   # what the ext does around the GVL, at points no test through the gem
   # can place.
   desc "Check the host against the Guest Binaries already built"
-  task host: %i[compile test ext:test crates:test crates:graph rubocop steep]
+  task host: %i[compile test ext:test crates:test crates:graph]
+
+  # What reads the source alone, so one host answers for every other.
+  desc "Check the style and the types of the source, building nothing"
+  task lint: %i[rubocop steep fmt]
 end
 
-task default: %w[check:guest check:host]
+desc "Check the format of every cargo workspace"
+task :fmt do
+  %w[ext/kobako crates wasm wasm/kobako-baker].each do |workspace|
+    sh "cargo", "fmt", "--manifest-path", File.join(__dir__, workspace, "Cargo.toml"), "--all", "--", "--check"
+  end
+end
+
+task default: %w[check:lint check:guest check:host]

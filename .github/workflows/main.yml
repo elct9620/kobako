@@ -43,6 +43,85 @@ jobs:
       - name: Check the specification is written the way a reference line is
         run: sumi fmt --check
 
+  # Whether a change reaches what the heavier jobs build and test. Only what
+  # none of them reads is named here, so a path nobody thought of runs them.
+  changes:
+    runs-on: ubuntu-latest
+    name: Changes
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      code: ${{ steps.filter.outputs.code }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        id: filter
+        with:
+          predicate-quantifier: some-with-excludes
+          filters: |
+            code:
+              - '**'
+              - '!docs/**'
+              - '!web/**'
+              - '!examples/**'
+              - '!*.md'
+
+  # What reads the source alone runs once, on one host.
+  lint:
+    runs-on: ubuntu-latest
+    name: Lint
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Ruby
+        uses: ruby/setup-ruby@34b365e1e32b15356c6b9ac5c747c8bcfc9ffd5b # v1.353.0
+        with:
+          ruby-version: '4.0'
+          bundler-cache: true
+          rubygems: '3.6.9'
+      - name: Set up Rust toolchain
+        uses: ./.github/actions/setup-rust
+        with:
+          components: rustfmt
+      - name: Check the style and the types
+        run: bundle exec rake check:lint
+
+  # The lock and resource models. TLC needs a JDK, which the runner's image
+  # holds.
+  models:
+    runs-on: ubuntu-latest
+    name: Models
+    timeout-minutes: 10
+    env:
+      # Pinned by hand, as sumi is. 1.8.0 words a violated property in a way
+      # tasks/support/tlc.rb does not read.
+      TLA_VERSION: 1.7.4
+      TLA_SHA256: 936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Ruby
+        uses: ruby/setup-ruby@34b365e1e32b15356c6b9ac5c747c8bcfc9ffd5b # v1.353.0
+        with:
+          ruby-version: '4.0'
+          bundler-cache: true
+          rubygems: '3.6.9'
+      - name: Install TLC
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/tla2tools.jar" \
+            "https://github.com/tlaplus/tlaplus/releases/download/v$TLA_VERSION/tla2tools.jar"
+          echo "$TLA_SHA256  $RUNNER_TEMP/tla2tools.jar" | sha256sum -c -
+          echo "TLA2TOOLS_JAR=$RUNNER_TEMP/tla2tools.jar" >> "$GITHUB_ENV"
+      - name: Check the models
+        run: bundle exec rake locking:check resources:check
+
   # A Guest Binary is the same wasm whichever host builds it, so one job
   # runs the guest's checks, building every variant as a release does,
   # and every build job tests that one. Cargo decides what recompiles,
@@ -50,6 +129,8 @@ jobs:
   wasm:
     runs-on: ubuntu-latest
     name: Guest Binary
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -109,6 +190,8 @@ jobs:
   linux-baseline:
     runs-on: ubuntu-latest
     name: Linux baseline
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -143,7 +226,8 @@ jobs:
   extra-suites:
     runs-on: ubuntu-latest
     name: Extra suites
-    needs: wasm
+    needs: [changes, wasm]
+    if: needs.changes.outputs.code == 'true'
     timeout-minutes: 30
     # As the build jobs build the ext.
     env:
@@ -203,12 +287,12 @@ jobs:
   # gem ships for runs the newest, since what differs there is the host's
   # own calls a Bind makes, not the Ruby ABI. Windows also runs the Ruby no
   # native gem ships for yet, whose install compiles the ext, and rb-sys's C
-  # half with it, on RubyInstaller's own toolchain. The Linux jobs keep the
-  # names the pull request ruleset requires.
+  # half with it, on RubyInstaller's own toolchain.
   build:
     runs-on: ${{ matrix.os }}
     name: Ruby ${{ matrix.ruby }}${{ matrix.suffix }}
-    needs: wasm
+    needs: [changes, wasm]
+    if: needs.changes.outputs.code == 'true'
     # A test that never ends stops here, well past the slowest run, instead
     # of holding a runner for the six hours a job may otherwise take.
     timeout-minutes: 30
@@ -316,13 +400,6 @@ jobs:
           SOAK_BASE: HEAD^1
           SOAK_BUDGET: '120'
         run: bundle exec rake test:soak:push
-      - name: cargo fmt --check (every workspace)
-        if: matrix.os == 'ubuntu-latest' && matrix.ruby == '4.0'
-        run: |
-          cargo fmt --manifest-path ext/kobako/Cargo.toml -- --check
-          cargo fmt --manifest-path crates/Cargo.toml --all -- --check
-          cargo fmt --manifest-path wasm/Cargo.toml --all -- --check
-          cargo fmt --manifest-path wasm/kobako-baker/Cargo.toml -- --check
       - name: cargo clippy (ext, host target)
         run: cargo clippy --manifest-path Cargo.toml --workspace --all-targets -- -D warnings
       - name: cargo clippy (crates/, host workspace)
@@ -333,3 +410,19 @@ jobs:
         run: |
           cargo doc --manifest-path Cargo.toml --workspace --no-deps --document-private-items
           cargo doc --manifest-path crates/Cargo.toml --workspace --no-deps --document-private-items
+
+  # The one check the pull request ruleset requires, as a matrix job left out
+  # never reports the names it would expand to. It runs whatever the others
+  # ended as, since GitHub takes a skipped check as passed. A job is skipped
+  # only when the change does not reach it or a job it needs did not succeed,
+  # and the second shows in that job's own result.
+  status:
+    runs-on: ubuntu-latest
+    name: CI Status
+    needs: [spec, changes, lint, models, wasm, linux-baseline, extra-suites, build]
+    if: always()
+    timeout-minutes: 5
+    steps:
+      - name: Hold the change to every job that ran
+        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+        run: exit 1
