@@ -199,9 +199,9 @@ mod tests {
         let handles = Handles::new(&table);
         let object: Arc<dyn Receiver> = Arc::new(AnswersNothing);
         let token = handles.alloc(object.clone()).unwrap();
-        let resolved = handles.resolve(token).expect("the id is live");
+        let receiver = handles.resolve(token).expect("the id is live");
         assert!(
-            Arc::ptr_eq(&resolved, &object),
+            Arc::ptr_eq(&receiver, &object),
             "an id through Handles::resolve must yield the very object alloc bound"
         );
     }
@@ -212,9 +212,9 @@ mod tests {
         let table = Mutex::new(HandleTable::default());
         let handles = Handles::new(&table);
         let token = handles.alloc(Arc::new(AnswersNothing)).unwrap();
-        let resolved = handles.resolve(token).expect("the id is live");
+        let receiver = handles.resolve(token).expect("the id is live");
 
-        let any: Arc<dyn std::any::Any + Send + Sync> = resolved;
+        let any: Arc<dyn std::any::Any + Send + Sync> = receiver;
 
         assert!(
             any.downcast::<AnswersNothing>().is_ok(),

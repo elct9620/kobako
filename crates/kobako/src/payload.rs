@@ -77,9 +77,9 @@ mod tests {
     #[test]
     fn a_built_payload_is_written_into_the_message_that_carries_it() {
         let table = Mutex::default();
-        let mut handed = 0;
+        let mut ptr = 0;
         let payload = RunPayload::from_fn(|_, mut message| {
-            handed = message.as_ptr() as usize;
+            ptr = message.as_ptr() as usize;
             message.extend_from_slice(&[0x90]);
             Ok(message)
         });
@@ -90,7 +90,7 @@ mod tests {
 
         assert_eq!(
             message.as_ptr() as usize,
-            handed,
+            ptr,
             "a payload built through RunPayload::from_fn must be written into the message the \
              run sends, not copied into it"
         );

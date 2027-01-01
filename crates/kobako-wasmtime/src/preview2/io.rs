@@ -1136,12 +1136,12 @@ mod tests {
         let (mut store, _) = guest(Profile::Permissive, None);
         let guest = store.data_mut();
         let start = Instant::now();
-        let waited = run_task(Some(start + Duration::from_millis(100)), || {
+        let result = run_task(Some(start + Duration::from_millis(100)), || {
             let clock = guest.subscribe_duration(u64::MAX)?;
             guest.block(clock)
         });
         assert!(
-            waited.is_err() && start.elapsed() >= Duration::from_millis(100),
+            result.is_err() && start.elapsed() >= Duration::from_millis(100),
             "subscribe-duration of the largest duration through a permissive guest must hand out \
              a clock that only the deadline ends"
         );

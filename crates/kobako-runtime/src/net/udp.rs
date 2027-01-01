@@ -533,16 +533,16 @@ mod tests {
     fn a_quiet_udp_socket_leaves_its_waiter_asleep() {
         let peer = UdpSocket::bind("127.0.0.1:0").unwrap();
         let sock = connected_socket(peer.local_addr().unwrap());
-        let waited = crate::net::socket::testing::looks_waiting_to_read(
+        let result = crate::net::socket::testing::looks_waiting_to_read(
             |table| sock.poll(table),
             Duration::from_millis(200),
         );
         assert_eq!(
-            waited,
+            result,
             (2, false),
             "a guest waiting to read a UDP socket whose peer sends nothing must look once as its \
              wait starts and once as it ends, woken by nothing in between; (looks, found) was \
-             {waited:?}"
+             {result:?}"
         );
     }
 

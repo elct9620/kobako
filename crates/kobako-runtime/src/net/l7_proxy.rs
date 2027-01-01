@@ -445,9 +445,9 @@ mod tests {
     /// connect policy refuses `refused.example`.
     struct CountsReads {
         reads: AtomicUsize,
-        resolved: Arc<AtomicUsize>,
+        lookups: Arc<AtomicUsize>,
         /// Each host the connect policy was asked about.
-        judged: Arc<Mutex<Vec<String>>>,
+        hosts: Arc<Mutex<Vec<String>>>,
     }
 
     impl Entry for CountsReads {
@@ -460,15 +460,15 @@ mod tests {
         }
 
         fn policies(&self) -> Policies {
-            let resolved = self.resolved.clone();
-            let judged = self.judged.clone();
+            let lookups = self.lookups.clone();
+            let hosts = self.hosts.clone();
             Policies::default()
                 .with_connect_policy(Arc::new(move |connection: &Connection<'_>| {
-                    judged.lock().unwrap().push(connection.host.to_string());
+                    hosts.lock().unwrap().push(connection.host.to_string());
                     connection.host != "refused.example"
                 }))
                 .with_resolve_policy(Arc::new(move |_: &Name<'_>| {
-                    resolved.fetch_add(1, Ordering::SeqCst);
+                    lookups.fetch_add(1, Ordering::SeqCst);
                     true
                 }))
         }
@@ -487,8 +487,8 @@ mod tests {
     fn a_request_is_judged_once_in_order_and_never_over_ipv6() {
         let entry = Arc::new(CountsReads {
             reads: AtomicUsize::new(0),
-            resolved: Arc::default(),
-            judged: Arc::default(),
+            lookups: Arc::default(),
+            hosts: Arc::default(),
         });
         let egress = Egress::new("watched", entry.clone()).unwrap();
         let net = Invocation::for_egress(
@@ -505,9 +505,9 @@ mod tests {
             (
                 entry.reads.load(Ordering::SeqCst),
                 hooked,
-                entry.resolved.load(Ordering::SeqCst),
+                entry.lookups.load(Ordering::SeqCst),
                 ipv6,
-                entry.judged.lock().unwrap().clone()
+                entry.hosts.lock().unwrap().clone()
             ),
             (
                 1,

@@ -3769,12 +3769,12 @@ mod tests {
         crate::sched::testing::wait_until("the first copy up opening its lower file", || {
             holds.opening.load(Ordering::SeqCst)
         });
-        let waited =
+        let result =
             crate::sched::testing::within_max_wait(|| write_over(&second, "note", b"later"));
         assert_eq!(
             (
                 crate::sched::testing::join("the first copy up", copying),
-                waited,
+                result,
                 counts.load(Ordering::SeqCst) > 0
             ),
             (Ok(()), Ok(()), true),

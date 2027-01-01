@@ -256,9 +256,9 @@ impl RunCaller {
             return Ok(());
         }
         *lock(&self.waiting) = Some(WaitingRunGuard::new(waiting_runs));
-        let waited = self.run.wait_for_forks(ruby);
+        let result = self.run.wait_for_forks(ruby);
         lock(&self.waiting).take();
-        waited
+        result
     }
 }
 

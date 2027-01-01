@@ -37,11 +37,11 @@ pub(crate) fn key_added_error(mrb: &Mrb) -> Error {
 /// The constant is the guest's to reassign, so a miss surfaces mruby's own
 /// lookup error rather than degrading the raise to a different class.
 fn json_exception(mrb: &Mrb, member: &CStr, message: &str) -> Error {
-    let resolved = mrb
+    let result = mrb
         .define_module(c"JSON")
         .and_then(|json| json.class_get(mrb, member))
         .and_then(|cls| beni::ExceptionClass::try_convert(cls.as_value(), mrb));
-    match resolved {
+    match result {
         Ok(cls) => Error::new(mrb, cls, message),
         Err(err) => err,
     }

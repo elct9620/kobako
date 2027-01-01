@@ -67,10 +67,10 @@ mod tests {
         let handles = table.as_handles();
         let id = handles.alloc(AnswersNil.into_receiver()).unwrap();
 
-        let resolved: Option<Arc<AnswersNil>> = handles.resolve_as(id);
+        let receiver: Option<Arc<AnswersNil>> = handles.resolve_as(id);
 
         assert!(
-            resolved.is_some(),
+            receiver.is_some(),
             "an id bound through into_receiver must resolve back to the caller's own type, \
              the same shape the byte-level path's downcast produces"
         );
@@ -85,10 +85,10 @@ mod tests {
             .alloc(Arc::new(AnswersNothing) as Arc<dyn Receiver>)
             .unwrap();
 
-        let resolved: Option<Arc<AnswersNil>> = handles.resolve_as(id);
+        let receiver: Option<Arc<AnswersNil>> = handles.resolve_as(id);
 
         assert!(
-            resolved.is_none(),
+            receiver.is_none(),
             "an id standing for a different receiver must resolve to nothing rather than \
              a mistyped object"
         );
@@ -101,10 +101,10 @@ mod tests {
         let handles = table.as_handles();
         let id = handles.alloc(AnswersNil.into_receiver()).unwrap();
 
-        let resolved: Option<Arc<AnswersNil>> = handles.resolve_as(id + 1);
+        let receiver: Option<Arc<AnswersNil>> = handles.resolve_as(id + 1);
 
         assert!(
-            resolved.is_none(),
+            receiver.is_none(),
             "an unissued id must resolve to nothing, so a corrupted payload reaches no \
              host object"
         );

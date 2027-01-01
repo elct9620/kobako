@@ -202,13 +202,13 @@ mod tests {
         let filesystem = Arc::new(KeepsTimes::default());
         let mount = mount_of(filesystem.clone(), MountAccess::ReadWrite);
         let answer = vfs_utimes(&Arc::default(), &Path::root(mount.mnt()), &times());
-        let handed = filesystem
+        let attr = filesystem
             .0
             .lock()
             .unwrap()
             .map(|attr| (attr.atime, attr.mtime, attr.ctime.is_some()));
         assert_eq!(
-            (answer, handed),
+            (answer, attr),
             (Ok(()), Some((times().atime, times().mtime, true))),
             "vfs::vfs_utimes on a Filesystem with setattr must hand it the times and the moment \
              the change lands, and answer what it answers"

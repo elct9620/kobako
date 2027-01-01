@@ -289,7 +289,7 @@ mod tests {
             "",
             stack.clone(),
         );
-        let handed = |name: &str| {
+        let count_of = |name: &str| {
             let lookup = net.resolve(name).expect("the lookup starts");
             wait_for_answer(&lookup).expect("the name resolves");
             net.nameserver
@@ -297,10 +297,10 @@ mod tests {
                 .expect("the lookup answered")
                 .map(|addresses| addresses.len())
         };
-        let filled = handed("cache.internal");
+        let filled = count_of("cache.internal");
         *stack.answers.lock().unwrap() = vec!["127.0.0.1".parse().unwrap()];
-        let past = handed("db.internal");
-        let again = handed("cache.internal");
+        let past = count_of("db.internal");
+        let again = count_of("cache.internal");
         let every = MAX_NAMED_ADDRESSES as usize;
         assert_eq!(
             (filled, past, again),

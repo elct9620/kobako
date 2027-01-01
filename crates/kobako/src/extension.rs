@@ -322,10 +322,10 @@ mod tests {
     #[test]
     fn resolve_shares_one_object_across_paths_of_a_shared_provider() {
         let shared: ProviderFn = Arc::new(|| Arc::new(AnswersNothing) as Arc<dyn Receiver>);
-        let resolved = resolve_specs(&[("File", shared.clone()), ("Dir", shared.clone())]);
-        assert_eq!(resolved.len(), 2);
+        let resolutions = resolve_specs(&[("File", shared.clone()), ("Dir", shared.clone())]);
+        assert_eq!(resolutions.len(), 2);
         assert!(
-            Arc::ptr_eq(&resolved[0].1, &resolved[1].1),
+            Arc::ptr_eq(&resolutions[0].1, &resolutions[1].1),
             "a shared provider backs every path with the same object"
         );
     }
@@ -335,9 +335,9 @@ mod tests {
     fn resolve_gives_distinct_providers_distinct_objects() {
         let a: ProviderFn = Arc::new(|| Arc::new(AnswersNothing) as Arc<dyn Receiver>);
         let b: ProviderFn = Arc::new(|| Arc::new(AnswersNothing) as Arc<dyn Receiver>);
-        let resolved = resolve_specs(&[("File", a), ("Dir", b)]);
+        let resolutions = resolve_specs(&[("File", a), ("Dir", b)]);
         assert!(
-            !Arc::ptr_eq(&resolved[0].1, &resolved[1].1),
+            !Arc::ptr_eq(&resolutions[0].1, &resolutions[1].1),
             "distinct providers resolve to distinct objects"
         );
     }

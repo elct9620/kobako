@@ -258,10 +258,10 @@ mod tests {
         let object: Arc<dyn Receiver> = Arc::new(AnswersNothing);
         let (execution, id) = hold_in_execution(object.clone());
 
-        let resolved = execution.resolve(id).expect("the invocation issued id");
+        let receiver = execution.resolve(id).expect("the invocation issued id");
 
         assert!(
-            Arc::ptr_eq(&resolved, &object),
+            Arc::ptr_eq(&receiver, &object),
             "a Handle id read out of an outcome through Execution::resolve must \
              yield the very object the invocation bound to it"
         );
