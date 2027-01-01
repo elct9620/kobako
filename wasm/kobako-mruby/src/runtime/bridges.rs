@@ -11,7 +11,7 @@ use beni::prelude::*;
 use beni::{Mrb, Proc, RArray, RHash, Symbol, Value};
 
 use crate::codec::CodecError;
-use crate::refusal::PROXY_DISPATCH_FAILED_MESSAGE;
+use crate::exception::PROXY_DISPATCH_FAILED_MESSAGE;
 use crate::runtime::codec_slot;
 
 /// Ambient reflection / eval method names the guest proxy refuses to
@@ -85,7 +85,7 @@ fn forward_to_dispatch(
     target: kobako_transport::envelope::Target<'_>,
     call: HostCall,
 ) -> Result<Value, beni::Error> {
-    use crate::refusal::Position;
+    use crate::exception::Position;
 
     use crate::call::{CallMessage, DispatchError, dispatch_with_exit};
     use kobako_transport::envelope::FaultKind;
@@ -117,7 +117,7 @@ fn forward_to_dispatch(
         codec_slot::get().encode_call_arguments(kobako, &rest, kwargs_hash, message)
     }) {
         Ok(message) => message,
-        Err(err) => return Err(refusal(kobako, Position::CallArguments, err)),
+        Err(err) => return Err(codec_error(kobako, Position::CallArguments, err)),
     };
 
     // The block parks for the call's duration inside `dispatch`, so every
@@ -129,7 +129,7 @@ fn forward_to_dispatch(
         // the calling guest code.
         Ok(body) => match codec_slot::get().decode_reply_value(kobako, &body) {
             Ok(value) => Ok(value),
-            Err(err) => Err(refusal(kobako, Position::ReplyValue, err)),
+            Err(err) => Err(codec_error(kobako, Position::ReplyValue, err)),
         },
         // The fault arm is the normal path for a Service raising. The
         // envelope typed it, so there is nothing left to decode and no
@@ -161,7 +161,7 @@ fn forward_to_dispatch(
     }
 }
 
-/// The attribution itself is `crate::refusal`'s; this only delivers it
+/// The attribution itself is `crate::exception`'s; this only delivers it
 /// into a running script.
 ///
 /// `Kobako::Transport::Error` is kobako's own namespaced constant, which
@@ -170,21 +170,21 @@ fn forward_to_dispatch(
 /// fetched by name. A lookup that fails there means the interpreter is
 /// missing a core class, which is not a condition to raise something else
 /// about.
-fn refusal(
+fn codec_error(
     kobako: &super::Kobako,
-    position: crate::refusal::Position,
+    position: crate::exception::Position,
     err: CodecError,
 ) -> beni::Error {
-    let refusal = match crate::refusal::at(position, err) {
-        Ok(refusal) => refusal,
+    let exc = match crate::exception::at(position, err) {
+        Ok(exc) => exc,
         Err(error) => return error,
     };
-    if refusal.class == crate::refusal::TRANSPORT_ERROR {
-        return kobako.transport_error(&refusal.message);
+    if exc.class == crate::exception::TRANSPORT_ERROR {
+        return kobako.transport_error(&exc.message);
     }
-    let name = std::ffi::CString::new(refusal.class).expect("a class name carries no interior NUL");
+    let name = std::ffi::CString::new(exc.class).expect("a class name carries no interior NUL");
     let mrb = kobako.mrb();
-    exception(mrb, mrb.exc_get(&*name), &refusal.message)
+    exception(mrb, mrb.exc_get(&*name), &exc.message)
 }
 
 /// `Kobako::Proxy#method_missing`: the host's method the first argument

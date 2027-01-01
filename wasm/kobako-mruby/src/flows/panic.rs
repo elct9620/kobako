@@ -3,7 +3,7 @@
 //! Service.
 
 use crate::codec::CodecError;
-use crate::refusal::{self, Position, SANDBOX_ERROR};
+use crate::exception::{self, Position, SANDBOX_ERROR};
 use crate::runtime::Kobako;
 use beni::ReprValue;
 use kobako_transport::envelope::{
@@ -19,11 +19,11 @@ pub(super) fn boot_panic(message: impl Into<String>) -> Panic {
     sandbox_panic(BOOT_ERROR, message)
 }
 
-/// The class and wording are the refusal's, or what mruby raised; this only
+/// The class and wording are the position's, or what mruby raised; this only
 /// gives them the invocation boundary's envelope shape.
 pub(super) fn codec_panic(kobako: &Kobako, position: Position, err: CodecError) -> Panic {
-    match refusal::at(position, err) {
-        Ok(refusal) => sandbox_panic(refusal.class, refusal.message),
+    match exception::at(position, err) {
+        Ok(exc) => sandbox_panic(exc.class, exc.message),
         Err(error) => panic_from_error(kobako, error),
     }
 }

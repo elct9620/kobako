@@ -30,7 +30,7 @@ use kobako_codec::msgpack::MAX_NESTING_DEPTH;
 const ARGUMENT_DEPTH: usize = 2;
 
 /// Why a write stopped.
-enum Refusal {
+enum WriteError {
     /// mruby raised as the walk read a value.
     Raised(beni::Error),
     /// A value inside has no wire representation.
@@ -39,25 +39,25 @@ enum Refusal {
     Codec,
 }
 
-impl From<Error> for Refusal {
+impl From<Error> for WriteError {
     fn from(_: Error) -> Self {
-        Refusal::Codec
+        WriteError::Codec
     }
 }
 
-impl From<beni::Error> for Refusal {
+impl From<beni::Error> for WriteError {
     fn from(error: beni::Error) -> Self {
-        Refusal::Raised(error)
+        WriteError::Raised(error)
     }
 }
 
-impl Refusal {
-    /// Phrase the refusal against `value`, the value the caller handed over.
+impl WriteError {
+    /// Phrase the error against `value`, the value the caller handed over.
     fn into_codec_error(self, kobako: &Kobako, value: Value) -> CodecError {
         match self {
-            Refusal::Raised(error) => CodecError::Raised(error),
-            Refusal::Unrepresentable => CodecError::unrepresentable(kobako, value),
-            Refusal::Codec => CodecError::Malformed,
+            WriteError::Raised(error) => CodecError::Raised(error),
+            WriteError::Unrepresentable => CodecError::unrepresentable(kobako, value),
+            WriteError::Codec => CodecError::Malformed,
         }
     }
 }
@@ -72,7 +72,7 @@ impl Kobako {
     ) -> Result<Vec<u8>, CodecError> {
         let mut encoder = Encoder::from(message);
         self.write_at(&mut encoder, value, 0)
-            .map_err(|refusal| refusal.into_codec_error(self, value))?;
+            .map_err(|err| err.into_codec_error(self, value))?;
         Ok(encoder.into_bytes())
     }
 
@@ -92,20 +92,20 @@ impl Kobako {
         encoder.write_array_len(rest.len()).map_err(to_error)?;
         for &arg in rest {
             self.write_at(&mut encoder, arg, ARGUMENT_DEPTH)
-                .map_err(|refusal| refusal.into_codec_error(self, arg))?;
+                .map_err(|err| err.into_codec_error(self, arg))?;
         }
         encoder.write_map_len(kwargs.len()).map_err(to_error)?;
-        let mut first_refusal = None;
+        let mut first_error = None;
         let iteration = kwargs.foreach(self.mrb(), |key: Value, value: Value| {
             match self.write_kwarg(&mut encoder, key, value) {
                 Ok(()) => Ok(ForEach::Continue),
                 Err(err) => {
-                    first_refusal = Some(err);
+                    first_error = Some(err);
                     Ok(ForEach::Stop)
                 }
             }
         });
-        if let Some(err) = first_refusal {
+        if let Some(err) = first_error {
             return Err(err);
         }
         iteration?;
@@ -128,7 +128,7 @@ impl Kobako {
             encoder.write_sym(name).map_err(|_| CodecError::Malformed)?;
         }
         self.write_at(encoder, value, ARGUMENT_DEPTH)
-            .map_err(|refusal| refusal.into_codec_error(self, value))?;
+            .map_err(|err| err.into_codec_error(self, value))?;
         match name {
             Some(_) => Ok(()),
             None => Err(CodecError::unrepresentable(self, key)),
@@ -153,7 +153,12 @@ impl Kobako {
     /// class: the class proves the layout the read relies on, where a name
     /// would not, since a class takes the name of the constant it is
     /// assigned to and the guest chooses that.
-    fn write_at(&self, encoder: &mut Encoder, value: Value, depth: usize) -> Result<(), Refusal> {
+    fn write_at(
+        &self,
+        encoder: &mut Encoder,
+        value: Value,
+        depth: usize,
+    ) -> Result<(), WriteError> {
         let mrb = self.mrb();
         // Scalar leaves downcast through the safe `FromValue` seam.
         if let Some(int) = Integer::from_value(value) {
@@ -163,7 +168,7 @@ impl Kobako {
                 // 2⁶⁴−1, so a guest Integer outside both has no wire form.
                 Err(_) => match int.to_u64(mrb) {
                     Ok(n) => Ok(encoder.write_uint(n)?),
-                    Err(_) => Err(Refusal::Unrepresentable),
+                    Err(_) => Err(WriteError::Unrepresentable),
                 },
             };
         }
@@ -180,7 +185,7 @@ impl Kobako {
             return Ok(encoder.write_bool(false)?);
         }
         if let Some(symbol) = Symbol::from_value(value) {
-            let name = name_of(self, symbol)?.ok_or(Refusal::Unrepresentable)?;
+            let name = name_of(self, symbol)?.ok_or(WriteError::Unrepresentable)?;
             return Ok(encoder.write_sym(&name)?);
         }
         // A Capability Handle the guest received earlier this invocation is
@@ -190,12 +195,12 @@ impl Kobako {
         // unrepresentable rather than a wire-violation Handle.
         if self.is_handle(value) {
             return match self.handle_id_of(value) {
-                0 => Err(Refusal::Unrepresentable),
+                0 => Err(WriteError::Unrepresentable),
                 id => Ok(encoder.write_handle(id)?),
             };
         }
         if value.is_instance_of(mrb, mrb.class_string()) {
-            let string = RString::from_value(value).ok_or(Refusal::Unrepresentable)?;
+            let string = RString::from_value(value).ok_or(WriteError::Unrepresentable)?;
             // SAFETY: the slice is consumed by the encoder before any other
             // mruby call could move or free the string's buffer.
             let bytes = unsafe { string.as_slice(mrb) };
@@ -207,10 +212,10 @@ impl Kobako {
             }?);
         }
         if depth >= MAX_NESTING_DEPTH {
-            return Err(Refusal::Unrepresentable);
+            return Err(WriteError::Unrepresentable);
         }
         if value.is_instance_of(mrb, mrb.class_array()) {
-            let array = RArray::from_value(value).ok_or(Refusal::Unrepresentable)?;
+            let array = RArray::from_value(value).ok_or(WriteError::Unrepresentable)?;
             let items = array.iter(mrb);
             encoder.write_array_len(items.len())?;
             for item in items {
@@ -219,9 +224,9 @@ impl Kobako {
             return Ok(());
         }
         if value.is_instance_of(mrb, mrb.class_hash()) {
-            let hash = RHash::from_value(value).ok_or(Refusal::Unrepresentable)?;
+            let hash = RHash::from_value(value).ok_or(WriteError::Unrepresentable)?;
             encoder.write_map_len(hash.len())?;
-            let mut first_refusal = None;
+            let mut first_error = None;
             let iteration = hash.foreach(mrb, |key: Value, item: Value| {
                 // Keys flow through the same walk, so a `Symbol` key and a
                 // `String` key keep distinct encodings.
@@ -230,18 +235,18 @@ impl Kobako {
                     .and_then(|()| self.write_at(encoder, item, depth + 1))
                 {
                     Ok(()) => Ok(ForEach::Continue),
-                    Err(refusal) => {
-                        first_refusal = Some(refusal);
+                    Err(err) => {
+                        first_error = Some(err);
                         Ok(ForEach::Stop)
                     }
                 }
             });
-            return match first_refusal {
-                Some(refusal) => Err(refusal),
+            return match first_error {
+                Some(err) => Err(err),
                 None => Ok(iteration?),
             };
         }
-        Err(Refusal::Unrepresentable)
+        Err(WriteError::Unrepresentable)
     }
 }
 

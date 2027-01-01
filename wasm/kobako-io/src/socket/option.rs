@@ -264,20 +264,20 @@ fn socket_setsockopt(mrb: &Mrb, self_: Value, args: &[Value]) -> Result<Value, E
     let int = int_of(mrb, (level, protocol), &data)?;
     set_option(socket.fd(mrb)?, protocol, (level, optname), int)
         .map(|()| 0.into_value(mrb))
-        .map_err(|refusal| refusal.into_error(mrb, level, Call::Set))
+        .map_err(|err| err.into_error(mrb, level, Call::Set))
 }
 
 /// Why a socket answered no option: the `errno` wasi-libc set, a value
 /// Linux refuses, an option the socket's protocol does not take, or a level
 /// it does not take.
-enum Refusal {
+enum SockOptionError {
     Os(std::io::Error),
     Invalid,
     Unknown,
     Unsupported,
 }
 
-impl Refusal {
+impl SockOptionError {
     /// The `Errno` Linux answers for `call`: a set raises ENOPROTOOPT for any
     /// option it does not take, as `ip_setsockopt` refuses a level it does
     /// not know; a read raises ENOPROTOOPT for an unknown option at a level
@@ -297,7 +297,7 @@ impl Refusal {
     }
 }
 
-/// Which option call a refusal answers.
+/// Which option call an error answers.
 #[derive(Clone, Copy)]
 enum Call {
     Get,
@@ -322,19 +322,19 @@ fn to_buffer_size(int: i32) -> i32 {
 
 /// A hop limit as `do_ip_setsockopt` takes `IP_TTL`: -1 for Linux's default,
 /// or 1 to 255.
-fn to_hop_limit(int: i32) -> Result<i32, Refusal> {
+fn to_hop_limit(int: i32) -> Result<i32, SockOptionError> {
     match int {
         -1 => Ok(64),
         1..=255 => Ok(int),
-        _ => Err(Refusal::Invalid),
+        _ => Err(SockOptionError::Invalid),
     }
 }
 
 /// `int` within 1 to `max`, as Linux takes a TCP keepalive time or count.
-fn within(int: i32, max: i32) -> Result<i32, Refusal> {
+fn within(int: i32, max: i32) -> Result<i32, SockOptionError> {
     match int {
         1.. if int <= max => Ok(int),
-        _ => Err(Refusal::Invalid),
+        _ => Err(SockOptionError::Invalid),
     }
 }
 
@@ -362,9 +362,14 @@ fn takes(protocol: i32, option: (i32, i32)) -> bool {
 /// Linux's `setsockopt(2)` reads it, through wasi-libc's. An option the
 /// socket's protocol does not take raises ENOPROTOOPT, as `udp_setsockopt`
 /// hands a TCP one to `ip_setsockopt`.
-fn set_option(fd: RawFd, protocol: i32, option: (i32, i32), int: i32) -> Result<(), Refusal> {
+fn set_option(
+    fd: RawFd,
+    protocol: i32,
+    option: (i32, i32),
+    int: i32,
+) -> Result<(), SockOptionError> {
     if !takes(protocol, option) {
-        return Err(Refusal::Unknown);
+        return Err(SockOptionError::Unknown);
     }
     let int = match option {
         (SOL_SOCKET, SO_RCVBUF | SO_SNDBUF) => to_buffer_size(int),
@@ -374,20 +379,20 @@ fn set_option(fd: RawFd, protocol: i32, option: (i32, i32), int: i32) -> Result<
         (IPPROTO_TCP, TCP_KEEPCNT) => within(int, MAX_TCP_KEEPCNT)?,
         _ => int,
     };
-    sys::set_option(fd, option, int).map_err(Refusal::Os)
+    sys::set_option(fd, option, int).map_err(SockOptionError::Os)
 }
 
 /// What the option `(level, optname)` of the socket `fd` numbers reads, as
 /// Linux's `getsockopt(2)` answers it, through wasi-libc's. A TCP option on a
 /// UDP socket raises ENOTSUP, as Linux answers `getsockopt` at a level UDP
 /// does not take.
-fn option_of(fd: RawFd, protocol: i32, option: (i32, i32)) -> Result<i32, Refusal> {
+fn option_of(fd: RawFd, protocol: i32, option: (i32, i32)) -> Result<i32, SockOptionError> {
     match option {
         _ if takes(protocol, option) => {}
-        (IPPROTO_TCP, _) if protocol != IPPROTO_TCP => return Err(Refusal::Unsupported),
-        _ => return Err(Refusal::Unknown),
+        (IPPROTO_TCP, _) if protocol != IPPROTO_TCP => return Err(SockOptionError::Unsupported),
+        _ => return Err(SockOptionError::Unknown),
     }
-    let value = sys::option(fd, option).map_err(Refusal::Os)?;
+    let value = sys::option(fd, option).map_err(SockOptionError::Os)?;
     Ok(match option {
         // WASI reads back the size asked for; Linux reads the doubled one.
         (SOL_SOCKET, SO_RCVBUF | SO_SNDBUF) => to_read_back_size(value),
@@ -407,7 +412,7 @@ fn socket_getsockopt(
     let level = level_of(mrb, level)?;
     let optname = optname_of(mrb, level, optname)?;
     let read = option_of(socket.fd(mrb)?, socket.kind().1, (level, optname));
-    let value = read.map_err(|refusal| refusal.into_error(mrb, level, Call::Get))?;
+    let value = read.map_err(|err| err.into_error(mrb, level, Call::Get))?;
     let option = SockOption {
         family: AF_INET,
         level,

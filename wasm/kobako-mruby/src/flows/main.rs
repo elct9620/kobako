@@ -37,14 +37,14 @@ struct Program {
 }
 
 /// Why the arguments name nothing to run, with the status it ends with.
-struct Refusal {
+struct ParseError {
     message: String,
     status: i64,
 }
 
-impl Refusal {
+impl ParseError {
     fn new(message: impl Into<String>, status: i64) -> Self {
-        Refusal {
+        ParseError {
             message: message.into(),
             status,
         }
@@ -54,7 +54,7 @@ impl Refusal {
 /// Parse `args`, past the program name `args_get` puts first, as `ruby`
 /// does, taking only `-e`, a path, and `--`. Each `-e` adds a line to the
 /// program, its code given apart or joined to the switch.
-fn parse(args: Vec<String>) -> Result<Program, Refusal> {
+fn parse(args: Vec<String>) -> Result<Program, ParseError> {
     let mut rest = args.into_iter().skip(1).peekable();
     let mut code: Option<Vec<u8>> = None;
     while let Some(arg) = rest.next_if(|arg| arg.starts_with('-') && arg.len() > 1) {
@@ -62,10 +62,10 @@ fn parse(args: Vec<String>) -> Result<Program, Refusal> {
             "--" => break,
             "-e" => rest
                 .next()
-                .ok_or_else(|| Refusal::new("no code specified for -e (RuntimeError)", 1))?,
+                .ok_or_else(|| ParseError::new("no code specified for -e (RuntimeError)", 1))?,
             arg if arg.starts_with("-e") => arg[2..].to_owned(),
             switch => {
-                return Err(Refusal::new(
+                return Err(ParseError::new(
                     format!("invalid option {switch} (RuntimeError)"),
                     1,
                 ));
@@ -84,16 +84,17 @@ fn parse(args: Vec<String>) -> Result<Program, Refusal> {
         None => {
             // `-` names the standard input as the program, which it never is.
             let path = rest.next().filter(|path| path != "-").ok_or_else(|| {
-                Refusal::new(
+                ParseError::new(
                     "no program given; the standard input is the script's data",
                     NO_PROGRAM,
                 )
             })?;
             let script = std::fs::read(&path).map_err(|err| {
-                Refusal::new(format!("{} -- {path} (LoadError)", reason_of(&err)), 1)
+                ParseError::new(format!("{} -- {path} (LoadError)", reason_of(&err)), 1)
             })?;
-            let filename = std::ffi::CString::new(path)
-                .map_err(|_| Refusal::new("a program path holds a NUL byte (ArgumentError)", 1))?;
+            let filename = std::ffi::CString::new(path).map_err(|_| {
+                ParseError::new("a program path holds a NUL byte (ArgumentError)", 1)
+            })?;
             (script, filename)
         }
     };
@@ -137,9 +138,9 @@ fn run_process<G: crate::MrbGuest>(
     let program_name = args.first().cloned().unwrap_or_default();
     let program = match parse(args) {
         Ok(program) => program,
-        Err(refusal) => {
-            let _ = writeln!(std::io::stderr(), "{program_name}: {}", refusal.message);
-            return Ok(status_outcome::<G>(kobako, refusal.status));
+        Err(err) => {
+            let _ = writeln!(std::io::stderr(), "{program_name}: {}", err.message);
+            return Ok(status_outcome::<G>(kobako, err.status));
         }
     };
     set_program(kobako, &program)?;

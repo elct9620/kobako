@@ -24,7 +24,7 @@
 use kobako_transport::envelope::{ErrorRecord, OkMessage, YieldReply};
 
 use crate::codec::{CodecError, PayloadCodec};
-use crate::refusal::Position;
+use crate::exception::Position;
 use crate::runtime::Kobako;
 
 pub(crate) fn yield_to_block<G: crate::MrbGuest>(frame: u32, args: &[u8]) -> YieldReply<OkMessage> {
@@ -103,8 +103,8 @@ fn codec_reply(
     position: Position,
     err: CodecError,
 ) -> YieldReply<OkMessage> {
-    match crate::refusal::at(position, err) {
-        Ok(refusal) => error_reply(refusal.class, &refusal.message, Vec::new()),
+    match crate::exception::at(position, err) {
+        Ok(exc) => error_reply(exc.class, &exc.message, Vec::new()),
         Err(error) => raised_reply(mrb, kobako, seq, &error),
     }
 }

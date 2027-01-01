@@ -22,10 +22,10 @@
 
 mod call;
 mod codec;
+mod exception;
 mod flows;
 #[cfg(feature = "msgpack")]
 mod msgpack;
-mod refusal;
 mod reply_room;
 mod runtime;
 
