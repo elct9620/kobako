@@ -294,12 +294,12 @@ impl TcpSock {
         self.check_state()?;
         self.state().inet.charge = Some(charge.clone());
         self.connect_from_port(ports, || {
-            let admitted = rulesets
+            let addrs = rulesets
                 .iter()
                 .map(|ruleset| filter_with(ruleset, &*self.stack, dest, Protocol::Http))
                 .collect::<Result<Vec<_>, _>>()
                 .map_err(|_| Errno::PermissionDenied)?;
-            let real = *admitted.first().ok_or(Errno::PermissionDenied)?;
+            let real = *addrs.first().ok_or(Errno::PermissionDenied)?;
             spend()?;
             self.start_connect(&mut self.state(), real, real);
             Ok(())
@@ -535,7 +535,7 @@ impl TcpSock {
         let Some((stream, _)) = state.host.as_mut() else {
             return Ok(());
         };
-        let queued = state.write_queue.len();
+        let prior_qlen = state.write_queue.len();
         while !state.write_queue.is_empty() {
             match stream.write(state.write_queue.front()) {
                 Ok(n) => state.write_queue.advance(n),
@@ -544,7 +544,7 @@ impl TcpSock {
                 Err(err) => return Err(Errno::from_io_error(&err)),
             }
         }
-        if state.write_queue.len() < queued {
+        if state.write_queue.len() < prior_qlen {
             state.inet.buffers.sndbuf_expand();
         }
         if state.inet.send_shutdown && state.write_queue.is_empty() && !state.fin_sent {
@@ -581,10 +581,10 @@ impl TcpSock {
     /// connection, as Linux resets data arriving after `__tcp_close`, and so
     /// does one past its deadline.
     fn pump_and_wake(&self, mut state: MutexGuard<'_, State>) {
-        let queued = state.write_queue.len();
+        let prior_qlen = state.write_queue.len();
         self.pump(&mut state);
         let reset = state.orphan.is_some()
-            && (!state.receive_queue.is_empty() || self.has_timed_out(&mut state, queued));
+            && (!state.receive_queue.is_empty() || self.has_timed_out(&mut state, prior_qlen));
         if reset {
             Self::reset_host(&mut state);
         }
@@ -599,22 +599,22 @@ impl TcpSock {
     }
 
     /// Whether an orphan's deadline passed with bytes still queued. While its
-    /// Invocation runs, any of the `queued` bytes taken move the deadline on,
+    /// Invocation runs, any of the `prior_qlen` bytes taken move the deadline on,
     /// as an acknowledgement clears `icsk_probes_out`. Past that none do, so a
     /// peer taking a byte at a time keeps no place from other Invocations.
-    fn has_timed_out(&self, state: &mut State, queued: usize) -> bool {
+    fn has_timed_out(&self, state: &mut State, prior_qlen: usize) -> bool {
         if state.write_queue.is_empty() {
             return false;
         }
-        let taken = state.write_queue.len() < queued;
+        let taken = state.write_queue.len() < prior_qlen;
         let is_past_invocation = state.orphan.as_ref().is_some_and(|o| o.charge.is_some());
-        let armed = (taken && !is_past_invocation)
+        let timer = (taken && !is_past_invocation)
             .then(|| self.arm_orphan_timer(state))
             .flatten();
         let Some(orphan) = state.orphan.as_mut() else {
             return false;
         };
-        if let Some((deadline, timer)) = armed {
+        if let Some((deadline, timer)) = timer {
             (orphan.deadline, orphan.timer) = (deadline, timer);
         }
         Instant::now() >= orphan.deadline
@@ -2149,11 +2149,11 @@ mod tests {
         fill(&mut file);
         let mut state = sock.state();
         sock.orphan(&mut state);
-        let queued = state.write_queue.len();
+        let qlen = state.write_queue.len();
         state.orphan.as_mut().unwrap().deadline = Instant::now();
-        let stalled = sock.has_timed_out(&mut state, queued);
-        let taken = sock.has_timed_out(&mut state, queued + 1);
-        let after = sock.has_timed_out(&mut state, queued);
+        let stalled = sock.has_timed_out(&mut state, qlen);
+        let taken = sock.has_timed_out(&mut state, qlen + 1);
+        let after = sock.has_timed_out(&mut state, qlen);
         let orphan = state.orphan.take();
         drop(state);
         drop(orphan);
@@ -2181,8 +2181,8 @@ mod tests {
         let mut state = sock.state();
         let has_whole_span = deadline_of(&state) >= Some(before + TCP_ORPHAN_TIMEOUT);
         state.orphan.as_mut().unwrap().deadline = Instant::now();
-        let queued = state.write_queue.len();
-        let is_given_up = sock.has_timed_out(&mut state, queued + 1);
+        let qlen = state.write_queue.len();
+        let is_given_up = sock.has_timed_out(&mut state, qlen + 1);
         drop(state);
         // The first room the peer makes may let the host take all the rest at
         // once, which ends the stream whole; short of that it reads a reset.

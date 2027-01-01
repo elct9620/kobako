@@ -62,7 +62,7 @@ pub(crate) struct RwSemaphore {
 }
 
 /// What rwsem keeps in its `count`, `owner`, and `wait_list`, under one lock.
-/// `readers`, `granted`, and `tickets` go beyond that shape, for a waiter to
+/// `readers`, `grants`, and `tickets` go beyond that shape, for a waiter to
 /// take the lock itself once woken and for a task to be refused what only its
 /// own shared hold keeps out; they may yet move to a structure of their own.
 #[derive(Default)]
@@ -79,7 +79,7 @@ struct State {
     wait_list: VecDeque<Waiter>,
     /// The waiters a release let in, holding it before they woke, as
     /// `rwsem_mark_wake` grants a reader before it runs.
-    granted: Vec<u64>,
+    grants: Vec<u64>,
     /// Whether the first waiter was handed it, so it alone may take it next,
     /// as `RWSEM_FLAG_HANDOFF`. It stays with the queue while anyone waits.
     handoff: bool,
@@ -142,7 +142,7 @@ impl State {
             }
             left -= 1;
             self.readers.push(waiter.task);
-            self.granted.push(waiter.ticket);
+            self.grants.push(waiter.ticket);
             false
         });
         self.handoff &= !self.wait_list.is_empty();
@@ -150,10 +150,10 @@ impl State {
 
     /// Whether a release let the waiter `ticket` in.
     fn take_granted(&mut self, ticket: u64) -> bool {
-        let Some(at) = self.granted.iter().position(|other| *other == ticket) else {
+        let Some(at) = self.grants.iter().position(|other| *other == ticket) else {
             return false;
         };
-        self.granted.swap_remove(at);
+        self.grants.swap_remove(at);
         true
     }
 

@@ -64,7 +64,7 @@ struct State {
     /// How many holds each held name has.
     holds: HashMap<String, usize>,
     /// The lookups waiting for a hold to drop.
-    waiting: Vec<Waker>,
+    wakers: Vec<Waker>,
     lookups: Vec<String>,
     dials: Vec<SocketAddr>,
     /// The guest's ends of the pairs no dial took yet, oldest first, each
@@ -234,15 +234,15 @@ fn take_own(
 /// the other, as CPython checks since CVE-2024-3219, so a stranger reaching
 /// the listener first is refused rather than joined.
 fn pair_through(listener: &TcpListener) -> io::Result<(TcpStream, TcpStream)> {
-    let dialed = TcpStream::connect(listener.local_addr()?)?;
-    let (accepted, peer) = listener.accept()?;
-    if peer != dialed.local_addr()? || accepted.local_addr()? != dialed.peer_addr()? {
+    let client = TcpStream::connect(listener.local_addr()?)?;
+    let (server, peer) = listener.accept()?;
+    if peer != client.local_addr()? || server.local_addr()? != client.peer_addr()? {
         return Err(io::Error::new(
             io::ErrorKind::ConnectionAborted,
             "a connection other than the pair's own reached its listener",
         ));
     }
-    Ok((accepted, dialed))
+    Ok((server, client))
 }
 
 /// A name held unanswered; dropping it lets each waiting lookup answer.
@@ -260,7 +260,7 @@ impl Drop for Hold<'_> {
                 state.holds.remove(&self.name);
             }
         }
-        state.waiting.drain(..).for_each(Waker::wake);
+        state.wakers.drain(..).for_each(Waker::wake);
     }
 }
 
@@ -269,7 +269,7 @@ impl Stack for Mock {
     /// target through the host's own sockets; an address with neither is
     /// refused, so nothing unrouted reaches the host network.
     fn connect(&self, addr: SocketAddr) -> io::Result<TcpStream> {
-        let paired = {
+        let guest = {
             let mut state = self.state();
             let guest = take_own(&mut state.pairs, addr);
             if guest.is_some() {
@@ -277,7 +277,7 @@ impl Stack for Mock {
             }
             guest
         };
-        match paired {
+        match guest {
             Some(guest) => Ok(guest),
             None => HostInet.connect(self.dial(IpProtocol::Tcp, addr)?),
         }
@@ -319,7 +319,7 @@ impl Resolver for Mock {
         Box::pin(poll_fn(move |cx| {
             let mut state = state.lock().unwrap_or_else(PoisonError::into_inner);
             if state.holds.contains_key(&key) {
-                state.waiting.push(cx.waker().clone());
+                state.wakers.push(cx.waker().clone());
                 return Poll::Pending;
             }
             Poll::Ready(Ok(state.answers.get(&key).cloned().unwrap_or_default()))

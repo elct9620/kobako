@@ -156,8 +156,8 @@ impl NameLookup {
                         Ok(addresses) if addresses.is_empty() => Err(LookupError::NoName),
                         Ok(mut addresses) => {
                             // Each real address once, so each takes one virtual one.
-                            let mut seen = HashSet::new();
-                            addresses.retain(|ip| seen.insert(*ip));
+                            let mut ip_set = HashSet::new();
+                            addresses.retain(|ip| ip_set.insert(*ip));
                             Ok(addresses)
                         }
                         other => other,

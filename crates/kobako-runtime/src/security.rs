@@ -89,18 +89,18 @@ impl SecurityOperations for KobakoSecurity {
 /// a call starts.
 pub struct WalkGuard {
     /// The mounts a Policy judges; no other holds anything to keep true.
-    guarded: Vec<Arc<VfsMount>>,
+    mounts: Vec<Arc<VfsMount>>,
 }
 
 impl WalkGuard {
     /// What keeps each Policy over `mounts` judging the path it means to.
     pub fn new<'a>(mounts: impl IntoIterator<Item = &'a Mount>) -> Self {
-        let guarded = mounts
+        let mounts = mounts
             .into_iter()
             .filter(|mount| mount.policy().is_some())
             .map(|mount| mount.mnt().clone())
             .collect();
-        Self { guarded }
+        Self { mounts }
     }
 
     /// Refuse a call through a descriptor unless its dentry still names what the
@@ -111,7 +111,7 @@ impl WalkGuard {
     /// a directory behind the runtime's back from having a Policy judge a path it no
     /// longer stands at.
     pub fn check(&self, path: &Path) -> Result<(), Errno> {
-        if !self.guarded.iter().any(|mnt| Arc::ptr_eq(mnt, path.mnt())) {
+        if !self.mounts.iter().any(|mnt| Arc::ptr_eq(mnt, path.mnt())) {
             return Ok(());
         }
         let dentry = path.dentry();

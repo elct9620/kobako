@@ -33,7 +33,7 @@ fn decode_base64(text: &[u8]) -> Option<Vec<u8>> {
     if !text.len().is_multiple_of(4) {
         return None;
     }
-    let mut decoded = Vec::with_capacity(text.len() / 4 * 3);
+    let mut output = Vec::with_capacity(text.len() / 4 * 3);
     for chunk in text.chunks(4) {
         let padding = chunk.iter().rev().take_while(|byte| **byte == b'=').count();
         if padding > 2 {
@@ -44,9 +44,9 @@ fn decode_base64(text: &[u8]) -> Option<Vec<u8>> {
             let value = u32::try_from(BASE64.iter().position(|b| b == byte)?).ok()?;
             n |= value << (18 - 6 * i);
         }
-        decoded.extend(n.to_be_bytes()[1..4 - padding].iter());
+        output.extend(n.to_be_bytes()[1..4 - padding].iter());
     }
-    Some(decoded)
+    Some(output)
 }
 
 /// A placement and a placeholder paired with the source of the value that
@@ -81,13 +81,13 @@ where
     ) -> Result<Option<Vec<(String, Secret)>>, CredentialUnavailable> {
         let header = self.placement.header();
         let placeholder = self.placeholder.as_bytes();
-        let mut carrying = request
+        let mut matches = request
             .headers
             .iter()
             .filter(|(name, _)| name.eq_ignore_ascii_case(header))
             .map(|(_, value)| (occurrences_of(placeholder, value), *value))
             .filter(|(count, _)| *count > 0);
-        let value = match (carrying.next(), carrying.next()) {
+        let value = match (matches.next(), matches.next()) {
             (None, _) => return Ok(None),
             (Some((1, value)), None) => value,
             _ => return Err(CredentialUnavailable),
@@ -95,10 +95,10 @@ where
         let Some(secret) = (self.source)(request)? else {
             return Ok(None);
         };
-        let replaced = replace_in(value, placeholder, &secret);
+        let value = replace_in(value, placeholder, &secret);
         Ok(Some(vec![(
             header.to_ascii_lowercase(),
-            Secret::new(replaced),
+            Secret::new(value),
         )]))
     }
 }
@@ -109,9 +109,9 @@ where
 fn replace_in(value: &[u8], placeholder: &[u8], secret: &Secret) -> Vec<u8> {
     if let Some(pair) = basic_pair_of(value).filter(|pair| position_of(placeholder, pair).is_some())
     {
-        let mut replaced = BASIC.to_vec();
-        replaced.extend(encode_base64(&replace_first(&pair, placeholder, secret)));
-        return replaced;
+        let mut output = BASIC.to_vec();
+        output.extend(encode_base64(&replace_first(&pair, placeholder, secret)));
+        return output;
     }
     replace_first(value, placeholder, secret)
 }

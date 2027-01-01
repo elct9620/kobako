@@ -254,16 +254,16 @@ impl Future for Queries {
         // landing after the read wakes the task; one landing before it is
         // read again at once.
         loop {
-            let changed = self.waker.poll_changed(cx);
+            let poll = self.waker.poll_changed(cx);
             // A stopped reactor brings no reply again.
-            if let Poll::Ready(Err(_)) = changed {
+            if let Poll::Ready(Err(_)) = poll {
                 return Poll::Ready(Err(LookupError::Again));
             }
             self.queries.iter_mut().for_each(Query::take_replies);
             if self.queries.iter().all(|query| query.replies().answered) {
                 break;
             }
-            if changed.is_pending() {
+            if poll.is_pending() {
                 return Poll::Pending;
             }
         }

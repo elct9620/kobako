@@ -205,7 +205,7 @@ impl Reactor {
         self.timers
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .retain(|(_, armed)| !armed.will_wake(waker));
+            .retain(|(_, other)| !other.will_wake(waker));
     }
 
     fn repoll(&self) -> MutexGuard<'_, Vec<Weak<dyn Ready>>> {
@@ -216,7 +216,7 @@ impl Reactor {
     /// it asks.
     fn schedule_repoll(&self, ready: Weak<dyn Ready>) {
         let mut repoll = self.repoll();
-        if !repoll.iter().any(|queued| queued.ptr_eq(&ready)) {
+        if !repoll.iter().any(|other| other.ptr_eq(&ready)) {
             repoll.push(ready);
         }
         drop(repoll);

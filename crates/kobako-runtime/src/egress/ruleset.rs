@@ -260,15 +260,15 @@ fn parse_host(host: &str) -> Result<Pattern, EntryError> {
     if host == "*" {
         return Ok(Pattern::AnyName);
     }
-    let (named, pattern_of): (_, fn(String) -> Pattern) = match host.strip_prefix("*.") {
+    let (name, pattern_of): (_, fn(String) -> Pattern) = match host.strip_prefix("*.") {
         Some(suffix) => (suffix, Pattern::Wildcard),
         None => (host, Pattern::Name),
     };
-    match Host::parse(named) {
+    match Host::parse(name) {
         // A `*` elsewhere would match no name the guest looks up, so a
         // denial written on it would deny nothing.
         Some(Host::Name(name)) if !name.contains('*') => Ok(pattern_of(name)),
-        Some(Host::Address(ip)) if named == host => {
+        Some(Host::Address(ip)) if name == host => {
             let (ip, prefix) = to_screened_net(ip, full_prefix_of(ip), host)?;
             Ok(Pattern::Cidr(ip, prefix))
         }

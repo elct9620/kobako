@@ -230,7 +230,7 @@ async fn exchange(
         .await?;
     for reopen in [false, true] {
         let replied = replies.iter().any(Option::is_some);
-        let Some(unreplied) = replies.iter().position(Option::is_none) else {
+        let Some(index) = replies.iter().position(Option::is_none) else {
             break;
         };
         if !replied {
@@ -240,7 +240,7 @@ async fn exchange(
             socket = WatchedSocket::connect_udp(server)?;
         }
         let deadline = Instant::now() + timeout;
-        let (id, rtype) = questions[unreplied];
+        let (id, rtype) = questions[index];
         socket
             .send(&encode_query(id, name, rtype)?, deadline)
             .await?;
@@ -561,8 +561,8 @@ impl<S: Source> WatchedSocket<S> {
     async fn wait_for_change(&self, deadline: Instant) -> bool {
         let mut timer = None;
         poll_fn(|cx| {
-            if let Poll::Ready(changed) = self.waker.poll_changed(cx) {
-                return Poll::Ready(changed.is_ok());
+            if let Poll::Ready(result) = self.waker.poll_changed(cx) {
+                return Poll::Ready(result.is_ok());
             }
             if Instant::now() >= deadline {
                 return Poll::Ready(false);
