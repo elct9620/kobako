@@ -42,7 +42,7 @@ The table is specified with the wire format, and its scenarios are the payload e
 - `test/e2e/test_guest_value_refusal.rb`
 - `test/fuzz/test_roundtrip_fuzz.rb`
 - `test/fuzz/test_guest_value_fuzz.rb`
-- `wasm/kobako-mruby/src/refusal.rs`
+- `wasm/kobako-mruby/src/exception.rs`
 
 ## `CD-002` The widest integer the wire carries crosses both ways
 

@@ -44,7 +44,7 @@ fn call_entrypoint<G: crate::MrbGuest>(
 ) -> Result<Outcome<OkMessage>, Panic> {
     use super::{boot, panic};
     use crate::codec::PayloadCodec;
-    use crate::refusal::Position;
+    use crate::exception::Position;
     use beni::{Module, ReprValue};
 
     boot::enter::<G>(kobako, preamble)?;

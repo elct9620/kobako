@@ -1,7 +1,7 @@
-//! What a codec refusal becomes at the position it happened.
+//! The exception a codec error becomes at the position it happened.
 //!
-//! A codec reports only what it could not do. The class and wording that
-//! refusal reaches its reader as follow from the position instead, because
+//! A codec reports only what it could not do. The class and wording its
+//! error reaches its reader as follow from the position instead, because
 //! the position is what fixes the direction the value was travelling and
 //! who is listening at the other end.
 //!
@@ -13,7 +13,7 @@ use crate::codec::CodecError;
 
 // `TRANSPORT_ERROR` is the one class in this table that is kobako's own
 // namespaced constant rather than an mruby core class, so a caller
-// delivering a refusal into a guest frame reaches it through `Kobako`
+// raising an exception into a guest frame reaches it through `Kobako`
 // instead of by name.
 pub(crate) use kobako_transport::envelope::{SANDBOX_ERROR, TRANSPORT_ERROR};
 
@@ -38,20 +38,20 @@ pub(crate) enum Position {
     InvocationValue,
 }
 
-/// The failure a refusal reaches its reader as: an error class, and the
-/// wording that class carries. How it is delivered — raised in the guest
+/// The exception a codec error reaches its reader as: an error class, and
+/// the wording that class carries. How it is delivered — raised in the guest
 /// frame, framed as a Panic, or written to a Yield Reply's error arm — is
 /// the position's own business.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Refusal {
+pub(crate) struct Exception {
     pub class: &'static str,
     pub message: String,
 }
 
-impl Refusal {
+impl Exception {
     /// The exchange did not complete, whatever stopped it.
     fn transport(message: impl Into<String>) -> Self {
-        Refusal {
+        Exception {
             class: TRANSPORT_ERROR,
             message: message.into(),
         }
@@ -114,21 +114,21 @@ impl Position {
     }
 }
 
-/// Attribute one codec refusal to the position that provoked it. What mruby
+/// Attribute one codec error to the position that provoked it. What mruby
 /// raised is no position's to word, so it answers as itself, for its caller
 /// to deliver as it does any other exception.
-pub(crate) fn at(position: Position, err: CodecError) -> Result<Refusal, beni::Error> {
+pub(crate) fn at(position: Position, err: CodecError) -> Result<Exception, beni::Error> {
     Ok(match err {
         CodecError::Raised(error) => return Err(error),
-        CodecError::Unrepresentable { type_name } => Refusal {
+        CodecError::Unrepresentable { type_name } => Exception {
             class: position.unrepresentable_class(),
             message: format!(
                 "{} of type {type_name} is not a supported sandbox value type",
                 position.value_name()
             ),
         },
-        CodecError::Malformed => Refusal::transport(position.unreadable_message()),
-        CodecError::Unserved => Refusal {
+        CodecError::Malformed => Exception::transport(position.unreadable_message()),
+        CodecError::Unserved => Exception {
             class: position.unserved_class(),
             message: format!(
                 "this guest's schema does not serve the {} position",
@@ -144,12 +144,12 @@ pub(crate) fn at(position: Position, err: CodecError) -> Result<Refusal, beni::E
 /// no frontend reaches that behavior.
 #[cfg(test)]
 mod tests {
-    use super::{CodecError, Position, Refusal, TRANSPORT_ERROR};
+    use super::{CodecError, Exception, Position, TRANSPORT_ERROR};
     use kobako_transport::envelope::Outcome;
 
     /// The wording `err` takes at `position`, for a kind mruby did not raise.
-    fn at(position: Position, err: CodecError) -> Refusal {
-        super::at(position, err).expect("a refusal the position words must not answer as raised")
+    fn at(position: Position, err: CodecError) -> Exception {
+        super::at(position, err).expect("an error the position words must not answer as raised")
     }
 
     fn unrepresentable() -> CodecError {
@@ -184,15 +184,15 @@ mod tests {
     // @behavior CD-027 CD-028
     #[test]
     fn an_unrepresentable_invocation_value_fails_the_invocation() {
-        let refusal = at(Position::InvocationValue, unrepresentable());
+        let exception = at(Position::InvocationValue, unrepresentable());
 
         assert_eq!(
-            refusal.class, "Kobako::SandboxError",
+            exception.class, "Kobako::SandboxError",
             "an unrepresentable invocation value must refuse as the invocation failing, \
              since no guest frame is left to raise into"
         );
         assert_eq!(
-            refusal.message, "return value of type Proc is not a supported sandbox value type",
+            exception.message, "return value of type Proc is not a supported sandbox value type",
             "the refusal must name the type the codec reported, so a developer sees which \
              one failed without an implicit inspect"
         );
@@ -241,12 +241,12 @@ mod tests {
     // @behavior CD-031
     #[test]
     fn a_run_payload_reports_what_the_codec_reported() {
-        let refusals = [
+        let exceptions = [
             at(Position::RunArguments, unrepresentable()),
             at(Position::RunArguments, CodecError::Malformed),
             at(Position::RunArguments, CodecError::Unserved),
         ];
-        let messages: Vec<_> = refusals.iter().map(|r| r.message.as_str()).collect();
+        let messages: Vec<_> = exceptions.iter().map(|e| e.message.as_str()).collect();
 
         assert_eq!(
             messages.len(),
@@ -262,7 +262,7 @@ mod tests {
     // @behavior CD-047
     #[test]
     fn an_unframed_run_is_worded_apart_from_every_argument_refusal() {
-        let argument_refusals = [
+        let argument_messages = [
             CodecError::Malformed,
             CodecError::Unserved,
             unrepresentable(),
@@ -288,9 +288,9 @@ mod tests {
         };
 
         assert!(
-            !argument_refusals.contains(&unframed.error.message),
+            !argument_messages.contains(&unframed.error.message),
             "a Run whose envelope does not frame must fail under wording distinct from every \
-             refusal of its arguments: {argument_refusals:?}"
+             refusal of its arguments: {argument_messages:?}"
         );
     }
 
