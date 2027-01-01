@@ -26,7 +26,7 @@ With `include-component-in-tag: false`, release-please tags a standalone release
 
 ## Track Selection
 
-The gem package `.` claims every root change except `exclude-paths: ["wasm", "crates"]`; each crate package claims its own subtree.
+The gem package `.` claims every root change except `exclude-paths: ["wasm", "crates", "web"]`; each crate package claims its own subtree.
 
 | A commit that touches… | Triggers |
 |------------------------|----------|
@@ -34,10 +34,11 @@ The gem package `.` claims every root change except `exclude-paths: ["wasm", "cr
 | a listed crate package's path | Linked crate group |
 | both root and a listed crate path | Both |
 | only an unlisted path under `wasm/` or `crates/` | Neither |
+| only the website, `web/` | Neither |
 
 One crate in the group releasing syncs every other to the same version. A commit touching both tracks releases both, so avoid it unless a coordinated dual release is intended. `wasm/kobako-wasm` and `crates/kobako-parity` are not packages, so a change confined to them releases nothing.
 
-`exclude-paths` must stay symmetric. Both `wasm/` and `crates/` have a workspace-root `Cargo.lock` and `Cargo.toml` that no package claims. Excluding only one lets crate-only work leak into the gem.
+`exclude-paths` must name both crate trees. Both `wasm/` and `crates/` have a workspace-root `Cargo.lock` and `Cargo.toml` that no package claims. Excluding only one lets crate-only work leak into the gem.
 
 ## Version Bumps
 

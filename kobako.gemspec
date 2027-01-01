@@ -32,7 +32,7 @@ Gem::Specification.new do |spec|
   #     .claude/ Rakefile .rubocop.yml Steepfile rbs_collection.yaml
   #     rbs_collection.lock.yaml .ruby-version — `gem install` uses
   #     extconf.rb, not rake
-  #   * non-runtime content: test/ wasm/ docs/ benchmark/ examples/
+  #   * non-runtime content: test/ wasm/ docs/ web/ benchmark/ examples/
   #     AGENTS.md .spec/ .sumi.json
   #   * placeholder: data/.keep — superseded by the appended data/kobako.wasm
   #
@@ -58,7 +58,7 @@ Gem::Specification.new do |spec|
         (f.start_with?("crates/") && !f.start_with?(*ext_crates)) ||
         f.match?(%r{\Acrates/[^/]+/tests/}) ||
         f.start_with?(*%w[bin/ Gemfile Gemfile.lock .gitignore test/ .github/ .cargo/ .rubocop.yml
-                          tasks/ build_config/ wasm/ docs/ benchmark/ examples/ .powerloop/
+                          tasks/ build_config/ wasm/ docs/ web/ benchmark/ examples/ .powerloop/
                           .spec/ .sumi.json .claude/ AGENTS.md Rakefile Steepfile
                           rbs_collection.yaml rbs_collection.lock.yaml sig/_external/ data/.keep
                           rust-toolchain.toml .ruby-version])
