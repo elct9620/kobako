@@ -225,7 +225,7 @@ fn a_policy_cannot_make_a_read_only_mount_writable() {
         return;
     };
     let asked = Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let seen = asked.clone();
+    let flag = asked.clone();
     sandbox
         .mount_with_policy(
             "/data",
@@ -233,7 +233,7 @@ fn a_policy_cannot_make_a_read_only_mount_writable() {
             Access::Read,
             Arc::new(move |request: &MountRequest<'_>| {
                 if request.access == Access::ReadWrite {
-                    seen.store(true, std::sync::atomic::Ordering::SeqCst);
+                    flag.store(true, std::sync::atomic::Ordering::SeqCst);
                 }
                 true
             }),
@@ -282,7 +282,7 @@ fn a_context_replaces_a_mount_for_its_invocation_only() {
     let Some(sandbox) = sandbox_with_note() else {
         return;
     };
-    let replaced = sandbox
+    let first = sandbox
         .eval_with(READ_NOTE, |ctx| {
             ctx.mount("/data", tmpfs("other"), Access::Read)
         })
@@ -292,7 +292,7 @@ fn a_context_replaces_a_mount_for_its_invocation_only() {
     let next = sandbox.eval(READ_NOTE).unwrap().value().unwrap();
 
     assert_eq!(
-        (text(replaced), text(next)),
+        (text(first), text(next)),
         ("other".to_string(), "hello".to_string()),
         "Context::mount must replace the mount for its own invocation and leave the next \
          reading the Sandbox's own mount"

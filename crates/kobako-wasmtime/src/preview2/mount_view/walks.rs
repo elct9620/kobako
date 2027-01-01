@@ -37,9 +37,13 @@ fn make_directory(target: &std::path::Path) {
 }
 
 /// A guest over a Policy's Mount over `file_and_directory`, and the Policy.
-fn recorded(access: Access) -> (Guest, Arc<RecordsAsks>) {
+fn guest_and_policy(access: Access) -> (Guest, Arc<RecordsAsks>) {
     let policy = Arc::new(RecordsAsks::default());
-    let guest = Guest::new(&[judged(file_and_directory(), access, policy.clone())]);
+    let guest = Guest::new(&[root_mount_with_policy(
+        file_and_directory(),
+        access,
+        policy.clone(),
+    )]);
     (guest, policy)
 }
 
@@ -60,9 +64,9 @@ fn an_unlink_with_a_trailing_slash_answers_for_the_name_itself() {
     let root = guest.root();
     let answers =
         ["dir/", "file.txt/", "gone/", "new.txt/"].map(|path| guest.unlink_file_at(root, path));
-    let kept = ["dir", "file.txt", "gone"].map(|name| host.join(name).symlink_metadata().is_ok());
+    let exists = ["dir", "file.txt", "gone"].map(|name| host.join(name).symlink_metadata().is_ok());
     assert_eq!(
-        (answers, kept),
+        (answers, exists),
         (
             [
                 Err(ErrorCode::IsDirectory),
@@ -112,19 +116,19 @@ fn a_path_through_a_link_beneath_a_mount_with_a_policy_is_judged_where_it_leads(
         guest.read_file("file.txt/key").map(drop),
         guest.unlink_file_at(root, "file.txt/key"),
     ];
-    let kept = host.join("target/key").exists();
+    let exists = host.join("target/key").exists();
     let (_host, mut guest) = mount_link(
         "policy-link-allowed",
         directory_with_key,
         Access::ReadWrite,
         Some(Arc::new(AllowsAll)),
     );
-    let followed = [
+    let through_link = [
         guest.read_file("file.txt/key").map(drop),
         open_result(guest.open("file.txt", OpenFlags::empty(), DescriptorFlags::READ)),
     ];
     assert_eq!(
-        (results, kept, followed),
+        (results, exists, through_link),
         ([Err(ErrorCode::Access); 2], true, [Ok(()); 2]),
         "open-at and unlink-file-at through a host link beneath a Mount with a Policy through \
          wasi:filesystem must answer what the Policy says of where the link leads, access for a \
@@ -161,9 +165,9 @@ fn a_link_out_of_a_directory_or_into_a_loop_answers_as_without_a_policy() {
             (answers, removed)
         })
         .collect();
-    let kept = outside.join("key").exists();
+    let exists = outside.join("key").exists();
     assert_eq!(
-        (answers, kept),
+        (answers, exists),
         (
             vec![
                 ([Err(ErrorCode::NoEntry), Ok(())], true),
@@ -184,11 +188,15 @@ fn a_link_out_of_a_directory_or_into_a_loop_answers_as_without_a_policy() {
 // @behavior RT-126
 #[test]
 fn a_lookup_that_fails_fails_the_call_beneath_a_policy() {
-    let failing = Wrap::new(
+    let filesystem = Wrap::new(
         tmpfs_holding(&[("dir/file.txt", "granted")]),
         Arc::new(FailsLookingUpDir),
     );
-    let mut guest = Guest::new(&[judged(failing, Access::Read, Arc::new(AllowsAll))]);
+    let mut guest = Guest::new(&[root_mount_with_policy(
+        filesystem,
+        Access::Read,
+        Arc::new(AllowsAll),
+    )]);
     assert_eq!(
         guest.read_file("dir/file.txt"),
         Err(ErrorCode::Io),
@@ -255,7 +263,7 @@ fn a_security_module_the_driver_was_built_with_judges_the_guest() {
     let tmpfs = file_and_directory();
     let mut guest = Guest::with_security(
         vec![Arc::new(RefusesMkdir)],
-        &[mounted(tmpfs.clone(), Access::ReadWrite)],
+        &[root_mount(tmpfs.clone(), Access::ReadWrite)],
     );
     let root = guest.root();
     assert_eq!(
@@ -276,7 +284,7 @@ fn a_security_module_the_driver_was_built_with_judges_the_guest() {
 #[test]
 fn a_path_ending_in_a_dot_makes_nothing_where_no_directory_stands() {
     let tmpfs = file_and_directory();
-    let mut guest = Guest::new(&[mounted(tmpfs.clone(), Access::ReadWrite)]);
+    let mut guest = Guest::new(&[root_mount(tmpfs.clone(), Access::ReadWrite)]);
     let root = guest.root();
     let answers = [
         guest.create_directory_at(root, "missing/."),
@@ -296,7 +304,7 @@ fn a_path_ending_in_a_dot_makes_nothing_where_no_directory_stands() {
 #[test]
 fn a_path_ending_in_a_dot_is_neither_removed_nor_moved() {
     let tmpfs = file_and_directory();
-    let mut guest = Guest::new(&[mounted(tmpfs.clone(), Access::ReadWrite)]);
+    let mut guest = Guest::new(&[root_mount(tmpfs.clone(), Access::ReadWrite)]);
     let root = guest.root();
     let answers = [
         guest.remove_directory_at(root, "dir/."),
@@ -331,7 +339,7 @@ fn a_path_ending_in_a_dot_is_neither_removed_nor_moved() {
 // @behavior RT-103
 #[test]
 fn a_create_of_what_already_stands_changes_nothing() {
-    let mut guest = Guest::new(&[mounted(file_and_directory(), Access::Read)]);
+    let mut guest = Guest::new(&[root_mount(file_and_directory(), Access::Read)]);
     let answers = ["file.txt", "dir"].map(|path| {
         open_result(guest.open_nofollow(path, OpenFlags::CREATE, DescriptorFlags::READ))
     });
@@ -468,7 +476,7 @@ fn a_create_through_a_trailing_slash_answers_eisdir_before_following_a_link() {
 // @behavior RT-116
 #[test]
 fn an_offset_past_the_largest_signed_offset_is_invalid() {
-    let mut guest = Guest::new(&[mounted(file_and_directory(), Access::ReadWrite)]);
+    let mut guest = Guest::new(&[root_mount(file_and_directory(), Access::ReadWrite)]);
     let file = guest
         .open(
             "file.txt",
@@ -497,7 +505,7 @@ fn an_offset_past_the_largest_signed_offset_is_invalid() {
 // @behavior RT-136
 #[test]
 fn a_read_whose_end_passes_the_largest_signed_offset_is_invalid() {
-    let mut guest = Guest::new(&[mounted(file_and_directory(), Access::ReadWrite)]);
+    let mut guest = Guest::new(&[root_mount(file_and_directory(), Access::ReadWrite)]);
     let file = guest
         .open("file.txt", OpenFlags::empty(), DescriptorFlags::READ)
         .expect("file.txt must open to read");
@@ -519,7 +527,7 @@ fn a_read_whose_end_passes_the_largest_signed_offset_is_invalid() {
 #[test]
 fn sizing_a_file_opened_only_to_read_answers_by_its_mount_then_as_linux_does() {
     let size = |access, flags| {
-        let mut guest = Guest::new(&[mounted(file_and_directory(), access)]);
+        let mut guest = Guest::new(&[root_mount(file_and_directory(), access)]);
         let file = guest
             .open("file.txt", OpenFlags::empty(), flags)
             .expect("file.txt must open");
@@ -544,7 +552,7 @@ fn sizing_a_file_opened_only_to_read_answers_by_its_mount_then_as_linux_does() {
 // @behavior RT-139
 #[test]
 fn a_mount_whose_policy_decides_may_be_written() {
-    let (mut guest, policy) = recorded(Access::ReadWrite);
+    let (mut guest, policy) = guest_and_policy(Access::ReadWrite);
     let file = guest
         .open("file.txt", OpenFlags::empty(), DescriptorFlags::WRITE)
         .expect("file.txt must open to write");
@@ -563,7 +571,7 @@ fn a_mount_whose_policy_decides_may_be_written() {
 #[test]
 fn an_open_that_may_create_asks_to_make_the_file_before_it_finds_what_stands() {
     let open = |path| {
-        let (mut guest, policy) = recorded(Access::ReadWrite);
+        let (mut guest, policy) = guest_and_policy(Access::ReadWrite);
         let answer =
             open_result(guest.open_nofollow(path, OpenFlags::CREATE, DescriptorFlags::READ));
         (answer, asks(&policy))
@@ -593,7 +601,11 @@ fn an_open_that_may_create_asks_to_make_the_file_before_it_finds_what_stands() {
 #[test]
 fn a_mount_whose_policy_refuses_its_root_still_reads_beneath_it() {
     let policy = Arc::new(RefusesTheRoot::default());
-    let mut guest = Guest::new(&[judged(file_and_directory(), Access::Read, policy.clone())]);
+    let mut guest = Guest::new(&[root_mount_with_policy(
+        file_and_directory(),
+        Access::Read,
+        policy.clone(),
+    )]);
     let read = guest.read_file("file.txt");
     let paths = policy.0.lock().unwrap().clone();
     assert_eq!(
@@ -614,14 +626,14 @@ fn an_open_of_a_missing_path_that_makes_nothing_answers_enoent() {
     let write_new = |guest: &mut Guest| {
         open_result(guest.open_nofollow("new.txt", OpenFlags::empty(), DescriptorFlags::WRITE))
     };
-    let read_only = write_new(&mut Guest::new(&[mounted(
+    let read_only = write_new(&mut Guest::new(&[root_mount(
         file_and_directory(),
         Access::Read,
     )]));
-    let (mut guest, policy) = recorded(Access::Read);
-    let policed = write_new(&mut guest);
+    let (mut guest, policy) = guest_and_policy(Access::Read);
+    let with_policy = write_new(&mut guest);
     assert_eq!(
-        (read_only, policed, asks(&policy)),
+        (read_only, with_policy, asks(&policy)),
         (Err(ErrorCode::NoEntry), Err(ErrorCode::NoEntry), Vec::new()),
         "open-at to write a missing path without create beneath a read-only Mount and beneath a \
          Mount with a Policy through wasi:filesystem must answer no-entry and ask the Policy \
@@ -634,7 +646,7 @@ fn an_open_of_a_missing_path_that_makes_nothing_answers_enoent() {
 // @behavior RT-148
 #[test]
 fn what_stands_at_a_path_answers_before_a_read_only_mount_refuses() {
-    let mut guest = Guest::new(&[mounted(file_and_directory(), Access::Read)]);
+    let mut guest = Guest::new(&[root_mount(file_and_directory(), Access::Read)]);
     assert_eq!(
         (
             open_result(guest.open_nofollow(
@@ -657,7 +669,7 @@ fn what_stands_at_a_path_answers_before_a_read_only_mount_refuses() {
 #[test]
 fn an_open_making_or_emptying_a_file_with_no_right_opens_it_to_read() {
     let tmpfs = file_and_directory();
-    let mut guest = Guest::new(&[mounted(tmpfs.clone(), Access::ReadWrite)]);
+    let mut guest = Guest::new(&[root_mount(tmpfs.clone(), Access::ReadWrite)]);
     let mut read_unasked = |path, open_flags| {
         let file = guest.open_nofollow(path, open_flags, DescriptorFlags::empty())?;
         guest.read(file, 64, 0)
@@ -689,7 +701,7 @@ fn an_open_making_or_emptying_a_file_with_no_right_opens_it_to_read() {
 #[test]
 fn the_runtime_answers_for_an_operation_a_filesystem_lacks() {
     let filesystem = Arc::new(ChangesNothing(file_and_directory()));
-    let mut guest = Guest::new(&[mounted(filesystem, Access::ReadWrite)]);
+    let mut guest = Guest::new(&[root_mount(filesystem, Access::ReadWrite)]);
     let root = guest.root();
     assert_eq!(
         (
@@ -716,7 +728,7 @@ fn the_runtime_answers_for_an_operation_a_filesystem_lacks() {
 #[test]
 fn a_link_no_filesystem_makes_is_answered_by_what_stands() {
     let tmpfs = tmpfs_with("file.txt", "granted");
-    let mut guest = Guest::new(&[mounted(tmpfs.clone(), Access::ReadWrite)]);
+    let mut guest = Guest::new(&[root_mount(tmpfs.clone(), Access::ReadWrite)]);
     let root = guest.root();
     assert_eq!(
         (
@@ -746,7 +758,7 @@ fn a_link_no_filesystem_makes_is_answered_by_what_stands() {
 // @behavior RT-202
 #[test]
 fn a_link_to_an_absolute_path_is_not_made() {
-    let mut guest = Guest::new(&[mounted(Arc::new(MakesLinks), Access::ReadWrite)]);
+    let mut guest = Guest::new(&[root_mount(Arc::new(MakesLinks), Access::ReadWrite)]);
     let root = guest.root();
     assert_eq!(
         (
@@ -784,7 +796,7 @@ fn a_trailing_slash_on_a_link_to_a_directory_reads_no_link() {
 // @behavior RT-187
 #[test]
 fn a_call_asking_no_time_succeeds() {
-    let mut guest = Guest::new(&[mounted(file_and_directory(), Access::Read)]);
+    let mut guest = Guest::new(&[root_mount(file_and_directory(), Access::Read)]);
     let root = guest.root();
     assert_eq!(
         (
@@ -802,7 +814,7 @@ fn a_call_asking_no_time_succeeds() {
 // @behavior RT-289
 #[test]
 fn a_readlink_of_an_empty_path_answers_enoent() {
-    let mut guest = Guest::new(&[mounted(file_and_directory(), Access::ReadWrite)]);
+    let mut guest = Guest::new(&[root_mount(file_and_directory(), Access::ReadWrite)]);
     let root = guest.root();
     let file = guest
         .open("file.txt", OpenFlags::empty(), DescriptorFlags::READ)

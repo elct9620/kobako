@@ -265,16 +265,16 @@ mod tests {
             }
         }
 
-        let mut path_taken = Catalog::default();
-        path_taken
+        let mut with_path = Catalog::default();
+        with_path
             .bind("Storage", Arc::new(AnswersNothing))
             .expect("the path is free");
-        let mut name_taken = Catalog::default();
-        name_taken
+        let mut with_name = Catalog::default();
+        with_name
             .snippets
             .register_source("File", "1")
             .expect("the name is free");
-        let refused = [&mut path_taken, &mut name_taken].map(|catalog| {
+        let refused = [&mut with_path, &mut with_name].map(|catalog| {
             Extensions::default()
                 .install(catalog, Arc::new(BacksStorage))
                 .is_err()
@@ -282,8 +282,8 @@ mod tests {
         assert_eq!(
             (
                 refused,
-                path_taken.snippets.table().entries.len(),
-                name_taken.lookup("Storage").is_some()
+                with_path.snippets.table().entries.len(),
+                with_name.lookup("Storage").is_some()
             ),
             ([true, true], 0, false),
             "an Extension refused at install for a path already bound must leave no snippet, and \
@@ -321,8 +321,8 @@ mod tests {
     // @behavior EX-017
     #[test]
     fn resolve_shares_one_object_across_paths_of_a_shared_provider() {
-        let shared: ProviderFn = Arc::new(|| Arc::new(AnswersNothing) as Arc<dyn Receiver>);
-        let resolutions = resolve_specs(&[("File", shared.clone()), ("Dir", shared.clone())]);
+        let provider: ProviderFn = Arc::new(|| Arc::new(AnswersNothing) as Arc<dyn Receiver>);
+        let resolutions = resolve_specs(&[("File", provider.clone()), ("Dir", provider.clone())]);
         assert_eq!(resolutions.len(), 2);
         assert!(
             Arc::ptr_eq(&resolutions[0].1, &resolutions[1].1),

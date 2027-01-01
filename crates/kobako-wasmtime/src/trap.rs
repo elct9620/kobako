@@ -173,10 +173,10 @@ mod tests {
     #[test]
     fn a_trap_the_host_ends_a_run_with_reads_as_its_reason_alone() {
         let framing = "error while executing at wasm backtrace:\n  0: 0x1 - <unknown>";
-        let host_ended = || error_of(FatalSignal::Interrupt).context(framing);
+        let interrupt_error = || error_of(FatalSignal::Interrupt).context(framing);
         let expected = Trap::Host("the host abandoned the invocation".to_string());
         assert_eq!(
-            format!("{:?}", to_trap(&host_ended())),
+            format!("{:?}", to_trap(&interrupt_error())),
             format!("{expected:?}"),
             "a run the host gave up on, trapped beneath the guest's frames, must read as the \
              host's one reason alone"
@@ -184,7 +184,7 @@ mod tests {
         assert_eq!(
             format!(
                 "{:?}",
-                to_trap(&host_ended()).in_step("could not allocate input buffer")
+                to_trap(&interrupt_error()).in_step("could not allocate input buffer")
             ),
             format!("{expected:?}"),
             "a run the host gave up on while the guest allocated its request must read as the \

@@ -46,7 +46,7 @@ fn eval_with_shadows_a_static_binding_for_one_invocation_only() {
         .bind("Store", AnswersFixed("base").into_receiver())
         .expect("bind a static Service");
 
-    let overridden = sandbox
+    let with_override = sandbox
         .eval_with("Store.get(1)", |ctx| {
             ctx.bind("Store", AnswersFixed("override").into_receiver())
         })
@@ -60,7 +60,7 @@ fn eval_with_shadows_a_static_binding_for_one_invocation_only() {
         .expect("the base object returns its value");
 
     assert_eq!(
-        overridden,
+        with_override,
         Value::Str("override".into()),
         "an override must shadow the static binding for this invocation"
     );
@@ -167,7 +167,7 @@ fn run_with_shadows_a_static_binding_for_one_invocation_only() {
         .bind("Store", AnswersFixed("base").into_receiver())
         .expect("bind a static Service");
 
-    let overridden = sandbox
+    let with_override = sandbox
         .run_with("Worker", RunPayload::from_values(vec![], vec![]), |ctx| {
             ctx.bind("Store", AnswersFixed("override").into_receiver())
         })
@@ -181,7 +181,7 @@ fn run_with_shadows_a_static_binding_for_one_invocation_only() {
         .expect("the base object returns its value");
 
     assert_eq!(
-        overridden,
+        with_override,
         Value::Str("override".into()),
         "run_with must shadow the static binding for this invocation"
     );

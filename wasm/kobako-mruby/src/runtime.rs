@@ -299,7 +299,7 @@ mod tests {
 
         fn init_gems(mrb: &Mrb) -> Result<(), Error> {
             let bridged = mrb.module_get(c"Kobako").is_ok();
-            BRIDGE_SEEN_BY_HOOK.with(|seen| seen.set(bridged));
+            BRIDGE_SEEN_BY_HOOK.with(|flag| flag.set(bridged));
             Ok(())
         }
     }

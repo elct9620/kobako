@@ -283,12 +283,12 @@ mod tests {
             }
         }
         let answer = kobako_core::abi::handle::<NeverRuns>(&[0x02, 0xff]);
-        let Ok(Outcome::Panic(unframed)) = Outcome::decode(answer) else {
+        let Ok(Outcome::Panic(panic)) = Outcome::decode(answer) else {
             panic!("a Run whose envelope does not frame must answer with a Panic");
         };
 
         assert!(
-            !argument_messages.contains(&unframed.error.message),
+            !argument_messages.contains(&panic.error.message),
             "a Run whose envelope does not frame must fail under wording distinct from every \
              refusal of its arguments: {argument_messages:?}"
         );

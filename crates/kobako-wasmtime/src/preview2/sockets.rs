@@ -1272,19 +1272,19 @@ mod tests {
     #[test]
     fn a_preview2_call_answered_after_the_host_gave_up_traps() {
         // A trapped instance takes no further call, so each call has its own.
-        let abandoned = || {
+        let abandoned_guest = || {
             let (mut store, instance) = guest(Profile::Hermetic, None);
             store.data_mut().bind_on_dispatch(Arc::new(AbandonsCalls));
             (store, instance)
         };
-        let (mut store, instance) = abandoned();
+        let (mut store, instance) = abandoned_guest();
         let network = call::<(), (i32,)>(&mut store, &instance, "network", ()).map(drop);
-        let (mut store, instance) = abandoned();
-        let created = call::<(), ()>(&mut store, &instance, "create_ipv4", ());
+        let (mut store, instance) = abandoned_guest();
+        let socket = call::<(), ()>(&mut store, &instance, "create_ipv4", ());
         assert_eq!(
             (
                 network.map_err(|trap| trap.root_cause().to_string()),
-                created.map_err(|trap| trap.root_cause().to_string())
+                socket.map_err(|trap| trap.root_cause().to_string())
             ),
             (
                 Err(FatalSignal::Interrupt.to_string()),
@@ -1331,17 +1331,17 @@ mod tests {
             trap.as_ref()
                 .is_err_and(|trap| trap.contains("more datagrams than check-send permitted"))
         };
-        let limited = [18, 2].map(|count| send_of_one_region(Some(1 << 20), count));
-        let unlimited = [2400, 2].map(|count| send_of_one_region(None, count));
+        let with_limit = [18, 2].map(|count| send_of_one_region(Some(1 << 20), count));
+        let without_limit = [2400, 2].map(|count| send_of_one_region(None, count));
         assert!(
-            fuel_trap(&limited[0])
-                && reached_host(&limited[1])
-                && fuel_trap(&unlimited[0])
-                && reached_host(&unlimited[1]),
+            fuel_trap(&with_limit[0])
+                && reached_host(&with_limit[1])
+                && fuel_trap(&without_limit[0])
+                && reached_host(&without_limit[1]),
             "outgoing-datagram-stream.send of datagrams naming one 60000-byte region must trap \
              on its hostcall fuel before the host answers past a 1 MiB memory_limit, or past \
-             128 MiB with none, and of two must reach the host; got {limited:?} and \
-             {unlimited:?}"
+             128 MiB with none, and of two must reach the host; got {with_limit:?} \
+             and {without_limit:?}"
         );
     }
 
@@ -1393,13 +1393,13 @@ mod tests {
             let at = at.unwrap_or(last);
             call::<(i32, i32), ()>(&mut store, &instance, "resolve_into", (network, at))
         };
-        let (misaligned, past_memory, inside) = (
+        let (off_alignment, past_memory, inside) = (
             answer_into(Some(33)),
             answer_into(None),
             answer_into(Some(32)),
         );
         assert!(
-            misaligned.is_err() && past_memory.is_err() && inside.is_ok(),
+            off_alignment.is_err() && past_memory.is_err() && inside.is_ok(),
             "resolve-addresses answering into a return area off its 4-byte alignment, or running \
              past the guest's memory, must trap, as the Canonical ABI does, and answer into one \
              wholly inside"
@@ -1490,9 +1490,9 @@ mod tests {
 
     impl kobako_runtime::net::Resolver for CountsCancelledLookups {
         fn resolve(&self, _name: &str) -> kobako_runtime::net::Resolving {
-            let cancelled = CountsDrop(self.0.clone());
+            let query = CountsDrop(self.0.clone());
             Box::pin(std::future::poll_fn(move |_| {
-                let _ = &cancelled;
+                let _ = &query;
                 std::task::Poll::Pending
             }))
         }
@@ -1502,7 +1502,7 @@ mod tests {
     #[test]
     fn a_lookup_its_invocation_ends_before_it_answers_cancels_its_query() {
         let resolver = Arc::new(CountsCancelledLookups::default());
-        let cancelled = resolver.0.clone();
+        let cancels = resolver.0.clone();
         let mut guest = Invocation::hermetic(
             Some(vec![egress::Endpoint::new("slow.test", 443).unwrap()]),
             |config| config.resolver = resolver,
@@ -1513,13 +1513,13 @@ mod tests {
             .into_answer()
             .unwrap()
             .expect("the endpoint names slow.test");
-        let unanswered = cancelled.load(std::sync::atomic::Ordering::SeqCst);
+        let before = cancels.load(std::sync::atomic::Ordering::SeqCst);
         drop(guest);
         crate::waits::wait_until("the lookup's query being cancelled", || {
-            cancelled.load(std::sync::atomic::Ordering::SeqCst) == 1
+            cancels.load(std::sync::atomic::Ordering::SeqCst) == 1
         });
         assert_eq!(
-            unanswered, 0,
+            before, 0,
             "a lookup still unanswered must keep its query while its invocation runs, and the \
              invocation's end must cancel it"
         );
@@ -1580,7 +1580,7 @@ mod tests {
                 .with_addresses(vec![egress::Addresses::Local]),
         );
         let start = Instant::now();
-        let (addresses, connected) = run_task(Some(start + MAX_WAIT), || {
+        let (addresses, connection) = run_task(Some(start + MAX_WAIT), || {
             let network = guest.instance_network()?;
             let stream = guest
                 .resolve_addresses(again(&network), "localhost".to_string())
@@ -1622,7 +1622,7 @@ mod tests {
             Ok::<_, wasmtime::Error>((addresses, None))
         })
         .expect("the lookup and the connects answer");
-        let Some((through, peer)) = connected else {
+        let Some((through, peer)) = connection else {
             panic!(
                 "no virtual address localhost answered reached the IPv4 listener: {addresses:?}"
             );
@@ -1714,7 +1714,7 @@ mod tests {
                     HostIncomingDatagramStream::drop(&mut guest, own(&incoming))?;
                     HostOutgoingDatagramStream::drop(&mut guest, own(&outgoing))
                 })
-                .is_ok_and(|dropped| dropped.is_ok());
+                .is_ok_and(|result| result.is_ok());
             let udp_late = HostUdpSocket::drop(&mut guest, own(&udp)).is_ok();
             Ok::<_, wasmtime::Error>([
                 streams_held,
@@ -1822,20 +1822,20 @@ mod tests {
             )
             .into_answer()?
             .expect("an ephemeral bind is the implicit one");
-            let binding = HostUdpSocket::local_address(&mut guest, again(&udp))
+            let binding_addr = HostUdpSocket::local_address(&mut guest, again(&udp))
                 .into_answer()?
                 .ok();
             HostUdpSocket::finish_bind(&mut guest, again(&udp))
                 .into_answer()?
                 .expect("the bind settles");
-            let bound = HostUdpSocket::local_address(&mut guest, again(&udp))
+            let bound_addr = HostUdpSocket::local_address(&mut guest, again(&udp))
                 .into_answer()?
                 .expect("a bound socket answers its address");
             let (_, outgoing) = guest
                 .stream(again(&udp), Some(ipv4((127, 0, 0, 1), port)))
                 .into_answer()?
                 .expect("the udp endpoint names the peer");
-            let permitted = guest
+            let permit = guest
                 .check_send(again(&outgoing))
                 .into_answer()?
                 .expect("a streaming socket permits");
@@ -1852,20 +1852,27 @@ mod tests {
             )
             .into_answer()?
             .ok();
-            let bound = socket_addr(bound);
+            let bound_addr = socket_addr(bound_addr);
             Ok::<_, wasmtime::Error>((
-                binding.map(socket_addr),
-                bound.port(),
-                bound,
-                permitted > 0,
+                binding_addr.map(socket_addr),
+                bound_addr.port(),
+                bound_addr,
+                permit > 0,
                 empty,
                 send_result,
             ))
         })()
         .expect("the socket streams");
-        let (binding, ephemeral, bound, permitted, empty, send_result) = answers;
+        let (binding_addr, ephemeral, bound_addr, has_permit, empty, send_result) = answers;
         assert_eq!(
-            (binding, ephemeral > 0, bound, permitted, empty, send_result),
+            (
+                binding_addr,
+                ephemeral > 0,
+                bound_addr,
+                has_permit,
+                empty,
+                send_result
+            ),
             (
                 Some(socket_addr(ipv4((0, 0, 0, 0), ephemeral))),
                 true,
@@ -1953,9 +1960,9 @@ mod tests {
                 .into_answer()?
                 .expect("an http endpoint names the authority");
             HostOutgoingBody::drop(&mut guest, own(&body))?;
-            let arrived = HostFutureIncomingResponse::subscribe(&mut guest, again(&future))?;
+            let pollable = HostFutureIncomingResponse::subscribe(&mut guest, again(&future))?;
             let future_held = HostFutureIncomingResponse::drop(&mut guest, own(&future)).is_err();
-            HostPollable::drop(&mut guest, own(&arrived))?;
+            HostPollable::drop(&mut guest, own(&pollable))?;
             let future_late = HostFutureIncomingResponse::drop(&mut guest, future).is_ok();
             Ok::<_, wasmtime::Error>([
                 datagrams_held,
@@ -1979,14 +1986,14 @@ mod tests {
     #[test]
     fn a_tcp_socket_reads_its_own_end_only_once_connected() {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let open = listener.local_addr().unwrap().port();
-        let closed = 1;
+        let open_port = listener.local_addr().unwrap().port();
+        let closed_port = 1;
         let tcp = |port| {
             egress::Endpoint::new("127.0.0.1", port)
                 .unwrap()
                 .with_protocol(egress::Protocol::Tcp)
         };
-        let mut guest = limited_network_guest([tcp(open), tcp(closed)], None);
+        let mut guest = limited_network_guest([tcp(open_port), tcp(closed_port)], None);
         let (during, failure, after) = run_task(Some(Instant::now() + MAX_WAIT), || {
             let network = guest.instance_network()?;
             let socket = guest
@@ -1994,7 +2001,11 @@ mod tests {
                 .into_answer()?
                 .expect("a network makes a socket");
             guest
-                .start_connect(again(&socket), again(&network), ipv4((127, 0, 0, 1), open))
+                .start_connect(
+                    again(&socket),
+                    again(&network),
+                    ipv4((127, 0, 0, 1), open_port),
+                )
                 .into_answer()?
                 .expect("an endpoint names the listener");
             let during = HostTcpSocket::local_address(&mut guest, again(&socket)).into_answer()?;
@@ -2006,7 +2017,7 @@ mod tests {
                 .start_connect(
                     again(&refused_socket),
                     again(&network),
-                    ipv4((127, 0, 0, 1), closed),
+                    ipv4((127, 0, 0, 1), closed_port),
                 )
                 .into_answer()?
                 .expect("an endpoint names the closed port");
@@ -2100,20 +2111,20 @@ mod tests {
             HostTcpSocket::start_bind(&mut guest, again(&tcp), again(&network), any)
                 .into_answer()?
                 .expect("an ephemeral bind is the implicit one");
-            let binding = guest
+            let binding_result = guest
                 .set_listen_backlog_size(again(&tcp), 128)
                 .into_answer()?;
             HostTcpSocket::finish_bind(&mut guest, again(&tcp))
                 .into_answer()?
                 .expect("the bind settles");
-            let bound = guest
+            let bound_result = guest
                 .set_listen_backlog_size(again(&tcp), 128)
                 .into_answer()?;
-            let (connected, _, _) = connect_loopback(&mut guest, &network, port)?;
-            let connected = guest
-                .set_listen_backlog_size(again(&connected), 128)
+            let (connected_socket, _, _) = connect_loopback(&mut guest, &network, port)?;
+            let connected_result = guest
+                .set_listen_backlog_size(again(&connected_socket), 128)
                 .into_answer()?;
-            Ok::<_, wasmtime::Error>([binding, bound, connected])
+            Ok::<_, wasmtime::Error>([binding_result, bound_result, connected_result])
         });
         assert_eq!(
             answers.ok(),
@@ -2139,7 +2150,7 @@ mod tests {
                 .create_udp_socket(IpAddressFamily::Ipv4)
                 .into_answer()?
                 .expect("a network makes a socket");
-            let unbound = HostUdpSocket::remote_address(&mut guest, again(&udp))
+            let before_bind = HostUdpSocket::remote_address(&mut guest, again(&udp))
                 .into_answer()?
                 .err();
             HostUdpSocket::start_bind(
@@ -2153,18 +2164,18 @@ mod tests {
             HostUdpSocket::finish_bind(&mut guest, again(&udp))
                 .into_answer()?
                 .expect("the bind settles");
-            let bound = HostUdpSocket::remote_address(&mut guest, again(&udp))
+            let after_bind = HostUdpSocket::remote_address(&mut guest, again(&udp))
                 .into_answer()?
                 .err();
             guest
                 .stream(again(&udp), Some(ipv4((127, 0, 0, 1), port)))
                 .into_answer()?
                 .expect("the udp endpoint names the peer");
-            let streaming = HostUdpSocket::remote_address(&mut guest, again(&udp))
+            let after_stream = HostUdpSocket::remote_address(&mut guest, again(&udp))
                 .into_answer()?
                 .ok()
                 .map(socket_addr);
-            Ok::<_, wasmtime::Error>((unbound, bound, streaming))
+            Ok::<_, wasmtime::Error>((before_bind, after_bind, after_stream))
         })()
         .expect("each call answers");
         assert_eq!(
@@ -2258,8 +2269,8 @@ mod tests {
                 ipv4((0, 0, 0, 0), 0),
             )
             .into_answer()?;
-            let finished = HostUdpSocket::finish_bind(&mut guest, again(&socket)).into_answer()?;
-            Ok::<_, wasmtime::Error>((rebind, finished))
+            let finish = HostUdpSocket::finish_bind(&mut guest, again(&socket)).into_answer()?;
+            Ok::<_, wasmtime::Error>((rebind, finish))
         })
         .expect("the calls answer");
         assert_eq!(
@@ -2329,9 +2340,9 @@ mod tests {
             });
             let mut batches = Vec::new();
             while batches.iter().sum::<usize>() < 20 {
-                let arrived = HostIncomingDatagramStream::subscribe(&mut guest, again(&incoming))?;
-                guest.block(again(&arrived))?;
-                HostPollable::drop(&mut guest, own(&arrived))?;
+                let pollable = HostIncomingDatagramStream::subscribe(&mut guest, again(&incoming))?;
+                guest.block(again(&pollable))?;
+                HostPollable::drop(&mut guest, own(&pollable))?;
                 batches.push(
                     guest
                         .receive(again(&incoming), 100)
@@ -2365,7 +2376,7 @@ mod tests {
             }),
             None,
         );
-        let received = run_task(Some(Instant::now() + MAX_WAIT), || {
+        let datagrams = run_task(Some(Instant::now() + MAX_WAIT), || {
             let network = guest.instance_network()?;
             let socket = guest
                 .create_udp_socket(IpAddressFamily::Ipv4)
@@ -2382,7 +2393,7 @@ mod tests {
             HostUdpSocket::finish_bind(&mut guest, again(&socket))
                 .into_answer()?
                 .expect("the bind settles");
-            let mut received = Vec::new();
+            let mut datagrams = Vec::new();
             for (peer, port) in [&first, &second].into_iter().zip(ports) {
                 let (incoming, outgoing) = guest
                     .stream(again(&socket), Some(ipv4((127, 0, 0, 1), port)))
@@ -2410,15 +2421,15 @@ mod tests {
                 peer.send_to(&port.to_be_bytes(), guest_end)?;
                 // The first peer's datagram is left unread as the socket
                 // moves on; the second stream reads until its own arrives.
-                let arrived = HostIncomingDatagramStream::subscribe(&mut guest, again(&incoming))?;
-                guest.block(again(&arrived))?;
-                HostPollable::drop(&mut guest, own(&arrived))?;
-                while port == ports[1] && received.is_empty() {
-                    let arrived =
+                let pollable = HostIncomingDatagramStream::subscribe(&mut guest, again(&incoming))?;
+                guest.block(again(&pollable))?;
+                HostPollable::drop(&mut guest, own(&pollable))?;
+                while port == ports[1] && datagrams.is_empty() {
+                    let pollable =
                         HostIncomingDatagramStream::subscribe(&mut guest, again(&incoming))?;
-                    guest.block(again(&arrived))?;
-                    HostPollable::drop(&mut guest, own(&arrived))?;
-                    received = guest
+                    guest.block(again(&pollable))?;
+                    HostPollable::drop(&mut guest, own(&pollable))?;
+                    datagrams = guest
                         .receive(again(&incoming), 100)
                         .into_answer()?
                         .expect("the stream's peer is read");
@@ -2426,11 +2437,11 @@ mod tests {
                 HostIncomingDatagramStream::drop(&mut guest, own(&incoming))?;
                 HostOutgoingDatagramStream::drop(&mut guest, own(&outgoing))?;
             }
-            Ok::<_, wasmtime::Error>(received)
+            Ok::<_, wasmtime::Error>(datagrams)
         })
         .expect("the second peer's datagram arrives");
         assert_eq!(
-            received
+            datagrams
                 .iter()
                 .map(|datagram| (
                     datagram.data.clone(),
@@ -2461,13 +2472,13 @@ mod tests {
         let at = |port| ipv4((127, 0, 0, 1), port);
         let any = |port| ipv4((0, 0, 0, 0), port);
         let start = Instant::now();
-        let (fixed, peerless, answer) = run_task(Some(start + MAX_WAIT), || {
+        let (fixed_bind, peerless, answer) = run_task(Some(start + MAX_WAIT), || {
             let network = guest.instance_network()?;
             let fixed_socket = guest
                 .create_udp_socket(IpAddressFamily::Ipv4)
                 .into_answer()?
                 .expect("a network makes a socket");
-            let fixed = HostUdpSocket::start_bind(
+            let fixed_bind = HostUdpSocket::start_bind(
                 &mut guest,
                 again(&fixed_socket),
                 again(&network),
@@ -2509,17 +2520,17 @@ mod tests {
             let mut buf = [0; 16];
             let (n, from) = peer.recv_from(&mut buf)?;
             peer.send_to(&buf[..n].to_ascii_uppercase(), from)?;
-            let arrived = HostIncomingDatagramStream::subscribe(&mut guest, again(&incoming))?;
-            guest.block(again(&arrived))?;
+            let pollable = HostIncomingDatagramStream::subscribe(&mut guest, again(&incoming))?;
+            guest.block(again(&pollable))?;
             let answer = guest
                 .receive(again(&incoming), 4)
                 .into_answer()?
                 .expect("the peer's datagram is received");
-            Ok((fixed, peerless, answer))
+            Ok((fixed_bind, peerless, answer))
         })
         .expect("the bind, the stream, and the round trip answer");
         assert!(
-            matches!(fixed, Err(ErrorCode::AccessDenied))
+            matches!(fixed_bind, Err(ErrorCode::AccessDenied))
                 && matches!(peerless, Err(ErrorCode::AccessDenied))
                 && answer.len() == 1
                 && answer[0].data == b"PING"
@@ -2532,7 +2543,7 @@ mod tests {
                 ),
             "a UDP socket must refuse a fixed-port bind and a stream with no peer as \
              access-denied, and carry a datagram both ways with the peer a udp endpoint names; \
-             got bind {fixed:?}, peerless {peerless:?}, received {} datagram(s)",
+             got bind {fixed_bind:?}, peerless {peerless:?}, received {} datagram(s)",
             answer.len()
         );
     }
@@ -2592,13 +2603,13 @@ mod tests {
     /// fills the host's send buffer once the guest is connected.
     #[derive(Default)]
     struct FillsHostSendBuffer {
-        dialed: std::sync::Mutex<Vec<std::net::TcpStream>>,
+        streams: std::sync::Mutex<Vec<std::net::TcpStream>>,
     }
 
     impl kobako_runtime::net::Stack for FillsHostSendBuffer {
         fn connect(&self, addr: std::net::SocketAddr) -> std::io::Result<std::net::TcpStream> {
             let stream = kobako_runtime::net::HostInet.connect(addr)?;
-            self.dialed.lock().unwrap().push(stream.try_clone()?);
+            self.streams.lock().unwrap().push(stream.try_clone()?);
             Ok(stream)
         }
 
@@ -2612,7 +2623,7 @@ mod tests {
         /// reading nothing, so nothing the guest queues leaves.
         fn fill(&self) {
             use std::io::Write as _;
-            for mut stream in self.dialed.lock().unwrap().iter() {
+            for mut stream in self.streams.lock().unwrap().iter() {
                 loop {
                     match stream.write(&[0; 64 * 1024]) {
                         Ok(_) => {}
@@ -2776,10 +2787,10 @@ mod tests {
                 .into_answer()?
                 .expect("the bytes leave");
             peer.set_read_timeout(Some(MAX_WAIT))?;
-            let arrived = peer.peek(&mut [0; 1]);
+            let peek = peer.peek(&mut [0; 1]);
             assert!(
-                arrived.as_ref().is_ok_and(|n| *n > 0),
-                "the bytes the guest wrote never reached its peer, got {arrived:?}"
+                peek.as_ref().is_ok_and(|n| *n > 0),
+                "the bytes the guest wrote never reached its peer, got {peek:?}"
             );
             drop(peer);
             let failed = loop {
@@ -2939,27 +2950,27 @@ mod tests {
         )
         .into_answer()
         .unwrap();
-        let bound = guest
+        let bound_socket = guest
             .create_udp_socket(IpAddressFamily::Ipv4)
             .into_answer()
             .unwrap()
             .expect("a network makes a socket");
         HostUdpSocket::start_bind(
             &mut guest,
-            again(&bound),
+            again(&bound_socket),
             again(&network),
             ipv4((0, 0, 0, 0), 0),
         )
         .into_answer()
         .unwrap()
         .expect("an ephemeral bind is the implicit one");
-        HostUdpSocket::finish_bind(&mut guest, again(&bound))
+        HostUdpSocket::finish_bind(&mut guest, again(&bound_socket))
             .into_answer()
             .unwrap()
             .expect("the bind settles");
         let mut stream = |to| {
             guest
-                .stream(again(&bound), Some(to))
+                .stream(again(&bound_socket), Some(to))
                 .into_answer()
                 .unwrap()
                 .map(drop)
@@ -3010,13 +3021,13 @@ mod tests {
                 .unwrap()
                 .expect("a network makes a socket")
         };
-        let (bound, connected) = (tcp(), tcp());
+        let (bound_tcp, connected_tcp) = (tcp(), tcp());
         let tcp_bind =
-            HostTcpSocket::start_bind(&mut guest, again(&bound), again(&network), loopback())
+            HostTcpSocket::start_bind(&mut guest, again(&bound_tcp), again(&network), loopback())
                 .into_answer()
                 .unwrap();
         let tcp_connect = guest
-            .start_connect(again(&connected), again(&network), loopback())
+            .start_connect(again(&connected_tcp), again(&network), loopback())
             .into_answer()
             .unwrap();
         let mut udp = || {
@@ -3026,26 +3037,26 @@ mod tests {
                 .unwrap()
                 .expect("a network makes a socket")
         };
-        let (unbound, streaming) = (udp(), udp());
+        let (unbound_udp, streaming_udp) = (udp(), udp());
         let udp_bind =
-            HostUdpSocket::start_bind(&mut guest, again(&unbound), again(&network), loopback())
+            HostUdpSocket::start_bind(&mut guest, again(&unbound_udp), again(&network), loopback())
                 .into_answer()
                 .unwrap();
         HostUdpSocket::start_bind(
             &mut guest,
-            again(&streaming),
+            again(&streaming_udp),
             again(&network),
             ipv4((0, 0, 0, 0), 0),
         )
         .into_answer()
         .unwrap()
         .expect("an ephemeral bind is the implicit one");
-        HostUdpSocket::finish_bind(&mut guest, again(&streaming))
+        HostUdpSocket::finish_bind(&mut guest, again(&streaming_udp))
             .into_answer()
             .unwrap()
             .expect("the bind settles");
         let udp_stream = guest
-            .stream(again(&streaming), Some(loopback()))
+            .stream(again(&streaming_udp), Some(loopback()))
             .into_answer()
             .unwrap()
             .map(drop);
@@ -3087,14 +3098,14 @@ mod tests {
             .into_answer()
             .unwrap()
             .expect("a network makes a socket");
-        let bound = HostUdpSocket::start_bind(
+        let udp_bind = HostUdpSocket::start_bind(
             &mut guest,
             again(&udp),
             again(&network),
             ipv4((0, 0, 0, 0), 0),
         )
         .into_answer();
-        let rebound = HostUdpSocket::start_bind(
+        let udp_rebind = HostUdpSocket::start_bind(
             &mut guest,
             again(&udp),
             again(&network),
@@ -3106,8 +3117,8 @@ mod tests {
                 first.unwrap(),
                 second.unwrap(),
                 bound_while_connecting.unwrap(),
-                bound.unwrap(),
-                rebound.unwrap()
+                udp_bind.unwrap(),
+                udp_rebind.unwrap()
             ),
             (
                 Ok(()),
@@ -3156,8 +3167,8 @@ mod tests {
             stack.fill();
             fill_output(&mut guest, &output)?;
             let waits = crate::waits::count_waits();
-            let connected = HostTcpSocket::subscribe(&mut guest, again(&socket))?;
-            guest.block(again(&connected))?;
+            let connected_pollable = HostTcpSocket::subscribe(&mut guest, again(&socket))?;
+            guest.block(again(&connected_pollable))?;
             guest.block(again(&pollable))?;
             Ok::<_, wasmtime::Error>((idle_waits, waits.load(std::sync::atomic::Ordering::SeqCst)))
         });
@@ -3221,10 +3232,10 @@ mod tests {
         let (mut guest, listener) = guest_and_listener();
         let port = listener.local_addr().unwrap().port();
         let start = Instant::now();
-        let (permitted, within, past) = run_task(Some(start + MAX_WAIT), || {
+        let (permit, within, past) = run_task(Some(start + MAX_WAIT), || {
             let network = guest.instance_network()?;
             let (_, _, output) = connect_loopback(&mut guest, &network, port)?;
-            let permitted = guest
+            let permit = guest
                 .check_write(again(&output))
                 .into_answer()?
                 .expect("a connected stream permits");
@@ -3232,11 +3243,11 @@ mod tests {
                 HostOutputStream::write(&mut guest, again(&output), vec![b'x']).into_answer();
             let past =
                 HostOutputStream::write(&mut guest, again(&output), vec![b'x']).into_answer();
-            Ok::<_, wasmtime::Error>((permitted, within.is_ok(), past.is_err()))
+            Ok::<_, wasmtime::Error>((permit, within.is_ok(), past.is_err()))
         })
         .expect("the connect answers");
         assert!(
-            permitted > 1 && within && past,
+            permit > 1 && within && past,
             "output-stream.write of one byte of what check-write permitted must succeed, and \
              another byte without another check-write must trap, as a permit is for the next \
              write only"
@@ -3273,15 +3284,15 @@ mod tests {
     fn a_skip_discards_what_a_read_would_answer() {
         let (mut guest, listener) = guest_and_listener();
         let port = listener.local_addr().unwrap().port();
-        let (skipped, rest) = run_task(Some(Instant::now() + MAX_WAIT), || {
+        let (len, rest) = run_task(Some(Instant::now() + MAX_WAIT), || {
             let network = guest.instance_network()?;
             let (_, input, _) = connect_loopback(&mut guest, &network, port)?;
             let (mut peer, _) = listener.accept().unwrap();
             std::io::Write::write_all(&mut peer, b"hello")?;
-            let mut skipped = 0;
-            while skipped < 3 {
-                skipped += guest
-                    .blocking_skip(again(&input), 3 - skipped)
+            let mut len = 0;
+            while len < 3 {
+                len += guest
+                    .blocking_skip(again(&input), 3 - len)
                     .into_answer()?
                     .expect("the bytes arrive");
             }
@@ -3294,11 +3305,11 @@ mod tests {
                         .expect("the bytes arrive"),
                 );
             }
-            Ok::<_, wasmtime::Error>((skipped, rest))
+            Ok::<_, wasmtime::Error>((len, rest))
         })
         .expect("the connect answers");
         assert_eq!(
-            (skipped, rest.as_slice()),
+            (len, rest.as_slice()),
             (3, &b"lo"[..]),
             "input-stream.blocking-skip of three of the five bytes a peer sent must answer three, \
              and a read after it the last two"
@@ -3310,7 +3321,7 @@ mod tests {
     fn a_splice_moves_what_one_stream_holds_into_another() {
         let (mut guest, listener) = guest_and_listener();
         let port = listener.local_addr().unwrap().port();
-        let (len, echoed) = run_task(Some(Instant::now() + MAX_WAIT), || {
+        let (len, echo) = run_task(Some(Instant::now() + MAX_WAIT), || {
             let network = guest.instance_network()?;
             let (_, input, output) = connect_loopback(&mut guest, &network, port)?;
             let (mut peer, _) = listener.accept().unwrap();
@@ -3323,13 +3334,13 @@ mod tests {
                     .expect("the bytes move");
             }
             peer.set_read_timeout(Some(MAX_WAIT))?;
-            let mut echoed = [0; 3];
-            std::io::Read::read_exact(&mut peer, &mut echoed)?;
-            Ok::<_, wasmtime::Error>((len, echoed))
+            let mut echo = [0; 3];
+            std::io::Read::read_exact(&mut peer, &mut echo)?;
+            Ok::<_, wasmtime::Error>((len, echo))
         })
         .expect("the connect answers");
         assert_eq!(
-            (len, &echoed),
+            (len, &echo),
             (3, b"abc"),
             "output-stream.blocking-splice of a socket's input into its output, asking for more \
              than the three bytes its peer sent, must answer three and send them back"
@@ -3435,11 +3446,11 @@ mod tests {
         drop(guest);
         let (mut peer, _) = listener.accept().expect("the listener accepts");
         peer.set_read_timeout(Some(MAX_WAIT)).unwrap();
-        let mut heard = Vec::new();
-        std::io::Read::read_to_end(&mut peer, &mut heard)
+        let mut bytes = Vec::new();
+        std::io::Read::read_to_end(&mut peer, &mut bytes)
             .expect("the peer must hear the guest's end once the guest is gone");
         assert_eq!(
-            (results, heard.len()),
+            (results, bytes.len()),
             ((false, true), 0),
             "output-stream.write of the whole check-write permit after the guest shrank the \
              socket's send buffer must fail before any byte leaves, rather than send the peer \
@@ -3504,12 +3515,12 @@ mod tests {
     /// that never ends fails rather than hangs.
     fn read_to_end(peer: &mut std::net::TcpStream) -> Vec<u8> {
         peer.set_read_timeout(Some(MAX_WAIT)).unwrap();
-        let mut got = Vec::new();
-        std::io::Read::read_to_end(peer, &mut got).expect(
+        let mut bytes = Vec::new();
+        std::io::Read::read_to_end(peer, &mut bytes).expect(
             "the peer must read the stream to its end within ten seconds; a timeout means \
                  the guest's end never closed, so check that the test drops or shuts its socket",
         );
-        got
+        bytes
     }
 
     // @behavior NW-245
@@ -3558,12 +3569,12 @@ mod tests {
         })
         .expect("the calls answer");
         let (mut peer, _) = listener.accept().expect("the listener accepts");
-        let got = read_to_end(&mut peer);
+        let bytes = read_to_end(&mut peer);
         assert!(
-            got == data,
+            bytes == data,
             "writing every byte check-write permits on a TCP output stream with a {sndbuf}-byte \
              send buffer must reach the peer whole and in order; the peer read {} of {}",
-            got.len(),
+            bytes.len(),
             data.len()
         );
     }
@@ -3612,9 +3623,9 @@ mod tests {
             let (mut peer, _) = listener.accept().expect("the listener accepts");
             read_to_end(&mut peer)
         });
-        let resumed = run_task(Some(deadline), || {
+        let first_permit = run_task(Some(deadline), || {
             guest.block(again(&writable))?;
-            let resumed = guest
+            let first_permit = guest
                 .check_write(again(&output))
                 .into_answer()?
                 .expect("an open stream permits");
@@ -3639,16 +3650,16 @@ mod tests {
                 .shutdown(again(&socket), ShutdownType::Send)
                 .into_answer()?
                 .expect("a connected socket shuts its send side");
-            Ok::<_, wasmtime::Error>(resumed)
+            Ok::<_, wasmtime::Error>(first_permit)
         })
         .expect("the calls answer");
-        let got = reader.join().expect("the peer reads");
+        let bytes = reader.join().expect("the peer reads");
         assert!(
-            resumed > 0 && got == offset_pattern(0, total),
+            first_permit > 0 && bytes == offset_pattern(0, total),
             "a TCP output stream that polled unready for want of send buffer must become ready once \
              the peer reads, then permit again, and every byte written must reach the peer in \
-             order; permitted {resumed} once ready, the peer read {} of {total}",
-            got.len()
+             order; permitted {first_permit} once ready, the peer read {} of {total}",
+            bytes.len()
         );
     }
 
@@ -3884,7 +3895,7 @@ mod tests {
                 .check_send(again(&outgoing))
                 .into_answer()?
                 .expect("the stream with room permits a datagram");
-            let misaddressed = HostOutgoingDatagramStream::send(
+            let elsewhere_result = HostOutgoingDatagramStream::send(
                 &mut guest,
                 again(&outgoing),
                 vec![OutgoingDatagram {
@@ -3893,7 +3904,7 @@ mod tests {
                 }],
             )
             .into_answer()?;
-            Ok::<_, wasmtime::Error>((result, misaddressed))
+            Ok::<_, wasmtime::Error>((result, elsewhere_result))
         })
         .expect("the send answers");
         assert!(
@@ -3926,7 +3937,7 @@ mod tests {
                 remote_address: None,
             }]
         };
-        let (unpermitted, permit, result, spent) = run_task(
+        let (traps_before, permit, result, traps_after) = run_task(
             Some(Instant::now() + MAX_WAIT),
             || -> wasmtime::Result<_> {
                 let network = guest.instance_network()?;
@@ -3960,22 +3971,23 @@ mod tests {
                     .expect("the udp endpoint names the peer");
                 let room = HostOutgoingDatagramStream::subscribe(&mut guest, again(&outgoing))?;
                 guest.block(again(&room))?;
-                let unpermitted =
+                let traps_before =
                     HostOutgoingDatagramStream::send(&mut guest, again(&outgoing), ping())
                         .into_answer()
                         .is_err();
                 let permit = guest.check_send(again(&outgoing)).into_answer()?;
                 let result = HostOutgoingDatagramStream::send(&mut guest, again(&outgoing), ping())
                     .into_answer()?;
-                let spent = HostOutgoingDatagramStream::send(&mut guest, again(&outgoing), ping())
-                    .into_answer()
-                    .is_err();
-                wasmtime::Result::Ok((unpermitted, permit, result, spent))
+                let traps_after =
+                    HostOutgoingDatagramStream::send(&mut guest, again(&outgoing), ping())
+                        .into_answer()
+                        .is_err();
+                wasmtime::Result::Ok((traps_before, permit, result, traps_after))
             },
         )
         .expect("the socket streams with its peer");
         assert_eq!(
-            (unpermitted, permit, result, spent),
+            (traps_before, permit, result, traps_after),
             (true, Ok(16), Ok(1), true),
             "outgoing-datagram-stream.send must trap before any check-send and once its permit \
              is spent, and send what check-send permitted, sixteen while the queue has room"
@@ -4054,12 +4066,12 @@ mod tests {
             guest.poll(vec![silent, clock])
         })
         .expect("the poll answers");
-        let spent = start.elapsed();
+        let elapsed = start.elapsed();
         assert!(
-            answer == vec![1] && spent >= Duration::from_millis(50),
+            answer == vec![1] && elapsed >= Duration::from_millis(50),
             "poll of a silent socket beside fifty milliseconds of subscribe-duration at the \
              hermetic profile must answer the clock once they pass, got {answer:?} after \
-             {spent:?}"
+             {elapsed:?}"
         );
     }
 
@@ -4122,7 +4134,7 @@ mod tests {
             .with_addresses(vec![egress::Addresses::Local]);
         let mut guest = limited_network_guest([endpoint], Some(4));
         let start = Instant::now();
-        let connected = run_task(Some(start + MAX_WAIT), || {
+        let result = run_task(Some(start + MAX_WAIT), || {
             let network = guest.instance_network()?;
             let socket = guest
                 .create_tcp_socket(IpAddressFamily::Ipv4)
@@ -4138,9 +4150,9 @@ mod tests {
             Ok::<_, wasmtime::Error>(guest.finish_connect(again(&socket)).into_answer()?.is_ok())
         });
         assert!(
-            matches!(connected, Ok(true)),
+            matches!(result, Ok(true)),
             "a TCP socket made with one file left under the open file limit must connect and \
-             hand out its streams, as Linux's connect takes no fd, not {connected:?}"
+             hand out its streams, as Linux's connect takes no fd, not {result:?}"
         );
     }
 
@@ -4154,9 +4166,9 @@ mod tests {
             .push(io::Error(Errno::ConnectionReset))
             .unwrap();
         let code = guest.network_error_code(again(&failure)).unwrap();
-        let described = guest.to_debug_string(failure).unwrap();
+        let debug_string = guest.to_debug_string(failure).unwrap();
         assert_eq!(
-            (code, described.as_str()),
+            (code, debug_string.as_str()),
             (Some(ErrorCode::ConnectionReset), "ECONNRESET"),
             "network-error-code on a stream's ECONNRESET must answer connection-reset, as a socket \
              call's failure does, while to-debug-string still names it for people"

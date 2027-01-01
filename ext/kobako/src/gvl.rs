@@ -455,7 +455,7 @@ mod tests {
     fn a_sleep_ruby_declines_to_give_the_gvl_up_for_is_a_signal_on_its_task() {
         let ruby = Ruby::get().unwrap();
         testing::kobako(&ruby);
-        let (slept, signalled) = sched::run_syscall(|| {
+        let (slept, result) = sched::run_syscall(|| {
             what_raises_nothing_is_pending();
             let task = Task::current();
             let parker = sched::own_parker();
@@ -466,7 +466,7 @@ mod tests {
         });
         let _ = ruby.thread_check_ints();
         assert_eq!(
-            (slept, signalled),
+            (slept, result),
             (false, Err(Errno::Restart)),
             "a sleep begun while Ruby holds something for the Thread must not begin, so the \
              wait it belongs to ends for its entry to ask Ruby"
@@ -514,16 +514,19 @@ mod tests {
         // Ruby is asked what it holds.
         let (waits, answer) = waits_made(&ruby, testing::MAX_WAIT);
         let _: Result<Value, _> = ruby.eval(r#"Signal.trap("USR1", "DEFAULT")"#);
-        let raised = answer.map_err(|raised| raised.to_string());
+        let result = answer.map_err(|error| error.to_string());
         assert_eq!(
             (
                 waits,
-                raised.as_ref().err().map(|raised| raised.contains("late"))
+                result
+                    .as_ref()
+                    .err()
+                    .map(|message| message.contains("late"))
             ),
             (1, Some(true)),
             "a wait outside any run, begun as a trap whose handler raises is pending, must \
              end at once, and the call must raise what the handler raised; it answered \
-             {raised:?}"
+             {result:?}"
         );
     }
 }

@@ -702,12 +702,12 @@ mod tests {
     #[test]
     fn an_empty_or_nested_array_survives_a_round_trip() {
         assert_eq!(roundtrip(&Value::Array(vec![])), Value::Array(vec![]));
-        let nested = Value::Array(vec![
+        let value = Value::Array(vec![
             Value::Int(1),
             Value::Array(vec![Value::Bool(true), Value::Nil]),
             Value::Str("x".into()),
         ]);
-        assert_eq!(roundtrip(&nested), nested);
+        assert_eq!(roundtrip(&value), value);
         let big = Value::Array((0..16).map(Value::Int).collect());
         assert_eq!(roundtrip(&big), big);
     }

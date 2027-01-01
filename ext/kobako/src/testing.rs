@@ -15,9 +15,9 @@ pub(crate) const MAX_WAIT: Duration = Duration::from_secs(10);
 /// `Kobako`, with what a run needs registered once for the test binary's
 /// one Ruby VM.
 pub(crate) fn kobako(ruby: &Ruby) -> RModule {
-    static REGISTERED: Once = Once::new();
+    static INIT: Once = Once::new();
     let kobako = ruby.define_module("Kobako").expect("Kobako is defined");
-    REGISTERED.call_once(|| {
+    INIT.call_once(|| {
         let _ = kobako_runtime::sched::register_parker(Box::new(crate::park::RubyThreads));
         crate::caller::register(kobako).expect("the run's classes are defined");
     });

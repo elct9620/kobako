@@ -387,9 +387,9 @@ fn a_process_writing_to_an_output_never_read_fails_its_status() {
         .spawn()
         .expect("the process starts");
     let status = within("the process's end past its timeout", move || {
-        let unread = child.stdout.take();
+        let stdout = child.stdout.take();
         let status = child.wait().expect("the run started");
-        drop(unread);
+        drop(stdout);
         status
     });
 
@@ -505,7 +505,7 @@ fn a_write_to_an_output_no_longer_read_raises_epipe() {
         return;
     };
     let loop_script = "loop { puts 'x' * 100 }";
-    let rescued =
+    let rescue_script =
         format!("begin; {loop_script}; rescue Errno::EPIPE => e; $stderr.print e.class; end");
     let ending_once_stdout_drops = |script: &str| {
         let mut child = sandbox
@@ -528,7 +528,7 @@ fn a_write_to_an_output_no_longer_read_raises_epipe() {
 
     assert_eq!(
         [
-            ending_once_stdout_drops(&rescued),
+            ending_once_stdout_drops(&rescue_script),
             ending_once_stdout_drops(loop_script)
         ],
         [(Some(0), true), (Some(1), true)],

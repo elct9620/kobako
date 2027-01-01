@@ -1081,7 +1081,7 @@ mod tests {
             call::<(i32, i32), ()>(&mut store, &instance, "poll", (pollable, 1))
         })
         .expect("the poll answers");
-        let spent = start.elapsed();
+        let elapsed = start.elapsed();
         let answer = read(&mut store, &instance, 32, 8);
         let (at, len) = (
             u32::from_le_bytes(answer[..4].try_into().unwrap()) as usize,
@@ -1090,10 +1090,10 @@ mod tests {
         let index = u32::from_le_bytes(read(&mut store, &instance, at, 4).try_into().unwrap());
         assert!(
             (len, index) == (1, 0)
-                && spent >= Duration::from_millis(50)
-                && spent < Duration::from_secs(5),
+                && elapsed >= Duration::from_millis(50)
+                && elapsed < Duration::from_secs(5),
             "poll of one pollable on fifty milliseconds of subscribe-duration on the permissive \
-             profile must answer [0] once they pass, got {len} index {index} after {spent:?}"
+             profile must answer [0] once they pass, got {len} index {index} after {elapsed:?}"
         );
     }
 
@@ -1121,12 +1121,12 @@ mod tests {
             signaller.join().expect("the signalling thread finishes");
             result
         });
-        let spent = start.elapsed();
+        let elapsed = start.elapsed();
         assert!(
-            result.is_ok() && spent >= Duration::from_millis(300),
+            result.is_ok() && elapsed >= Duration::from_millis(300),
             "poll on three hundred milliseconds of subscribe-duration, its interruptible wait ended \
              by a signal that is not fatal, must wait again and answer once they pass; got \
-             {result:?} after {spent:?}"
+             {result:?} after {elapsed:?}"
         );
     }
 
@@ -1207,16 +1207,16 @@ mod tests {
             let clock = guest.subscribe_duration(10_000_000_000)?;
             guest.poll(vec![clock])
         });
-        let spent = start.elapsed();
+        let elapsed = start.elapsed();
         assert!(
             result.as_ref().err().is_some_and(|trap| matches!(
                 crate::trap::to_trap(trap),
                 kobako_runtime::error::Trap::Timeout(_)
-            )) && spent >= Duration::from_millis(50)
-                && spent < Duration::from_secs(5),
+            )) && elapsed >= Duration::from_millis(50)
+                && elapsed < Duration::from_secs(5),
             "poll on ten seconds of subscribe-duration through a permissive guest whose run's \
              deadline is fifty milliseconds away must end the run as a timeout at the deadline; \
-             got {:?} after {spent:?}",
+             got {:?} after {elapsed:?}",
             result.map_err(|trap| trap.to_string())
         );
     }
@@ -1242,22 +1242,22 @@ mod tests {
                 .expect("the interrupting thread finishes");
             result
         });
-        let spent = start.elapsed();
+        let elapsed = start.elapsed();
         assert!(
             result
                 .as_ref()
                 .err()
                 .is_some_and(|trap| crate::trap::signal_of(trap) == Some(FatalSignal::Interrupt))
-                && spent < Duration::from_secs(10),
+                && elapsed < Duration::from_secs(10),
             "poll on ten seconds of subscribe-duration through a permissive guest, its thread \
              interrupted as it sleeps, must end the run as interrupted, not wait out the clock; \
-             got {:?} after {spent:?}",
+             got {:?} after {elapsed:?}",
             result.map_err(|trap| trap.to_string())
         );
     }
 
     /// A hermetic invocation whose standard streams are `pipes`.
-    fn piped(pipes: kobako_runtime::ChildPipes) -> Invocation {
+    fn invocation_with_pipes(pipes: kobako_runtime::ChildPipes) -> Invocation {
         let config = Config::for_profile(Profile::Hermetic);
         let process = crate::wasi::Process {
             argv: Vec::new(),
@@ -1272,7 +1272,7 @@ mod tests {
     #[test]
     fn a_preview2_read_of_an_empty_stdin_pipe_answers_nothing_at_once() {
         let (reader, writer) = child_pipe(FMode::READ).expect("the host must make a pipe");
-        let mut guest = piped(kobako_runtime::ChildPipes {
+        let mut guest = invocation_with_pipes(kobako_runtime::ChildPipes {
             stdin: Some(reader),
             ..Default::default()
         });
@@ -1296,7 +1296,7 @@ mod tests {
     #[test]
     fn a_preview2_write_to_a_full_stdout_pipe_is_offered_nothing_instead_of_waiting() {
         let (reader, writer) = child_pipe(FMode::WRITE).expect("the host must make a pipe");
-        let mut guest = piped(kobako_runtime::ChildPipes {
+        let mut guest = invocation_with_pipes(kobako_runtime::ChildPipes {
             stdout: Some(writer),
             ..Default::default()
         });

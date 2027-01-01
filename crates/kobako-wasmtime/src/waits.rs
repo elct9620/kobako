@@ -61,9 +61,9 @@ pub(crate) const MAX_WAIT: Duration = Duration::from_secs(10);
 
 /// Wait until `arrived`, sleeping a millisecond between looks so the thread
 /// awaited has the CPU, and fail the test with `what` past `MAX_WAIT`.
-pub(crate) fn wait_until(what: &str, mut arrived: impl FnMut() -> bool) {
+pub(crate) fn wait_until(what: &str, mut condition: impl FnMut() -> bool) {
     let start = Instant::now();
-    while !arrived() {
+    while !condition() {
         assert!(
             start.elapsed() < MAX_WAIT,
             "{what} did not happen within {MAX_WAIT:?}"

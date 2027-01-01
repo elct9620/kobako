@@ -1006,19 +1006,19 @@ mod tests {
     fn a_fiber_made_where_a_collected_one_stood_takes_a_number_of_its_own() {
         let ruby = Ruby::get().unwrap();
         let mut numbers = HashMap::new();
-        let reused = (0..FIBERS).find_map(|index| {
+        let pair = (0..FIBERS).find_map(|index| {
             let fiber: Fiber = ruby.eval("Fiber.new {}").unwrap();
             if index % 1000 == 999 {
                 ruby.gc_start();
             }
-            let given = assign_number(fiber).unwrap();
+            let number = assign_number(fiber).unwrap();
             numbers
-                .insert(fiber.as_raw(), given)
-                .map(|collected| (collected, given))
+                .insert(fiber.as_raw(), number)
+                .map(|old_number| (old_number, number))
         });
-        let (collected, given) = reused.expect("Ruby makes a Fiber where a collected one stood");
+        let (old_number, number) = pair.expect("Ruby makes a Fiber where a collected one stood");
         assert_ne!(
-            collected, given,
+            old_number, number,
             "a Fiber made at a collected one's address must take a number of its own, or its run \
              joins the collected one's"
         );

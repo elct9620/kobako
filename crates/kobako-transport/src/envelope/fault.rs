@@ -219,14 +219,14 @@ mod tests {
     // @behavior WE-098 WE-099
     #[test]
     fn a_block_fault_names_its_yield_after_the_message() -> Result<(), EncodeError> {
-        let unnamed = Fault::new(FaultKind::Block, "m");
-        let named = Fault {
+        let without_seq = Fault::new(FaultKind::Block, "m");
+        let with_seq = Fault {
             seq: Some(7),
-            ..unnamed.clone()
+            ..without_seq.clone()
         };
         let layouts: [(Fault, &[u8]); 2] = [
-            (unnamed, &[4, 0, 0, 0, 1, b'm']),
-            (named, &[4, 0, 0, 0, 1, b'm', 0, 0, 0, 7]),
+            (without_seq, &[4, 0, 0, 0, 1, b'm']),
+            (with_seq, &[4, 0, 0, 0, 1, b'm', 0, 0, 0, 7]),
         ];
         for (fault, bytes) in layouts {
             let mut w = Writer::new();

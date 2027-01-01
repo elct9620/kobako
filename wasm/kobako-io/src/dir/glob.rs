@@ -731,7 +731,7 @@ mod tests {
 
     #[test]
     fn braces_expand_in_order_and_an_unclosed_one_spells_nothing() {
-        let spelled = |pattern: &str| -> Vec<String> {
+        let expand = |pattern: &str| -> Vec<String> {
             brace_expand(pattern.as_bytes(), true)
                 .into_iter()
                 .map(|bytes| String::from_utf8(bytes).unwrap())
@@ -739,10 +739,10 @@ mod tests {
         };
         assert_eq!(
             (
-                spelled("{a,{b,Z}}.*"),
-                spelled("{a.rb"),
-                spelled("{}"),
-                spelled("x\\{a,b}")
+                expand("{a,{b,Z}}.*"),
+                expand("{a.rb"),
+                expand("{}"),
+                expand("x\\{a,b}")
             ),
             (
                 vec!["a.*".to_string(), "b.*".to_string(), "Z.*".to_string()],

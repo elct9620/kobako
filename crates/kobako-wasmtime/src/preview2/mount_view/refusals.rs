@@ -12,7 +12,7 @@ use super::*;
 #[test]
 fn a_write_ending_past_the_largest_signed_offset_is_invalid() {
     let tmpfs = file_and_directory();
-    let mut guest = Guest::new(&[mounted(tmpfs.clone(), Access::ReadWrite)]);
+    let mut guest = Guest::new(&[root_mount(tmpfs.clone(), Access::ReadWrite)]);
     let file = guest
         .open("file.txt", OpenFlags::empty(), DescriptorFlags::WRITE)
         .expect("file.txt must open");
@@ -35,7 +35,7 @@ fn a_write_ending_past_the_largest_signed_offset_is_invalid() {
 // @behavior RT-130
 #[test]
 fn an_advice_reaching_past_the_largest_signed_offset_is_invalid() {
-    let mut guest = Guest::new(&[mounted(file_and_directory(), Access::ReadWrite)]);
+    let mut guest = Guest::new(&[root_mount(file_and_directory(), Access::ReadWrite)]);
     let file = guest
         .open("file.txt", OpenFlags::empty(), DescriptorFlags::READ)
         .expect("file.txt must open");
@@ -56,7 +56,7 @@ fn an_advice_reaching_past_the_largest_signed_offset_is_invalid() {
 #[test]
 fn a_file_moved_beneath_itself_is_no_directory() {
     let tmpfs = file_and_directory();
-    let mut guest = Guest::new(&[mounted(tmpfs.clone(), Access::ReadWrite)]);
+    let mut guest = Guest::new(&[root_mount(tmpfs.clone(), Access::ReadWrite)]);
     let root = guest.root();
     let answer = guest.rename_at(root, "file.txt", root, "file.txt/x");
     assert_eq!(
@@ -75,7 +75,7 @@ fn an_open_following_no_link_finds_a_dangling_link_as_itself() {
     let host = HostDir::new("refusals-granted-dangling");
     symlink("target", host.join("file.txt"));
     let directory = Bind::new(&host).expect("the host directory must open");
-    let mut guest = Guest::new(&[mounted(Arc::new(directory), Access::ReadWrite)]);
+    let mut guest = Guest::new(&[root_mount(Arc::new(directory), Access::ReadWrite)]);
     let mut open = |open_flags| {
         guest
             .open_nofollow("file.txt", open_flags, DescriptorFlags::READ)
@@ -100,11 +100,11 @@ type RootChange = fn(&mut Guest, Descriptor) -> Result<(), ErrorCode>;
 /// What each root-changing call answers, and how many changes the
 /// Filesystem was asked for along the way.
 fn change_root(calls: &[RootChange]) -> (Vec<Result<(), ErrorCode>>, usize) {
-    let (counted, filesystem) = CountsChanges::over_file();
-    let mut guest = Guest::new(&[mounted(filesystem, Access::ReadWrite)]);
+    let (counter, filesystem) = CountsChanges::over_file();
+    let mut guest = Guest::new(&[root_mount(filesystem, Access::ReadWrite)]);
     let root = guest.root();
     let answers = calls.iter().map(|call| call(&mut guest, root)).collect();
-    (answers, counted.changes.load(Ordering::Relaxed))
+    (answers, counter.changes.load(Ordering::Relaxed))
 }
 
 // @behavior RT-083
@@ -146,7 +146,7 @@ fn unlinking_a_mounts_root_answers_that_it_is_a_directory() {
 /// What reading `path` answers beneath a read-only Mount holding
 /// `file.txt`.
 fn read_beneath(path: &str) -> Result<Vec<u8>, ErrorCode> {
-    Guest::new(&[mounted(
+    Guest::new(&[root_mount(
         tmpfs_holding(&[("file.txt", "granted")]),
         Access::Read,
     )])
@@ -212,7 +212,7 @@ fn a_path_ending_in_a_slash_names_only_a_directory() {
 #[test]
 fn a_rename_of_a_file_onto_a_path_ending_in_a_slash_is_not_a_directory() {
     let tmpfs = tmpfs_holding(&[("file.txt", "granted")]);
-    let mut guest = Guest::new(&[mounted(tmpfs.clone(), Access::ReadWrite)]);
+    let mut guest = Guest::new(&[root_mount(tmpfs.clone(), Access::ReadWrite)]);
     let root = guest.root();
     assert_eq!(
         (
@@ -229,7 +229,7 @@ fn a_rename_of_a_file_onto_a_path_ending_in_a_slash_is_not_a_directory() {
 #[test]
 fn a_file_created_at_a_path_ending_in_a_slash_is_refused_as_a_directory() {
     let tmpfs = Arc::new(Tmpfs::new());
-    let mut guest = Guest::new(&[mounted(tmpfs.clone(), Access::ReadWrite)]);
+    let mut guest = Guest::new(&[root_mount(tmpfs.clone(), Access::ReadWrite)]);
     assert_eq!(
         (
             guest.write_file("new.txt/", b"hello"),
@@ -245,7 +245,7 @@ fn a_file_created_at_a_path_ending_in_a_slash_is_refused_as_a_directory() {
 /// read-write Tmpfs holding `file.txt`, and the names it holds after.
 fn open_flagged(path: &str, open_flags: OpenFlags) -> (Result<(), ErrorCode>, Vec<String>) {
     let tmpfs = tmpfs_holding(&[("file.txt", "granted")]);
-    let answer = Guest::new(&[mounted(tmpfs.clone(), Access::ReadWrite)])
+    let answer = Guest::new(&[root_mount(tmpfs.clone(), Access::ReadWrite)])
         .open(path, open_flags, DescriptorFlags::READ)
         .map(drop);
     let names = host_entries(&tmpfs).expect("the root must list");
@@ -333,7 +333,11 @@ fn a_link_leading_out_of_an_opened_directory_escapes_it() {
 fn a_directory_renamed_onto_its_own_path_beneath_a_policy_stays() {
     let host = LinkedBeneath::new("refusals-onto-itself");
     let directory = Arc::new(Bind::new(&host.0).expect("the host directory must open"));
-    let mut guest = Guest::new(&[judged(directory, Access::ReadWrite, Arc::new(AllowsAll))]);
+    let mut guest = Guest::new(&[root_mount_with_policy(
+        directory,
+        Access::ReadWrite,
+        Arc::new(AllowsAll),
+    )]);
     let root = guest.root();
     assert_eq!(
         (
@@ -483,7 +487,11 @@ fn a_link_swapped_in_after_a_policy_judges_a_path_is_not_followed() {
     }
     let policy = SwapsWhileAsked(host.to_path_buf(), std::sync::atomic::AtomicBool::new(true));
     let directory = Bind::new(&host).expect("the host directory must open");
-    let mut guest = Guest::new(&[judged(Arc::new(directory), Access::Read, Arc::new(policy))]);
+    let mut guest = Guest::new(&[root_mount_with_policy(
+        Arc::new(directory),
+        Access::Read,
+        Arc::new(policy),
+    )]);
     assert_eq!(
         guest.read_file("pub/x"),
         Ok(b"pub".to_vec()),

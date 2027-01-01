@@ -120,7 +120,7 @@ mod tests {
 
     use super::*;
 
-    fn bound(catalog: &mut Catalog, path: &str) -> Result<(), Error> {
+    fn bind(catalog: &mut Catalog, path: &str) -> Result<(), Error> {
         catalog.bind(path, Arc::new(AnswersNothing))
     }
 
@@ -128,8 +128,8 @@ mod tests {
     #[test]
     fn bind_then_lookup_resolves_the_path() {
         let mut catalog = Catalog::default();
-        bound(&mut catalog, "MyService::KV").expect("a constant path binds");
-        bound(&mut catalog, "File").expect("a single segment is a whole path");
+        bind(&mut catalog, "MyService::KV").expect("a constant path binds");
+        bind(&mut catalog, "File").expect("a single segment is a whole path");
         assert!(catalog.lookup("MyService::KV").is_some());
         assert!(catalog.lookup("File").is_some());
         assert!(catalog.lookup("MyService::Other").is_none());
@@ -139,9 +139,9 @@ mod tests {
     #[test]
     fn a_path_already_bound_is_refused_rather_than_replaced() {
         let mut catalog = Catalog::default();
-        bound(&mut catalog, "MyService::KV").expect("the first bind stands");
+        bind(&mut catalog, "MyService::KV").expect("the first bind stands");
         assert!(
-            bound(&mut catalog, "MyService::KV").is_err(),
+            bind(&mut catalog, "MyService::KV").is_err(),
             "a path already bound must be refused, since the guest reaches a Service by \
              that name alone"
         );
@@ -151,9 +151,9 @@ mod tests {
     #[test]
     fn a_path_extending_a_bound_one_is_refused() {
         let mut catalog = Catalog::default();
-        bound(&mut catalog, "File").expect("the first bind stands");
+        bind(&mut catalog, "File").expect("the first bind stands");
         assert!(
-            bound(&mut catalog, "File::Reader").is_err(),
+            bind(&mut catalog, "File::Reader").is_err(),
             "a name cannot be a Service and a namespace at once"
         );
     }
@@ -162,9 +162,9 @@ mod tests {
     #[test]
     fn a_path_that_is_a_bound_ones_namespace_is_refused_too() {
         let mut catalog = Catalog::default();
-        bound(&mut catalog, "File::Reader").expect("the first bind stands");
+        bind(&mut catalog, "File::Reader").expect("the first bind stands");
         assert!(
-            bound(&mut catalog, "File").is_err(),
+            bind(&mut catalog, "File").is_err(),
             "a grouping cannot become a Service either"
         );
     }
@@ -175,7 +175,7 @@ mod tests {
         for path in ["lower", "1X", "", "Na-me", "My::lower", "My::"] {
             let mut catalog = Catalog::default();
             assert!(
-                bound(&mut catalog, path).is_err(),
+                bind(&mut catalog, path).is_err(),
                 "{path:?} is not constant-form segments joined by '::' and must be refused"
             );
         }
@@ -188,7 +188,7 @@ mod tests {
     fn a_segment_past_the_symbol_limit_is_refused() {
         let path = format!("My::A{}", "b".repeat(65_534));
         assert!(
-            bound(&mut Catalog::default(), &path).is_err(),
+            bind(&mut Catalog::default(), &path).is_err(),
             "a path whose segment is one byte past the symbol limit through Catalog::bind must be refused"
         );
     }
@@ -201,12 +201,12 @@ mod tests {
         let mut catalog = Catalog::default();
         for path in ["Kobako", "Kobako::KV"] {
             assert!(
-                bound(&mut catalog, path).is_err(),
+                bind(&mut catalog, path).is_err(),
                 "{path:?} through Catalog::bind must be refused as reserved"
             );
         }
         assert!(
-            bound(&mut catalog, "KobakoStore").is_ok(),
+            bind(&mut catalog, "KobakoStore").is_ok(),
             "a segment only sharing the reserved prefix through Catalog::bind must bind"
         );
     }
@@ -217,8 +217,8 @@ mod tests {
     #[test]
     fn the_bound_paths_keep_bind_order() {
         let mut catalog = Catalog::default();
-        bound(&mut catalog, "MyService::KV").expect("a constant path binds");
-        bound(&mut catalog, "File").expect("a single segment is a whole path");
+        bind(&mut catalog, "MyService::KV").expect("a constant path binds");
+        bind(&mut catalog, "File").expect("a single segment is a whole path");
         assert_eq!(
             catalog.preamble().bindings,
             Bindings {

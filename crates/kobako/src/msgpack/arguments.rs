@@ -147,12 +147,12 @@ mod tests {
         use kobako_codec::msgpack::{Error, MAX_NESTING_DEPTH};
 
         // Each argument sits two levels into the `[args, kwargs]` frame.
-        let nested =
+        let nest =
             |levels: usize| (0..levels).fold(Value::Nil, |inner, _| Value::Array(vec![inner]));
-        let at_cap = Arguments::new(vec![nested(MAX_NESTING_DEPTH - 2)], Vec::new());
+        let at_cap = Arguments::new(vec![nest(MAX_NESTING_DEPTH - 2)], Vec::new());
         let past_cap = Arguments::new(
             Vec::new(),
-            vec![("deep".into(), nested(MAX_NESTING_DEPTH - 1))],
+            vec![("deep".into(), nest(MAX_NESTING_DEPTH - 1))],
         );
         assert_eq!(
             to_vec(&at_cap).and_then(|bytes| from_slice::<Arguments>(&bytes)),

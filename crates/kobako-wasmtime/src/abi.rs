@@ -154,12 +154,12 @@ mod tests {
         );
         let mut config = Config::for_profile(Profile::Hermetic);
         config.limits.setup_timeout = Some(Duration::from_millis(300));
-        let built = Driver::from_file(Path::new(FIXTURE), config);
+        let result = Driver::from_file(Path::new(FIXTURE), config);
         assert!(
-            matches!(&built, Err(SetupError::Dead(message)) if message.contains("within 300ms")),
+            matches!(&result,Err(SetupError::Dead(message)) if message.contains("within 300ms")),
             "a Guest Binary whose start never returns must fail the Driver's construction once \
              the setup deadline passes, saying so; got {:?}",
-            built.as_ref().err()
+            result.as_ref().err()
         );
     }
 }

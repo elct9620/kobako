@@ -694,10 +694,10 @@ impl FileOperations for CountsReads {
 #[test]
 fn a_read_of_a_length_asks_the_filesystem_once() {
     let reads = Arc::new(AtomicUsize::new(0));
-    let counted = reads.clone();
+    let counter = reads.clone();
     let filesystem = WrapsFiles::over_note(&"x".repeat(6400), move |file| CountsReads {
         file,
-        reads: counted.clone(),
+        reads: counter.clone(),
     });
     let Some(answer) = run(
         r#"File.open("/data/note.txt") { |f| print f.read(64).size }; nil"#,

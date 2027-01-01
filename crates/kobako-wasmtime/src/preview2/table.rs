@@ -172,14 +172,14 @@ pub(crate) fn own<T: 'static>(handle: &Resource<T>) -> Resource<T> {
 mod tests {
     use super::*;
 
-    struct Held;
+    struct Kind;
     struct Other;
 
     #[test]
     fn a_delete_as_another_kind_keeps_the_handle_and_its_file() {
         let mut table = Table::new(OpenFiles::new(Some(1)));
         let fd = table.reserve_file().expect("one file is left");
-        let handle = table.install(fd, Held);
+        let handle = table.install(fd, Kind);
         let wrong = table
             .delete(Resource::<Other>::new_own(handle.rep()))
             .is_err();

@@ -71,8 +71,8 @@ fn run(wasm: &Path, root: &Path) -> Result<i32, String> {
     arm_ticks(&mut store);
     let deadline = Instant::now() + Duration::from_secs(30);
     let module = fs::read(wasm).map_err(|err| err.to_string())?;
-    let wrapped = wrap(&module, WASI_SNAPSHOT_PREVIEW1_COMMAND_ADAPTER)?;
-    let component = Component::from_binary(engine, &wrapped).map_err(|err| err.to_string())?;
+    let bytes = wrap(&module, WASI_SNAPSHOT_PREVIEW1_COMMAND_ADAPTER)?;
+    let component = Component::from_binary(engine, &bytes).map_err(|err| err.to_string())?;
     let linker = component::linker().map_err(|err| err.to_string())?;
     let end = kobako_runtime::sched::run_task(Some(deadline), None, None, || {
         let instance = linker
@@ -110,7 +110,7 @@ fn expected_failures() -> BTreeMap<String, String> {
 fn failures(suite: &Path, wasms: &[PathBuf]) -> BTreeMap<String, String> {
     let scratch = HostDir::new("testsuite");
     let next = AtomicUsize::new(0);
-    let failed = Mutex::new(BTreeMap::new());
+    let failures = Mutex::new(BTreeMap::new());
     let workers = thread::available_parallelism().map_or(1, usize::from);
     thread::scope(|scope| {
         for _ in 0..workers {
@@ -128,7 +128,7 @@ fn failures(suite: &Path, wasms: &[PathBuf]) -> BTreeMap<String, String> {
                         Ok(code) => format!("exit {code}"),
                         Err(why) => why,
                     };
-                    failed
+                    failures
                         .lock()
                         .unwrap_or_else(PoisonError::into_inner)
                         .insert(name, reason);
@@ -136,7 +136,9 @@ fn failures(suite: &Path, wasms: &[PathBuf]) -> BTreeMap<String, String> {
             });
         }
     });
-    failed.into_inner().unwrap_or_else(PoisonError::into_inner)
+    failures
+        .into_inner()
+        .unwrap_or_else(PoisonError::into_inner)
 }
 
 // @behavior RT-192
@@ -158,21 +160,21 @@ fn only_what_kobako_refuses_fails_wasi_testsuite() {
         .collect();
     wasms.sort();
 
-    let failed = failures(&suite, &wasms);
+    let failures = failures(&suite, &wasms);
     let expected = expected_failures();
-    let unexpected: Vec<_> = failed
+    let unexpected_failures: Vec<_> = failures
         .iter()
         .filter(|(name, _)| !expected.contains_key(*name))
         .collect();
-    let passing: Vec<_> = expected
+    let unexpected_passes: Vec<_> = expected
         .keys()
-        .filter(|name| !failed.contains_key(*name))
+        .filter(|name| !failures.contains_key(*name))
         .collect();
     assert!(
-        unexpected.is_empty() && passing.is_empty(),
+        unexpected_failures.is_empty() && unexpected_passes.is_empty(),
         "wasi-testsuite through the preview1 adapter over kobako's WASI 0.2 host must fail \
          only what \
-         testsuite-expected.txt names; unexpected failures: {unexpected:#?}; now passing: \
-         {passing:?}"
+         testsuite-expected.txt names; unexpected failures: {unexpected_failures:#?}; now \
+         passing: {unexpected_passes:?}"
     );
 }

@@ -303,7 +303,7 @@ mod tests {
     /// One call in the owned form a `Call` envelope borrows from. The
     /// wire carries an opaque payload; these tests stay written in the
     /// `Value` vocabulary a Receiver actually sees.
-    struct Sent {
+    struct Request {
         target: Target<'static>,
         method: String,
         args: Vec<Value>,
@@ -311,7 +311,7 @@ mod tests {
         block_given: bool,
     }
 
-    impl Sent {
+    impl Request {
         fn payload(&self) -> Vec<u8> {
             to_vec(&Arguments::new(self.args.clone(), self.kwargs.clone())).unwrap()
         }
@@ -344,17 +344,17 @@ mod tests {
         }
     }
 
-    fn roundtrip(request: &Sent) -> Answer {
+    fn roundtrip(request: &Request) -> Answer {
         roundtrip_with(request, &mut PanicsOnYield)
     }
 
-    fn roundtrip_with(request: &Sent, yielder: &mut dyn RawYielder) -> Answer {
+    fn roundtrip_with(request: &Request, yielder: &mut dyn RawYielder) -> Answer {
         roundtrip_on(&handler(), request, yielder)
     }
 
     fn roundtrip_on(
         handler: &CatalogHandler,
-        request: &Sent,
+        request: &Request,
         yielder: &mut dyn RawYielder,
     ) -> Answer {
         let payload = request.payload();
@@ -364,8 +364,8 @@ mod tests {
         answer(reply)
     }
 
-    fn request(target: Target<'static>, method: &str, args: Vec<Value>) -> Sent {
-        Sent {
+    fn request(target: Target<'static>, method: &str, args: Vec<Value>) -> Request {
+        Request {
             target,
             method: method.into(),
             args,
@@ -474,9 +474,9 @@ mod tests {
         let Value::Handle(id) = token else {
             unreachable!("asserted above");
         };
-        let chained = request(Target::Handle(id), "label", vec![]);
+        let req = request(Target::Handle(id), "label", vec![]);
         assert_eq!(
-            roundtrip_on(&handler, &chained, &mut PanicsOnYield),
+            roundtrip_on(&handler, &req, &mut PanicsOnYield),
             Answer::Ok(Value::Str("bob".into())),
             "a Handle target must route to the very object the allocation bound"
         );
@@ -525,9 +525,9 @@ mod tests {
             Answer::Ok(Value::Int(7)),
             "a truthy predicate answer leaves the call unchanged"
         );
-        let hidden = request(Target::Path("MyService::Narrow"), "explode", vec![]);
+        let req = request(Target::Path("MyService::Narrow"), "explode", vec![]);
         assert_eq!(
-            fault_type(&roundtrip_on(&handler, &hidden, &mut PanicsOnYield)),
+            fault_type(&roundtrip_on(&handler, &req, &mut PanicsOnYield)),
             "undefined",
             "a falsy predicate answer must reject the dispatch as undefined before the method runs"
         );
@@ -548,9 +548,9 @@ mod tests {
             roundtrip_on(&handler, &visible, &mut PanicsOnYield),
             Answer::Ok(Value::Int(7))
         );
-        let hidden = request(Target::Handle(id), "explode", vec![]);
+        let req = request(Target::Handle(id), "explode", vec![]);
         assert_eq!(
-            fault_type(&roundtrip_on(&handler, &hidden, &mut PanicsOnYield)),
+            fault_type(&roundtrip_on(&handler, &req, &mut PanicsOnYield)),
             "undefined",
             "a Handle-table entry's narrowing predicate must reject the dispatch as undefined like a bound Service's"
         );
@@ -628,7 +628,7 @@ mod tests {
         );
     }
 
-    fn block_request(method: &str, args: Vec<Value>) -> Sent {
+    fn block_request(method: &str, args: Vec<Value>) -> Request {
         let mut req = request(Target::Path("MyService::KV"), method, args);
         req.block_given = true;
         req
