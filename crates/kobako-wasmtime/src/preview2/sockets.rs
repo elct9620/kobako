@@ -65,12 +65,12 @@ impl UdpState {
 /// out.
 pub struct Network;
 
-/// A lookup, the file made for it as it starts, and how many of its
-/// addresses were handed out.
+/// A lookup, the file made for it as it starts, and the index of the address
+/// it hands out next.
 pub struct ResolveAddressStream {
     pub(crate) lookup: Arc<NameLookup>,
     pub(crate) file: SharedFile,
-    pub(crate) handed: usize,
+    pub(crate) index: usize,
 }
 
 /// An incoming datagram stream and the peer it was made with, the only one
@@ -489,7 +489,7 @@ impl ip_name_lookup::Host for Invocation {
             ResolveAddressStream {
                 lookup,
                 file: Arc::new(Mutex::new(file)),
-                handed: 0,
+                index: 0,
             },
         ))
     }
@@ -504,7 +504,7 @@ impl ip_name_lookup::HostResolveAddressStream for Invocation {
         this: Resource<ResolveAddressStream>,
     ) -> Result<Option<IpAddress>, SocketError> {
         let stream = self.table_mut().get(&this)?;
-        let (lookup, handed) = (stream.lookup.clone(), stream.handed);
+        let (lookup, index) = (stream.lookup.clone(), stream.index);
         let all = match self
             .wasi()
             .joined_net_ns()
@@ -514,10 +514,10 @@ impl ip_name_lookup::HostResolveAddressStream for Invocation {
             None => return Err(ErrorCode::WouldBlock.into()),
             Some(answer) => answer.map_err(ErrorCode::from)?,
         };
-        let Some(at) = all.get(handed) else {
+        let Some(at) = all.get(index) else {
             return Ok(None);
         };
-        self.table_mut().get_mut(&this)?.handed = handed + 1;
+        self.table_mut().get_mut(&this)?.index = index + 1;
         Ok(Some((*at).into()))
     }
 
@@ -1309,9 +1309,11 @@ mod tests {
             }))
         };
         for len in [-1, 1 << 20] {
-            let (polled, resolved) = (answer("poll", len), answer("resolve", len));
             assert!(
-                matches!((polled, resolved), (Ok(Err(_)), Ok(Err(_)))),
+                matches!(
+                    (answer("poll", len), answer("resolve", len)),
+                    (Ok(Err(_)), Ok(Err(_)))
+                ),
                 "wasi:io/poll.poll naming {len} pollables, and resolve-addresses naming a {len}-byte \
                  name, each past one page of memory, must trap rather than panic or answer"
             );
@@ -1578,7 +1580,7 @@ mod tests {
                 .with_addresses(vec![egress::Addresses::Local]),
         );
         let start = Instant::now();
-        let (handed, connected) = run_task(Some(start + MAX_WAIT), || {
+        let (addresses, connected) = run_task(Some(start + MAX_WAIT), || {
             let network = guest.instance_network()?;
             let stream = guest
                 .resolve_addresses(again(&network), "localhost".to_string())
@@ -1586,17 +1588,17 @@ mod tests {
                 .expect("an endpoint names the name");
             let pollable = HostResolveAddressStream::subscribe(&mut guest, again(&stream))?;
             guest.block(pollable)?;
-            let mut handed = Vec::new();
+            let mut addresses = Vec::new();
             while let Some(IpAddress::Ipv4(address)) = guest
                 .resolve_next_address(again(&stream))
                 .into_answer()?
                 .expect("localhost resolves")
             {
-                handed.push(address);
+                addresses.push(address);
             }
             // Each virtual address in turn, as a guest tries them, until one
             // reaches the IPv4 listener.
-            for address in handed.clone() {
+            for address in addresses.clone() {
                 let socket = guest
                     .create_tcp_socket(IpAddressFamily::Ipv4)
                     .into_answer()?
@@ -1609,22 +1611,24 @@ mod tests {
                 {
                     continue;
                 }
-                let connecting = HostTcpSocket::subscribe(&mut guest, again(&socket))?;
-                guest.block(again(&connecting))?;
+                let pollable = HostTcpSocket::subscribe(&mut guest, again(&socket))?;
+                guest.block(again(&pollable))?;
                 if guest.finish_connect(again(&socket)).into_answer()?.is_ok() {
                     let peer =
                         HostTcpSocket::remote_address(&mut guest, again(&socket)).into_answer()?;
-                    return Ok((handed, Some((address, peer))));
+                    return Ok((addresses, Some((address, peer))));
                 }
             }
-            Ok::<_, wasmtime::Error>((handed, None))
+            Ok::<_, wasmtime::Error>((addresses, None))
         })
         .expect("the lookup and the connects answer");
         let Some((through, peer)) = connected else {
-            panic!("no virtual address localhost answered reached the IPv4 listener: {handed:?}");
+            panic!(
+                "no virtual address localhost answered reached the IPv4 listener: {addresses:?}"
+            );
         };
         assert!(
-            handed.first() == Some(&(198, 18, 0, 0))
+            addresses.first() == Some(&(198, 18, 0, 0))
                 && matches!(
                     peer,
                     Ok(IpSocketAddress::Ipv4(Ipv4SocketAddress { address, .. })) if address == through
@@ -1666,9 +1670,9 @@ mod tests {
                 .start_connect(again(&tcp), again(&network), at(tcp_port))
                 .into_answer()?
                 .expect("an endpoint names the address");
-            let connecting = HostTcpSocket::subscribe(&mut guest, again(&tcp))?;
-            guest.block(again(&connecting))?;
-            HostPollable::drop(&mut guest, own(&connecting))?;
+            let pollable = HostTcpSocket::subscribe(&mut guest, again(&tcp))?;
+            guest.block(again(&pollable))?;
+            HostPollable::drop(&mut guest, own(&pollable))?;
             let (input, output) = guest
                 .finish_connect(again(&tcp))
                 .into_answer()?
@@ -1928,9 +1932,9 @@ mod tests {
                 .resolve_addresses(again(&network), "localhost".to_string())
                 .into_answer()?
                 .expect("an endpoint names localhost");
-            let resolved = HostResolveAddressStream::subscribe(&mut guest, again(&lookup))?;
+            let pollable = HostResolveAddressStream::subscribe(&mut guest, again(&lookup))?;
             let lookup_held = HostResolveAddressStream::drop(&mut guest, own(&lookup)).is_err();
-            HostPollable::drop(&mut guest, resolved)?;
+            HostPollable::drop(&mut guest, pollable)?;
             let lookup_late = HostResolveAddressStream::drop(&mut guest, own(&lookup)).is_ok();
 
             let headers = HostFields::new(&mut guest)?;
@@ -1985,20 +1989,15 @@ mod tests {
         let mut guest = limited_network_guest([tcp(open), tcp(closed)], None);
         let (during, failure, after) = run_task(Some(Instant::now() + MAX_WAIT), || {
             let network = guest.instance_network()?;
-            let connecting = guest
+            let socket = guest
                 .create_tcp_socket(IpAddressFamily::Ipv4)
                 .into_answer()?
                 .expect("a network makes a socket");
             guest
-                .start_connect(
-                    again(&connecting),
-                    again(&network),
-                    ipv4((127, 0, 0, 1), open),
-                )
+                .start_connect(again(&socket), again(&network), ipv4((127, 0, 0, 1), open))
                 .into_answer()?
                 .expect("an endpoint names the listener");
-            let during =
-                HostTcpSocket::local_address(&mut guest, again(&connecting)).into_answer()?;
+            let during = HostTcpSocket::local_address(&mut guest, again(&socket)).into_answer()?;
             let refused_socket = guest
                 .create_tcp_socket(IpAddressFamily::Ipv4)
                 .into_answer()?
@@ -2011,8 +2010,8 @@ mod tests {
                 )
                 .into_answer()?
                 .expect("an endpoint names the closed port");
-            let settled = HostTcpSocket::subscribe(&mut guest, again(&refused_socket))?;
-            guest.block(settled)?;
+            let pollable = HostTcpSocket::subscribe(&mut guest, again(&refused_socket))?;
+            guest.block(pollable)?;
             let failure = guest
                 .finish_connect(again(&refused_socket))
                 .into_answer()?
@@ -2696,8 +2695,8 @@ mod tests {
             .start_connect(again(&socket), again(network), ipv4((127, 0, 0, 1), port))
             .into_answer()?
             .expect("the endpoint names the listener");
-        let connecting = HostTcpSocket::subscribe(guest, again(&socket))?;
-        guest.block(again(&connecting))?;
+        let pollable = HostTcpSocket::subscribe(guest, again(&socket))?;
+        guest.block(again(&pollable))?;
         let (input, output) = guest
             .finish_connect(again(&socket))
             .into_answer()?
@@ -2738,8 +2737,8 @@ mod tests {
                     .start_connect(again(&socket), again(&network), ipv4((127, 0, 0, 1), port))
                     .into_answer()?
                     .expect("the endpoint names the listener");
-                let connecting = HostTcpSocket::subscribe(&mut guest, again(&socket))?;
-                guest.block(again(&connecting))?;
+                let pollable = HostTcpSocket::subscribe(&mut guest, again(&socket))?;
+                guest.block(again(&pollable))?;
                 guest
                     .finish_connect(again(&socket))
                     .into_answer()?
@@ -2855,8 +2854,8 @@ mod tests {
                 .start_connect(again(&socket), again(&network), ipv4((127, 0, 0, 1), port))
                 .into_answer()?
                 .expect("the endpoint names the listener");
-            let connecting = HostTcpSocket::subscribe(&mut guest, again(&socket))?;
-            guest.block(again(&connecting))?;
+            let pollable = HostTcpSocket::subscribe(&mut guest, again(&socket))?;
+            guest.block(again(&pollable))?;
             let (_, output) = guest
                 .finish_connect(again(&socket))
                 .into_answer()?
@@ -3145,8 +3144,8 @@ mod tests {
                 .start_connect(again(&socket), again(&network), ipv4((127, 0, 0, 1), port))
                 .into_answer()?
                 .expect("the endpoint names the listener");
-            let connecting = HostTcpSocket::subscribe(&mut guest, again(&socket))?;
-            guest.block(again(&connecting))?;
+            let pollable = HostTcpSocket::subscribe(&mut guest, again(&socket))?;
+            guest.block(again(&pollable))?;
             let (_, output) = guest
                 .finish_connect(again(&socket))
                 .into_answer()?
@@ -3159,7 +3158,7 @@ mod tests {
             let waits = crate::waits::count_waits();
             let connected = HostTcpSocket::subscribe(&mut guest, again(&socket))?;
             guest.block(again(&connected))?;
-            guest.block(again(&connecting))?;
+            guest.block(again(&pollable))?;
             Ok::<_, wasmtime::Error>((idle_waits, waits.load(std::sync::atomic::Ordering::SeqCst)))
         });
         assert!(
@@ -3697,8 +3696,8 @@ mod tests {
                 .start_connect(again(&socket), again(&network), ipv4((127, 0, 0, 1), port))
                 .into_answer()?
                 .expect("the endpoint names the listener");
-            let connecting = HostTcpSocket::subscribe(&mut guest, again(&socket))?;
-            guest.block(again(&connecting))?;
+            let pollable = HostTcpSocket::subscribe(&mut guest, again(&socket))?;
+            guest.block(again(&pollable))?;
             let (_, output) = guest
                 .finish_connect(again(&socket))
                 .into_answer()?
@@ -3746,8 +3745,8 @@ mod tests {
                 .start_connect(again(&socket), again(&network), ipv4((127, 0, 0, 1), port))
                 .into_answer()?
                 .expect("the endpoint names the listener");
-            let connecting = HostTcpSocket::subscribe(&mut guest, again(&socket))?;
-            guest.block(again(&connecting))?;
+            let pollable = HostTcpSocket::subscribe(&mut guest, again(&socket))?;
+            guest.block(again(&pollable))?;
             let (input, _) = guest
                 .finish_connect(again(&socket))
                 .into_answer()?
@@ -4001,8 +4000,8 @@ mod tests {
                     .start_connect(again(&socket), again(&network), remote)
                     .into_answer()?
                     .expect("an endpoint names the address");
-                let connecting = HostTcpSocket::subscribe(&mut guest, again(&socket))?;
-                guest.block(again(&connecting))?;
+                let pollable = HostTcpSocket::subscribe(&mut guest, again(&socket))?;
+                guest.block(again(&pollable))?;
                 let (_input, output) = guest
                     .finish_connect(again(&socket))
                     .into_answer()?
@@ -4044,8 +4043,8 @@ mod tests {
                 .start_connect(again(&socket), again(&network), remote)
                 .into_answer()?
                 .expect("an endpoint names the address");
-            let connecting = HostTcpSocket::subscribe(&mut guest, again(&socket))?;
-            guest.block(again(&connecting))?;
+            let pollable = HostTcpSocket::subscribe(&mut guest, again(&socket))?;
+            guest.block(again(&pollable))?;
             let (input, _output) = guest
                 .finish_connect(again(&socket))
                 .into_answer()?
@@ -4134,8 +4133,8 @@ mod tests {
                 .start_connect(again(&socket), again(&network), remote)
                 .into_answer()?
                 .expect("the endpoint names the listener");
-            let connecting = HostTcpSocket::subscribe(&mut guest, again(&socket))?;
-            guest.block(again(&connecting))?;
+            let pollable = HostTcpSocket::subscribe(&mut guest, again(&socket))?;
+            guest.block(again(&pollable))?;
             Ok::<_, wasmtime::Error>(guest.finish_connect(again(&socket)).into_answer()?.is_ok())
         });
         assert!(

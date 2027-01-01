@@ -26,13 +26,13 @@ const OTHER_PUBLIC: [u8; 4] = [93, 184, 216, 35];
 /// recording what it was asked.
 #[derive(Default)]
 struct RecordsCalls {
-    dialed: Mutex<Vec<SocketAddr>>,
-    resolved: Mutex<Vec<String>>,
+    addrs: Mutex<Vec<SocketAddr>>,
+    names: Mutex<Vec<String>>,
 }
 
 impl Stack for RecordsCalls {
     fn connect(&self, addr: SocketAddr) -> io::Result<TcpStream> {
-        self.dialed.lock().unwrap().push(addr);
+        self.addrs.lock().unwrap().push(addr);
         Err(io::ErrorKind::ConnectionRefused.into())
     }
 
@@ -43,7 +43,7 @@ impl Stack for RecordsCalls {
 
 impl Resolver for RecordsCalls {
     fn resolve(&self, name: &str) -> Resolving {
-        self.resolved.lock().unwrap().push(name.to_string());
+        self.names.lock().unwrap().push(name.to_string());
         Box::pin(std::future::ready(Ok(vec![match name {
             "app.test" => IpAddr::from(PUBLIC),
             _ => IpAddr::from([169, 254, 169, 254]),
@@ -257,8 +257,8 @@ fn a_host_apps_own_stack_and_resolver_dial_and_resolve_beneath_the_rules() {
     assert_eq!(
         (
             String::from_utf8(snapshot.stdout.bytes).unwrap(),
-            recorded.resolved.lock().unwrap().clone(),
-            recorded.dialed.lock().unwrap().clone(),
+            recorded.names.lock().unwrap().clone(),
+            recorded.addrs.lock().unwrap().clone(),
         ),
         (
             r#"["Errno::ECONNREFUSED", "Errno::EACCES"]"#.to_string(),

@@ -3564,7 +3564,7 @@ mod tests {
     fn a_request_carrying_a_credentials_placeholder_more_than_once_is_refused_unsent() {
         let answer = |scheme, headers: &[(&str, &[u8])]| {
             send_bound(scheme, "exact.example.com", "/api/repos", headers)
-                .map(|handed| handed.map(|sent| sent.credentials.len()))
+                .map(|request| request.map(|request| request.credentials.len()))
         };
         assert_eq!(
             [

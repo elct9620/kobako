@@ -2235,7 +2235,7 @@ mod tests {
             .set_authority(again(&request), Some("example.com".to_string()))
             .unwrap()
             .unwrap();
-        let handed = guest
+        let result = guest
             .handle(own(&request), None)
             .into_answer()
             .map(|answer| answer.is_ok());
@@ -2244,7 +2244,7 @@ mod tests {
             .map_err(|trap| trap.to_string());
         let trap = Err("the guest's open files leave no room for what the host holds".to_string());
         assert_eq!(
-            (full, still_full, handed.ok(), after_handle),
+            (full, still_full, result.ok(), after_handle),
             (trap.clone(), trap.clone(), Some(true), trap),
             "with one file left past the standard streams, fields.constructor must take it and \
              trap past it, outgoing-request.constructor must take the list's file over, and \

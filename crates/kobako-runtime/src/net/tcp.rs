@@ -1228,16 +1228,16 @@ mod tests {
     fn a_quiet_connection_leaves_its_waiter_asleep() {
         let (sock, file, _peer) = connected_socket();
         wait_for_a_reactor_turn(&sock);
-        let waited = crate::net::socket::testing::looks_waiting_to_read(
+        let result = crate::net::socket::testing::looks_waiting_to_read(
             |table| file.poll(table),
             Duration::from_millis(200),
         );
         assert_eq!(
-            waited,
+            result,
             (2, false),
             "a guest waiting to read a TCP socket whose peer sends nothing and which has nothing \
              left to send must look once as its wait starts and once as it ends, woken by nothing in \
-             between; (looks, found) was {waited:?}"
+             between; (looks, found) was {result:?}"
         );
     }
 

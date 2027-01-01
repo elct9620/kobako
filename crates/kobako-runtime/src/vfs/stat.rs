@@ -231,7 +231,7 @@ const MAX_INOS: usize = 32_768;
 /// numbering: two runs meeting entries in one order read one numbering.
 #[derive(Default)]
 pub(crate) struct InoNamespace {
-    handed: Mutex<HashMap<Identity, u64>>,
+    numbers: Mutex<HashMap<Identity, u64>>,
 }
 
 impl InoNamespace {
@@ -239,15 +239,15 @@ impl InoNamespace {
     /// `MAX_INOS` are handed, as `cp_new_stat` answers an inode number the
     /// caller cannot hold.
     fn number_of(&self, identity: Identity) -> Result<u64, Errno> {
-        let mut handed = self.handed.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(number) = handed.get(&identity) {
+        let mut numbers = self.numbers.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(number) = numbers.get(&identity) {
             return Ok(*number);
         }
-        if handed.len() >= MAX_INOS {
+        if numbers.len() >= MAX_INOS {
             return Err(Errno::ValueTooLarge);
         }
-        let number = handed.len() as u64 + 1;
-        handed.insert(identity, number);
+        let number = numbers.len() as u64 + 1;
+        numbers.insert(identity, number);
         Ok(number)
     }
 }

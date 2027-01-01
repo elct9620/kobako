@@ -837,10 +837,10 @@ fn handle_label(value: &Value, execution: &Execution, opaques: &Opaques) -> Opti
     let Value::Handle(id) = value else {
         return None;
     };
-    let resolved = execution.resolve(*id)?;
+    let receiver = execution.resolve(*id)?;
     opaques
         .iter()
-        .find(|(_, object)| Arc::ptr_eq(object, &resolved))
+        .find(|(_, object)| Arc::ptr_eq(object, &receiver))
         .map(|(label, _)| label.clone())
 }
 
