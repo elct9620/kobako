@@ -71,15 +71,15 @@ impl SocketIo for Connection {
         if wait == Wait::Blocking {
             let mut rest = bytes;
             loop {
-                let sent = sys::send(fd, rest, wait).map_err(failed)?;
-                rest = &rest[sent..];
+                let n = sys::send(fd, rest, wait).map_err(failed)?;
+                rest = &rest[n..];
                 if rest.is_empty() {
                     return Ok(Poll::Ready(bytes.len()));
                 }
             }
         }
         match sys::send(fd, bytes, wait) {
-            Ok(sent) => Ok(Poll::Ready(sent)),
+            Ok(n) => Ok(Poll::Ready(n)),
             Err(err) if errno::names(&err, c"EAGAIN") => Ok(Poll::Pending),
             Err(err) => Err(failed(err)),
         }

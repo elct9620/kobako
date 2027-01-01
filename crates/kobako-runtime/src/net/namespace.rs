@@ -394,11 +394,11 @@ mod tests {
                 .unwrap();
             settle(&sock);
             let mut file = crate::net::sock_alloc_file(sock, &cred);
-            let mut sent = 0;
+            let mut total = 0;
             while let Ok(n) = file.write(&[7; 16 * 1024]) {
-                sent += n;
+                total += n;
             }
-            (file, peer, sent)
+            (file, peer, total)
         };
         let (released, released_peer, released_sent) = full();
         let (open, open_peer, open_sent) = full();

@@ -51,12 +51,12 @@ fn sandbox_reaching(probe: &RecordsReach) -> Option<Sandbox> {
 // @behavior T-389
 #[test]
 fn a_run_argument_carrying_a_written_handle_fails_before_the_guest_runs() {
-    let written = [
+    let values = [
         Value::Handle(1),
         Value::Array(vec![Value::Int(1), Value::Handle(1)]),
         Value::Map(vec![(Value::Str("k".into()), Value::Handle(1))]),
     ];
-    for value in written {
+    for value in values {
         let probe = RecordsReach::default();
         let Some(sandbox) = sandbox_reaching(&probe) else {
             return;

@@ -761,7 +761,7 @@ fn an_append_lands_after_another_writers_append() {
 #[test]
 fn two_guests_writing_zeroes_at_once_have_the_host_hold_one_lot() {
     let noted = Arc::new(Mutex::new(Vec::new()));
-    let written = thread::scope(|scope| {
+    let results = thread::scope(|scope| {
         [(); 2]
             .map(|()| {
                 let hook = Arc::new(NotesTwoWrites(noted.clone()));
@@ -784,7 +784,7 @@ fn two_guests_writing_zeroes_at_once_have_the_host_hold_one_lot() {
     });
     let noted = noted.lock().unwrap();
     assert_eq!(
-        (written, noted.len(), noted.first() == noted.last()),
+        (results, noted.len(), noted.first() == noted.last()),
         ([true; 2], 2, true),
         "output-stream.write-zeroes from two guests at once must write from the same zeroes, so \
          no guest has the host hold more by asking, as memory_limit bounds none of them"
@@ -806,8 +806,8 @@ fn a_file_takes_as_many_zeroes_as_its_permit_and_no_more() {
     let mut write = |past: u64| {
         let permit = streams.check_write(again(&output)).into_answer();
         let permit = permit.unwrap().expect("a file permits a write");
-        let written = streams.write_zeroes(again(&output), permit.saturating_add(past));
-        (permit, written.into_answer().is_ok())
+        let result = streams.write_zeroes(again(&output), permit.saturating_add(past));
+        (permit, result.into_answer().is_ok())
     };
     let (permit, whole) = write(0);
     let results = [write(1).1, write(u64::MAX).1];
@@ -849,13 +849,13 @@ fn blocking_on_nothing(
     let read = run_task(Some(Instant::now() + deadline), || {
         host.blocking_read(input, 8).into_answer()
     });
-    let written = run_task(Some(Instant::now() + deadline), || {
+    let result = run_task(Some(Instant::now() + deadline), || {
         host.blocking_write_and_flush(output, b"hello".to_vec())
             .into_answer()
     });
     [
         read.map(|answer| answer.is_ok()).map_err(to_signal),
-        written.map(|answer| answer.is_ok()).map_err(to_signal),
+        result.map(|answer| answer.is_ok()).map_err(to_signal),
     ]
 }
 
@@ -874,9 +874,9 @@ fn a_blocking_call_on_a_file_never_moving_a_byte_ends_at_the_deadline() {
 // @behavior RT-463
 #[test]
 fn a_blocking_write_a_file_takes_none_of_fails() {
-    let [_, written] = blocking_on_nothing(|| Ok(0), MAX_WAIT);
+    let [_, result] = blocking_on_nothing(|| Ok(0), MAX_WAIT);
     assert_eq!(
-        written,
+        result,
         Ok(false),
         "output-stream.blocking-write-and-flush to a file taking no byte of a write must fail, \
          as Rust's write_all fails on one, rather than write again until the deadline"
@@ -910,14 +910,14 @@ fn writes_past_the_deadline(
 // @behavior RT-476
 #[test]
 fn a_write_past_the_deadline_hands_a_file_no_further_part() {
-    let written = writes_past_the_deadline(|host, output, contents| {
+    let write_count = writes_past_the_deadline(|host, output, contents| {
         let _ = HostOutputStream::write(host, output, contents);
     });
-    let flushed = writes_past_the_deadline(|host, output, contents| {
+    let flush_count = writes_past_the_deadline(|host, output, contents| {
         let _ = host.blocking_write_and_flush(output, contents);
     });
     assert_eq!(
-        (written, flushed),
+        (write_count, flush_count),
         (1, 1),
         "output-stream.write and blocking-write-and-flush of five bytes to a file taking one at a \
          time must hand it no second part once the run is past its deadline"

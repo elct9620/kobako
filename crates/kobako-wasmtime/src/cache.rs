@@ -330,9 +330,9 @@ fn store_artifact(compiled: &Component, artifact: &Path) {
     let Some((tmp, mut file)) = dir.create_temp(name) else {
         return;
     };
-    let written = file.write_all(&bytes).and_then(|()| file.sync_all());
+    let result = file.write_all(&bytes).and_then(|()| file.sync_all());
     drop(file);
-    if written.is_ok() && dir.rename(&tmp, name) {
+    if result.is_ok() && dir.rename(&tmp, name) {
         prune_stale(&dir, name);
     } else {
         dir.remove(tmp.as_os_str());

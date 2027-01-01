@@ -1148,9 +1148,9 @@ mod tests {
     #[test]
     fn a_stream_holds_its_receive_buffer_until_the_guest_reads() {
         let (sock, file, mut peer) = connected_socket();
-        let sent = (0..=250u8).cycle().take(1 << 20).collect::<Vec<_>>();
-        let expected = sent.clone();
-        let writer = std::thread::spawn(move || peer.write_all(&sent));
+        let data = (0..=250u8).cycle().take(1 << 20).collect::<Vec<_>>();
+        let expected = data.clone();
+        let writer = std::thread::spawn(move || peer.write_all(&data));
         // Each poll moves what the host socket holds into the queue.
         let start = std::time::Instant::now();
         let rcvbuf = sock.state().inet.buffers.rcvbuf;
@@ -1185,13 +1185,13 @@ mod tests {
         let (sock, file, mut peer) = connected_socket();
         sock.lock_host_send_buffer(4096);
         let chunk = [7; 1024];
-        let mut written = 0;
+        let mut total = 0;
         let err = loop {
             match sock.sendmsg(&chunk) {
-                Ok(n) => written += n,
+                Ok(n) => total += n,
                 Err(err) => break err,
             }
-            if written > 64 << 20 {
+            if total > 64 << 20 {
                 break Errno::NoBufferSpace;
             }
         };
@@ -1202,7 +1202,7 @@ mod tests {
             peer.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
             let mut buf = [0; 64 * 1024];
             let mut read = 0;
-            while read < written {
+            while read < total {
                 match peer.read(&mut buf) {
                     Ok(0) | Err(_) => break,
                     Ok(n) => read += n,
@@ -1847,13 +1847,13 @@ mod tests {
         sock.setsockopt(SockOpt::RcvBuf, 4096).unwrap();
         file.write(b"unread").unwrap();
         wait_until_arrived(&peer);
-        let sent = (0..=250u8).cycle().take(32 * 1024).collect::<Vec<_>>();
-        peer.write_all(&sent).unwrap();
+        let data = (0..=250u8).cycle().take(32 * 1024).collect::<Vec<_>>();
+        peer.write_all(&data).unwrap();
         crate::sched::testing::wait_until("what the peer sent arrived", || {
             let state = sock.state();
             let (stream, _) = state.host.as_ref().unwrap();
-            let left = stream.peek(&mut vec![0; sent.len()]).unwrap_or(0);
-            state.receive_queue.len() + left == sent.len()
+            let left = stream.peek(&mut vec![0; data.len()]).unwrap_or(0);
+            state.receive_queue.len() + left == data.len()
         });
         drop(peer);
         let mut write = Ok(0);
@@ -1867,12 +1867,12 @@ mod tests {
             got.extend_from_slice(&buf[..n]);
         }
         assert!(
-            got == sent && ttl == Ok(()) && sock.state().host.is_none(),
+            got == data && ttl == Ok(()) && sock.state().host.is_none(),
             "a socket reset with more arrived than its receive buffer holds must read all of it \
              past a write that met the reset, still take its options as a closed socket does, \
              and then let its host socket go; read {} of {} bytes, options answered {ttl:?}",
             got.len(),
-            sent.len()
+            data.len()
         );
     }
 
@@ -2046,11 +2046,11 @@ mod tests {
     /// Write to `file` until the socket and the host take no more, answering
     /// how many bytes it took.
     fn fill(file: &mut File) -> usize {
-        let mut sent = 0;
+        let mut total = 0;
         loop {
             match file.write(&[7; 16 * 1024]) {
-                Ok(n) => sent += n,
-                Err(Errno::WouldBlock) => return sent,
+                Ok(n) => total += n,
+                Err(Errno::WouldBlock) => return total,
                 Err(err) => panic!("a connected socket takes bytes until full: {err:?}"),
             }
         }
@@ -2062,15 +2062,15 @@ mod tests {
         let (sock, mut file, mut peer) = connected_socket();
         peer.set_read_timeout(Some(Duration::from_secs(10)))
             .unwrap();
-        let sent = fill(&mut file);
+        let total = fill(&mut file);
         // Nothing but the socket itself holds it once its file is gone.
         drop((sock, file));
         let mut got = Vec::new();
         let read = peer.read_to_end(&mut got).map(|_| got.len());
         assert_eq!(
             read.ok(),
-            Some(sent),
-            "a socket file dropped with bytes still queued must send every one of the {sent} \
+            Some(total),
+            "a socket file dropped with bytes still queued must send every one of the {total} \
              bytes it took, then its FIN, as __tcp_close sends what is queued"
         );
     }
@@ -2170,7 +2170,7 @@ mod tests {
     fn a_byte_taken_past_the_invocation_moves_no_deadline() {
         let orphans = OpenConnections::new(Some(1));
         let (sock, mut file, mut peer) = connected_socket();
-        let sent = fill(&mut file) + PAST_THE_HOSTS_BUFFERS;
+        let total = fill(&mut file) + PAST_THE_HOSTS_BUFFERS;
         sock.state()
             .write_queue
             .push(&vec![7; PAST_THE_HOSTS_BUFFERS]);
@@ -2187,7 +2187,7 @@ mod tests {
         // The first room the peer makes may let the host take all the rest at
         // once, which ends the stream whole; short of that it reads a reset.
         let (got, kind) = read_reset(&mut peer);
-        let missing = kind.is_none().then(|| sent - got);
+        let missing = kind.is_none().then(|| total - got);
         let given_back = crate::sched::testing::holds_within_max_wait(|| {
             try_charge_each(vec![orphans.clone()]).is_some()
         });
@@ -2203,7 +2203,7 @@ mod tests {
                 (Some(io::ErrorKind::ConnectionReset), None) | (None, Some(0))
             ),
             "a peer whose connection was given up must read a reset unless it has every byte, \
-             read {kind:?} with {missing:?} of {sent} bytes missing"
+             read {kind:?} with {missing:?} of {total} bytes missing"
         );
     }
 
@@ -2228,13 +2228,13 @@ mod tests {
         let orphans = OpenConnections::new(Some(1));
         let full = || {
             let (sock, mut file, peer) = connected_socket();
-            let sent = fill(&mut file) + PAST_THE_HOSTS_BUFFERS;
+            let total = fill(&mut file) + PAST_THE_HOSTS_BUFFERS;
             let mut state = sock.state();
             state.write_queue.push(&vec![7; PAST_THE_HOSTS_BUFFERS]);
             drop(state);
-            (sock, file, peer, sent)
+            (sock, file, peer, total)
         };
-        let (first, _first_file, mut first_peer, sent) = full();
+        let (first, _first_file, mut first_peer, total) = full();
         let (second, _second_file, mut second_peer, _) = full();
         first.exit_within(&orphans);
         second.exit_within(&orphans);
@@ -2245,9 +2245,9 @@ mod tests {
         });
         assert_eq!(
             (err, whole, given_back),
-            (Some(io::ErrorKind::ConnectionReset), (sent, None), true),
+            (Some(io::ErrorKind::ConnectionReset), (total, None), true),
             "with room to send on past one Invocation, the first to end must have its peer read \
-             all {sent} bytes, the second its peer a reset, and the room come back once the first \
+             all {total} bytes, the second its peer a reset, and the room come back once the first \
              closes"
         );
     }

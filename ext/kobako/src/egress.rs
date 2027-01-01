@@ -177,17 +177,17 @@ impl HeaderRewrite for RubyHeaders {
 /// The edits a header rewrite's Hash answers: a String sets its header, and
 /// `nil` removes it.
 fn to_edits(ruby: &Ruby, edits: RHash) -> Result<Vec<(String, HeaderEdit)>, MagnusError> {
-    let mut written = Vec::with_capacity(edits.len());
+    let mut header_edits = Vec::with_capacity(edits.len());
     edits.foreach(|name: Value, value: Option<RString>| {
         let name = to_text(ruby, name, "a header's name")?;
         let edit = match value {
             Some(value) => HeaderEdit::Set(value.to_string()?),
             None => HeaderEdit::Remove,
         };
-        written.push((name, edit));
+        header_edits.push((name, edit));
         Ok(magnus::r_hash::ForEach::Continue)
     })?;
-    Ok(written)
+    Ok(header_edits)
 }
 
 /// A Ruby credential's `call(request)`, asked as a request bound over HTTPS
@@ -458,14 +458,14 @@ impl ReplaceCredential {
         let [method, scheme, path] =
             ["method", "scheme", "path"].map(|name| request.funcall::<_, _, String>(name, ()));
         let (method, scheme, path) = (method?, scheme?, path?);
-        let sent = each_of(request.funcall("headers", ())?, |pair| {
+        let pairs = each_of(request.funcall("headers", ())?, |pair| {
             let pair = RArray::try_convert(pair)?;
             Ok((
                 RString::try_convert(pair.entry(0)?)?.to_string()?,
                 crate::to_bytes(RString::try_convert(pair.entry(1)?)?),
             ))
         })?;
-        let headers: Vec<(&str, &[u8])> = sent
+        let headers: Vec<(&str, &[u8])> = pairs
             .iter()
             .map(|(name, value)| (name.as_str(), value.as_slice()))
             .collect();

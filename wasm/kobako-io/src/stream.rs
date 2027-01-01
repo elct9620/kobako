@@ -483,8 +483,8 @@ fn io_pwrite(mrb: &Mrb, self_: Value, data: Value, offset: i64) -> Result<Value,
     // SAFETY: the slice is consumed before the next mruby call.
     let bytes = unsafe { data.as_slice(mrb) };
     // SAFETY: `bytes` is a live buffer the call only reads.
-    let written = unsafe { raw::pwrite(fd, bytes.as_ptr().cast(), bytes.len(), offset) };
-    if written < 0 {
+    let n = unsafe { raw::pwrite(fd, bytes.as_ptr().cast(), bytes.len(), offset) };
+    if n < 0 {
         let err = io::Error::last_os_error();
         return Err(errno::from_transfer(
             mrb,
@@ -493,7 +493,7 @@ fn io_pwrite(mrb: &Mrb, self_: Value, data: Value, offset: i64) -> Result<Value,
             "writing",
         ));
     }
-    Ok(written.into_value(mrb))
+    Ok(n.into_value(mrb))
 }
 
 fn sync(mrb: &Mrb, self_: Value, data_only: bool) -> Result<Value, Error> {

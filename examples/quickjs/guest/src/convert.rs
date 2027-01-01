@@ -440,8 +440,8 @@ fn properties<'js>(object: &Object<'js>) -> Result<Vec<(String, JsValue<'js>)>> 
 
 /// A write the encoder refused, thrown as the `RangeError` a script can
 /// catch.
-fn wire<T>(ctx: &Ctx<'_>, written: StdResult<T, WireError>) -> Result<T> {
-    written.map_err(|err| Exception::throw_range(ctx, &format!("cannot cross to the host: {err}")))
+fn wire<T>(ctx: &Ctx<'_>, result: StdResult<T, WireError>) -> Result<T> {
+    result.map_err(|err| Exception::throw_range(ctx, &format!("cannot cross to the host: {err}")))
 }
 
 /// The bytes of a Uint8Array or an ArrayBuffer.

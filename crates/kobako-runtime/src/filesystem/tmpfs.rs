@@ -939,10 +939,10 @@ impl FileOperations for TmpfsFile {
         } else {
             iocb.pos
         };
-        let written = data.write(buf, start)?;
-        iocb.pos = start + written as u64;
+        let count = data.write(buf, start)?;
+        iocb.pos = start + count as u64;
         drop(data);
-        crate::vfs::generic_write_sync(self, iocb, written)
+        crate::vfs::generic_write_sync(self, iocb, count)
     }
 
     /// Nothing outlives the Tmpfs, so there is nothing to flush, as shmem's

@@ -2426,13 +2426,13 @@ mod tests {
                 Poll::Pending => None,
             })
             .expect("an exchange whose server takes a page each time must end");
-        let sent = received
+        let count = received
             .lock()
             .unwrap()
             .iter()
             .filter(|&&b| b == b'x')
             .count();
-        (read, sent / 4096)
+        (read, count / 4096)
     }
 
     // @behavior NW-300
@@ -2925,8 +2925,8 @@ mod tests {
             )
             .request_policy({
                 let methods = methods.clone();
-                move |sent: &crate::egress::Request<'_>| {
-                    methods.lock().unwrap().push(sent.method.to_string());
+                move |request: &crate::egress::Request<'_>| {
+                    methods.lock().unwrap().push(request.method.to_string());
                     true
                 }
             });
@@ -2942,14 +2942,14 @@ mod tests {
             request.method = method.to_string();
             net.send(&cred, request).is_ok()
         };
-        let sent = [
+        let results = [
             send("GET", "127.0.0.1"),
             send("get", "127.0.0.1"),
             send("delete", "127.0.0.1"),
             send("get", "127.0.0.1:81"),
         ];
         assert_eq!(
-            (sent, methods.lock().unwrap().clone()),
+            (results, methods.lock().unwrap().clone()),
             (
                 [true, false, false, true],
                 vec!["GET".to_string(), "get".to_string()]
@@ -3266,7 +3266,7 @@ mod tests {
                     .lock()
                     .unwrap()
                     .iter()
-                    .map(|sent| sent.credentials.len())
+                    .map(|request| request.credentials.len())
                     .collect(),
                 self.stack.dials(),
             )
@@ -3299,7 +3299,7 @@ mod tests {
             .lock()
             .unwrap()
             .iter()
-            .map(|sent| sent.headers.clone())
+            .map(|request| request.headers.clone())
             .collect::<Vec<_>>();
         let trace = vec![
             ("authorization".to_string(), b"Bearer kobako-token".to_vec()),
@@ -3388,18 +3388,19 @@ mod tests {
             .endpoint(Endpoint::new("127.0.0.1", port).unwrap())
             .request_policy({
                 let requests = requests.clone();
-                move |sent: &crate::egress::Request<'_>| {
+                move |request: &crate::egress::Request<'_>| {
                     requests.lock().unwrap().push((
-                        sent.authority.0.to_string(),
-                        sent.method.to_string(),
-                        sent.scheme.to_string(),
-                        sent.path.to_string(),
-                        sent.query.map(str::to_string),
-                        sent.headers
+                        request.authority.0.to_string(),
+                        request.method.to_string(),
+                        request.scheme.to_string(),
+                        request.path.to_string(),
+                        request.query.map(str::to_string),
+                        request
+                            .headers
                             .iter()
                             .map(|(name, value)| (name.to_string(), value.to_vec()))
                             .collect(),
-                        sent.body.map(<[u8]>::to_vec),
+                        request.body.map(<[u8]>::to_vec),
                     ));
                     false
                 }
@@ -3482,13 +3483,14 @@ mod tests {
     ) -> Vec<(String, Vec<u8>)> {
         send_bound(scheme, host, path, &[(header, value)])
             .expect("an endpoint names the authority")
-            .map(|sent| exposed(&sent))
+            .map(|request| exposed(&request))
             .unwrap_or_default()
     }
 
-    /// The credential headers `sent` carries, each with its value exposed.
-    fn exposed(sent: &OutgoingRequest) -> Vec<(String, Vec<u8>)> {
-        sent.credentials
+    /// The credential headers `request` carries, each with its value exposed.
+    fn exposed(request: &OutgoingRequest) -> Vec<(String, Vec<u8>)> {
+        request
+            .credentials
             .iter()
             .map(|(name, secret)| (name.clone(), secret.expose().to_vec()))
             .collect()
@@ -3551,12 +3553,12 @@ mod tests {
             .iter()
             .map(|(name, value)| (name.to_string(), value.to_vec()))
             .collect();
-        let sent = net.send(&prepare_creds(&[], None), request);
-        if let Ok(exchange) = &sent {
+        let result = net.send(&prepare_creds(&[], None), request);
+        if let Ok(exchange) = &result {
             let _ = read_response(exchange);
         }
         let recorded = seam.0.lock().unwrap().pop();
-        sent.map(|_| recorded)
+        result.map(|_| recorded)
     }
 
     // @behavior NW-220
@@ -3669,9 +3671,10 @@ mod tests {
             ("authorization".to_string(), b"Bearer other".to_vec()),
         ];
         request.credentials = vec![("authorization".to_string(), secret)];
-        let sent = to_hyper_request(request).expect("the request's headers are valid");
+        let request = to_hyper_request(request).expect("the request's headers are valid");
         let header = |name| {
-            sent.headers()
+            request
+                .headers()
                 .get_all(name)
                 .iter()
                 .map(|value| value.as_bytes().to_vec())
@@ -3681,7 +3684,7 @@ mod tests {
             (
                 header("authorization"),
                 header("x-echo"),
-                sent.headers().len(),
+                request.headers().len(),
                 masked
             ),
             (
@@ -3699,7 +3702,7 @@ mod tests {
     // @behavior NW-076
     #[test]
     fn a_request_sends_its_secret_inside_a_basic_pair_carrying_the_placeholder() {
-        let sent = |value: &[u8]| {
+        let credentials_with = |value: &[u8]| {
             credentials_of(
                 Scheme::Https,
                 "exact.example.com",
@@ -3709,7 +3712,10 @@ mod tests {
             )
         };
         assert_eq!(
-            [sent(b"Basic dXNlcjprb2Jha28tdG9rZW4="), sent(b"Basic YQ==")],
+            [
+                credentials_with(b"Basic dXNlcjprb2Jha28tdG9rZW4="),
+                credentials_with(b"Basic YQ==")
+            ],
             [
                 vec![(
                     "authorization".to_string(),
@@ -3762,9 +3768,9 @@ mod tests {
         host: &str,
         headers: &[(&str, &[u8])],
     ) -> Result<(Headers, Headers), HttpError> {
-        let sent = send_through(entries, scheme, host, "/api/repos", headers)?
+        let request = send_through(entries, scheme, host, "/api/repos", headers)?
             .expect("the seam is handed an admitted request");
-        Ok((sent.headers.clone(), exposed(&sent)))
+        Ok((request.headers.clone(), exposed(&request)))
     }
 
     // @behavior NW-273
@@ -3950,7 +3956,7 @@ mod tests {
                     crate::egress::Secret::new([b"Bearer ".as_slice(), &tenant.concat()].concat()),
                 )]))
             });
-        let sent = sent_under(
+        let result = sent_under(
             vec![rewriting(
                 vec![rewrite(&[("x-tenant", Some("acme"))])],
                 vec![credential],
@@ -3960,7 +3966,7 @@ mod tests {
             &[("x-tenant", b"guest"), ("x-tenant", b"other")],
         );
         assert_eq!(
-            sent.map(|(_, credentials)| credentials),
+            result.map(|(_, credentials)| credentials),
             Ok(vec![("authorization".to_string(), b"Bearer acme".to_vec())]),
             "a credential must read the request as the header rewrites left it, not as the              guest sent it"
         );
@@ -4042,14 +4048,14 @@ mod tests {
         let mut streamed = Box::pin(StreamedBody(body.clone()));
         let (hint, ended) = (streamed.size_hint().exact(), streamed.is_end_stream());
         let mut cx = Context::from_waker(Waker::noop());
-        let sent = match streamed.as_mut().poll_frame(&mut cx) {
+        let data = match streamed.as_mut().poll_frame(&mut cx) {
             Poll::Ready(Some(Ok(frame))) => frame.into_data().ok(),
             _ => None,
         };
         assert_eq!(
             (
-                sent.as_ref().map(|sent| sent.as_ptr()),
-                sent,
+                data.as_ref().map(|data| data.as_ptr()),
+                data,
                 hint,
                 ended,
                 body.finished_bytes().map(|left| left.len()),
@@ -4391,11 +4397,11 @@ mod tests {
                 ..Timeouts::default()
             },
         );
-        let sent = Instant::now();
+        let start = Instant::now();
         let unset = timed(Arc::new(NeverAnswers), Timeouts::default());
         let unset_bound = unset
             .deadline()
-            .map(|at| at.saturating_duration_since(sent).as_secs());
+            .map(|at| at.saturating_duration_since(start).as_secs());
         let unset_head = timed(Arc::new(DialsThenWaits), Timeouts::default());
         let give_up = Instant::now() + Duration::from_secs(10);
         let connected = loop {
@@ -4645,8 +4651,8 @@ mod tests {
         let head = b"HTTP/1.1 200 OK\r\ncontent-length: 100000\r\n\r\n";
         let mut left = [&head[..], &[b'y'; 100_000]].concat();
         crate::sched::testing::wait_until("the whole response read off the connection", || {
-            let sent = upload.peer.write(&left).unwrap_or(0);
-            left.drain(..sent);
+            let n = upload.peer.write(&left).unwrap_or(0);
+            left.drain(..n);
             upload.exchange.poll_sending();
             let state = lock(&upload.exchange.state);
             let body_len = state.body.len() + state.frame.as_ref().map_or(0, Vec::len);
@@ -4779,14 +4785,14 @@ mod tests {
         let read = exchange.read(&mut buf);
         let readable = exchange.alloc_body_file(&cred).poll(None) == PollMask::IN;
         exchange.release();
-        let sent = Instant::now();
+        let start = Instant::now();
         let unset = net
             .send(&cred, greeting_request(&format!("127.0.0.1:{port}")))
             .expect("the endpoint names the authority");
         let unset_head = settled(&unset).map(|head| head.status);
         let unset_bound = unset
             .deadline()
-            .map(|at| at.saturating_duration_since(sent).as_secs());
+            .map(|at| at.saturating_duration_since(start).as_secs());
         unset.release();
         server.join().unwrap();
         assert_eq!(

@@ -1513,9 +1513,9 @@ mod tests {
             write: true,
             ..Default::default()
         };
-        let written = crate::vfs::kern_path::filp_open(&Arc::default(), &root, "dir/file", &how);
+        let result = crate::vfs::kern_path::filp_open(&Arc::default(), &root, "dir/file", &how);
         assert_eq!(
-            (written.err(), mount.mnt().is_readonly()),
+            (result.err(), mount.mnt().is_readonly()),
             (Some(Errno::ReadOnlyFilesystem), true),
             "a file opened to write through an Overlay with no upper on a read-write Mount must \
              be refused as read-only"
@@ -2256,12 +2256,12 @@ mod tests {
     fn a_copy_up_past_its_runs_deadline_answers_eintr() {
         let upper = Arc::new(Tmpfs::new());
         let (overlay, _) = overlay_on(upper.clone());
-        let written = crate::sched::testing::run_task(Some(std::time::Instant::now()), || {
+        let result = crate::sched::testing::run_task(Some(std::time::Instant::now()), || {
             write_over(&overlay, "dir/file", b"x")
         });
         assert_eq!(
             (
-                written,
+                result,
                 on(&upper).vfs_lstat("upper/dir/file"),
                 read(&overlay, "dir/file")
             ),
@@ -2415,7 +2415,7 @@ mod tests {
     fn assert_copies_up_sparse(lower: Arc<dyn FileSystemType>, what: &str) {
         let upper = Tmpfs::new().with_size(Some(128 << 10)).with_nr_inodes(None);
         let overlay = at(over(lower, Arc::new(upper)));
-        let written = write_over(&overlay, "file", b"x");
+        let result = write_over(&overlay, "file", b"x");
         let mut file = open_to_read(&overlay, "file");
         let mut read_at = |pos| {
             let mut buf = [b'?'; 6];
@@ -2424,7 +2424,7 @@ mod tests {
         };
         assert_eq!(
             (
-                written,
+                result,
                 overlay.vfs_lstat("file").map(|stat| stat.size),
                 read_at(0),
                 read_at(SPARSE_DATA - 1),

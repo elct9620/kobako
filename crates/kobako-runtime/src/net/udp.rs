@@ -691,12 +691,12 @@ mod tests {
         );
         sock.shutdown(Shutdown::Write)
             .expect("a connected socket shuts down");
-        let sent = sock.sendmsg(b"late");
+        let result = sock.sendmsg(b"late");
         assert_eq!(
             (
                 before,
                 read,
-                sent,
+                result,
                 sock.poll(None).contains(PollMask::HUP),
                 unconnected.shutdown(Shutdown::Both)
             ),
@@ -1050,14 +1050,14 @@ mod tests {
             .expect("a routed socket connects");
         let again = sock.dial(&stack, to_second, to_second, &cap, &budget);
         wait_for(|table| sock.poll(table), PollMask::OUT);
-        let sent = sock.sendmsg(b"ping");
+        let result = sock.sendmsg(b"ping");
         second
             .set_read_timeout(Some(Duration::from_secs(5)))
             .unwrap();
         let heard = second.recv_from(&mut [0; 8]).map(|(n, _)| n).ok();
         sock.release();
         assert_eq!(
-            (again, sent.is_ok(), heard, mock.dialed_addresses()),
+            (again, result.is_ok(), heard, mock.dialed_addresses()),
             (Ok(()), true, Some(4), vec![to_first, to_second]),
             "a UDP socket under a Mock, connected again to an IPv4 address its route sends to an \
              IPv6 peer, must connect and reach that peer, as a fresh socket of the routed \

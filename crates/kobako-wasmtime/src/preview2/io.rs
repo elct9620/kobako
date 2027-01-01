@@ -146,9 +146,9 @@ impl StreamPosition {
             return file.pwrite_append(buf);
         }
         let pos = self.pos.load(Ordering::Acquire);
-        let written = file.pwrite(buf, pos)?;
-        self.pos.store(pos + written as u64, Ordering::Release);
-        Ok(written)
+        let count = file.pwrite(buf, pos)?;
+        self.pos.store(pos + count as u64, Ordering::Release);
+        Ok(count)
     }
 }
 
@@ -225,7 +225,7 @@ impl Stream {
         while !buf.is_empty() {
             match self.write(buf)? {
                 0 => return Err(took_none()),
-                written => buf = &buf[written..],
+                n => buf = &buf[n..],
             }
             if !buf.is_empty() {
                 stop_if_fatal()?;
@@ -1310,12 +1310,12 @@ mod tests {
                 if offer == 0 || offers.len() > 1 << 10 {
                     break;
                 }
-                let written = HostOutputStream::write(
+                let result = HostOutputStream::write(
                     &mut guest,
                     again(&stdout),
                     vec![7; usize::try_from(offer).expect("an offer fits memory")],
                 );
-                if written.is_err() {
+                if result.is_err() {
                     break;
                 }
             }

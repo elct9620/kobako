@@ -28,18 +28,18 @@ impl Page {
     /// The page at `index`, `len` bytes long, holding what `buf` written from
     /// `start` leaves in it and zeros around that.
     fn new(index: u64, len: usize, start: u64, buf: &[u8]) -> Result<Self, TryReserveError> {
-        let (at, written) = overlap(index, start, buf);
+        let (at, src) = overlap(index, start, buf);
         let mut bytes = Vec::new();
         bytes.try_reserve_exact(len)?;
         bytes.resize(at, 0);
-        bytes.extend_from_slice(written);
+        bytes.extend_from_slice(src);
         bytes.resize(len, 0);
         Ok(Self { index, bytes })
     }
 
     fn write(&mut self, start: u64, buf: &[u8]) {
-        let (at, written) = overlap(self.index, start, buf);
-        self.bytes[at..at + written.len()].copy_from_slice(written);
+        let (at, src) = overlap(self.index, start, buf);
+        self.bytes[at..at + src.len()].copy_from_slice(src);
     }
 }
 

@@ -143,11 +143,11 @@ fn copy_data(
         if read == 0 {
             return Ok(());
         }
-        let mut written = 0;
-        while written < read {
-            match target.write_iter(&mut to, &buf[written..read])? {
+        let mut count = 0;
+        while count < read {
+            match target.write_iter(&mut to, &buf[count..read])? {
                 0 => return Err(Errno::Other("a copy up's write wrote nothing".to_string())),
-                wrote => written += wrote,
+                n => count += n,
             }
         }
     }

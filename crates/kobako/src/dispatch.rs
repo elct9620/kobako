@@ -692,7 +692,7 @@ mod tests {
         ]);
         let answer = roundtrip_with(&req, &mut yielder);
         assert_eq!(
-            (answer, yielder.sent.len()),
+            (answer, yielder.args.len()),
             (Answer::Break, 2),
             "a receiver yielding again after a break through call_values must run the block, \
              and the Call must still answer the first break"

@@ -918,9 +918,9 @@ impl BindFile {
     fn append(&mut self, iocb: &mut Kiocb, buf: &[u8]) -> Result<usize, Errno> {
         use std::os::windows::fs::FileExt;
 
-        let written = self.file.seek_write(buf, u64::MAX).map_err(to_error)?;
+        let count = self.file.seek_write(buf, u64::MAX).map_err(to_error)?;
         iocb.pos = (&*self.file).stream_position().map_err(to_error)?;
-        Ok(written)
+        Ok(count)
     }
 
     /// The host places the write at the file's end as `O_APPEND` does, so
@@ -936,14 +936,14 @@ impl BindFile {
         fcntl_setfl(file, flags | OFlags::APPEND)
             .map_err(io::Error::from)
             .map_err(to_error)?;
-        let written = file.write(buf);
+        let result = file.write(buf);
         let end = file.stream_position();
         fcntl_setfl(file, flags)
             .map_err(io::Error::from)
             .map_err(to_error)?;
-        let written = written.map_err(to_error)?;
+        let count = result.map_err(to_error)?;
         iocb.pos = end.map_err(to_error)?;
-        Ok(written)
+        Ok(count)
     }
 }
 
@@ -967,16 +967,16 @@ impl FileOperations for BindFile {
     }
 
     fn write_iter(&mut self, iocb: &mut Kiocb, buf: &[u8]) -> Result<usize, Errno> {
-        let written = if iocb.append {
+        let count = if iocb.append {
             self.append(iocb, buf)?
         } else {
             let mut file = &*self.file;
             file.seek(SeekFrom::Start(iocb.pos)).map_err(to_error)?;
-            let written = file.write(buf).map_err(to_error)?;
-            iocb.pos += written as u64;
-            written
+            let count = file.write(buf).map_err(to_error)?;
+            iocb.pos += count as u64;
+            count
         };
-        crate::vfs::generic_write_sync(self, iocb, written)
+        crate::vfs::generic_write_sync(self, iocb, count)
     }
 
     fn fsync(&mut self, datasync: bool) -> Result<(), Errno> {
@@ -2954,11 +2954,11 @@ mod tests {
             writer.join().expect("the writer must finish");
         }
 
-        let written = fs::read(host.0.join("log.txt")).expect("the host file must be read");
+        let contents = fs::read(host.0.join("log.txt")).expect("the host file must be read");
         assert_eq!(
             (
-                written.iter().filter(|&&b| b == b'a').count(),
-                written.iter().filter(|&&b| b == b'b').count()
+                contents.iter().filter(|&&b| b == b'a').count(),
+                contents.iter().filter(|&&b| b == b'b').count()
             ),
             (10_000, 10_000),
             "two handles appending to one host file through a Bind must each keep every byte"

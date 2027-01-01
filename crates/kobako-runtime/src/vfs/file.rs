@@ -78,12 +78,12 @@ impl Kiocb {
 pub fn generic_write_sync<F: FileOperations + ?Sized>(
     file: &mut F,
     iocb: &Kiocb,
-    written: usize,
+    count: usize,
 ) -> Result<usize, Errno> {
-    if iocb.dsync && written > 0 {
+    if iocb.dsync && count > 0 {
         file.fsync(!iocb.sync)?;
     }
-    Ok(written)
+    Ok(count)
 }
 
 /// One open file. The runtime keeps its position and hands each call where it
@@ -672,13 +672,13 @@ impl File {
         let ppos = self.file_ppos();
         self.rw_verify_area(ppos, buf.len())?;
         let mut iocb = self.kiocb(ppos.unwrap_or(0));
-        let written = self
+        let count = self
             .ops
             .write_iter(&mut iocb, &buf[..buf.len().min(MAX_RW_COUNT)])?;
-        if written > 0 && ppos.is_some() {
+        if count > 0 && ppos.is_some() {
             self.pos = iocb.pos;
         }
-        Ok(written)
+        Ok(count)
     }
 
     /// Write at `pos`, leaving its position, as `pwrite` does. Opened to

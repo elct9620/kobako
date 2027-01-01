@@ -573,11 +573,11 @@ mod tests {
         // as the guest's end closes. A poll finding room keeps a write of at
         // most `PIPE_BUF` from waiting.
         const MORE_THAN_FITS: usize = 64 << 20;
-        let mut sent = 0;
-        while sent < MORE_THAN_FITS && file.poll(None).contains(PollMask::OUT) {
-            sent += file.write(&[7; 1024]).unwrap();
+        let mut total = 0;
+        while total < MORE_THAN_FITS && file.poll(None).contains(PollMask::OUT) {
+            total += file.write(&[7; 1024]).unwrap();
         }
-        let filled = sent < MORE_THAN_FITS;
+        let filled = total < MORE_THAN_FITS;
         drop(file);
         let got = join(
             "the Host App's read to the end of what the guest wrote",
@@ -588,7 +588,7 @@ mod tests {
         );
         assert_eq!(
             (filled, got),
-            (true, Ok(sent)),
+            (true, Ok(total)),
             "File::write of a host pipe until a poll finds no room, then closing the guest's end, \
              must still bring the Host App every byte and then the end of file"
         );

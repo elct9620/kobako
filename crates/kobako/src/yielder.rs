@@ -212,7 +212,7 @@ impl<'y> Yielder<'y> {
 #[cfg(test)]
 pub(crate) struct RepliesFromScript {
     replies: std::collections::VecDeque<Result<YieldReply, Trap>>,
-    pub(crate) sent: Vec<Vec<u8>>,
+    pub(crate) args: Vec<Vec<u8>>,
     pub(crate) frames: Vec<u32>,
 }
 
@@ -225,7 +225,7 @@ impl RepliesFromScript {
     pub(crate) fn new(replies: Vec<Result<YieldReply, Trap>>) -> Self {
         RepliesFromScript {
             replies: replies.into(),
-            sent: Vec::new(),
+            args: Vec::new(),
             frames: Vec::new(),
         }
     }
@@ -244,12 +244,12 @@ impl RawYielder for RepliesFromScript {
     }
 
     fn yield_to_block(&mut self, request: DowncallMessage) -> Result<YieldAnswer, Trap> {
-        let seq = u32::try_from(self.sent.len()).expect("a script is short");
+        let seq = u32::try_from(self.args.len()).expect("a script is short");
         let Ok(Downcall::Yield { frame, args }) = Downcall::decode(request.bytes()) else {
             panic!("a Yielder is handed a yield downcall");
         };
         self.frames.push(frame);
-        self.sent.push(args.to_vec());
+        self.args.push(args.to_vec());
         self.replies
             .pop_front()
             .expect("script exhausted")
@@ -288,7 +288,7 @@ mod tests {
         let body = block.call_payload(&[0x15]).unwrap();
 
         assert_eq!(
-            (body.to_vec(), raw.sent),
+            (body.to_vec(), raw.args),
             (vec![0x2a], vec![vec![0x15]]),
             "a yield through call_payload must ride the host's own bytes in both \
              directions, since the schema is the host's"
@@ -405,7 +405,7 @@ mod tests {
         let answer = Yielder::new(&mut raw).call_payload(&vec![0; MAX_MESSAGE_LEN]);
 
         assert!(
-            matches!(answer, Err(YieldError::Refused(_))) && raw.sent.is_empty(),
+            matches!(answer, Err(YieldError::Refused(_))) && raw.args.is_empty(),
             "a receiver yielding arguments past the message cap through Yielder::call_payload \
              must meet YieldError::Refused, the block never having run"
         );

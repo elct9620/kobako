@@ -171,11 +171,11 @@ mod tests {
     #[test]
     fn an_ok_reply_is_sent_in_the_message_its_value_was_written_into() -> Result<(), EncodeError> {
         let message = OkMessage::from(&[0x2a; 64][..]);
-        let written = message.as_ptr();
+        let ptr = message.as_ptr();
         let bytes = CallReply::Ok(message).encode()?;
         assert_eq!(
             bytes[1..].as_ptr(),
-            written,
+            ptr,
             "an ok Reply through CallReply::encode must keep the message its value was written \
              into, not copy the value into another"
         );
