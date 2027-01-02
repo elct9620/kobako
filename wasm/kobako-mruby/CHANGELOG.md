@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.28.0](https://github.com/elct9620/kobako/compare/kobako-mruby-v0.27.0...kobako-mruby-v0.28.0) (2027-01-02)
+
+
+### ⚠ BREAKING CHANGES
+
+* `kobako_runtime::egress::Refused` is `RewriteError`, `kobako_runtime::snapshot::Snapshot::unstarted` is `from_outcome`, and `kobako_transport::envelope::preamble::Flag::unsupported` is `unsupported_panic`.
+
+### Bug Fixes
+
+* glob and read headers at any depth, and read malformed responses as CRuby does ([#212](https://github.com/elct9620/kobako/issues/212)) ([b8e076f](https://github.com/elct9620/kobako/commit/b8e076fc65d2b76bf7a358f6492c9070fd41f987))
+
+
+### Code Refactoring
+
+* name the host's values for what they are ([#254](https://github.com/elct9620/kobako/issues/254)) ([afadf88](https://github.com/elct9620/kobako/commit/afadf886bf7c239ca796c657419a8690ff70cd94))
+
 ## [0.27.0](https://github.com/elct9620/kobako/compare/kobako-mruby-v0.26.0...kobako-mruby-v0.27.0) (2026-12-28)
 
 

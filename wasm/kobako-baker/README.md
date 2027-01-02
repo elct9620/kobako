@@ -51,7 +51,7 @@ A third-party guest shell built on
 
 ```toml
 [dependencies]
-kobako-baker = "0.27.0" # x-release-please-version
+kobako-baker = "0.28.0" # x-release-please-version
 ```
 
 ```rust

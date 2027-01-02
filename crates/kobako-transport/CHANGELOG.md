@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.28.0](https://github.com/elct9620/kobako/compare/kobako-transport-v0.27.0...kobako-transport-v0.28.0) (2027-01-02)
+
+
+### ⚠ BREAKING CHANGES
+
+* `kobako_runtime::egress::Refused` is `RewriteError`, `kobako_runtime::snapshot::Snapshot::unstarted` is `from_outcome`, and `kobako_transport::envelope::preamble::Flag::unsupported` is `unsupported_panic`.
+
+### Code Refactoring
+
+* name the host's values for what they are ([#254](https://github.com/elct9620/kobako/issues/254)) ([afadf88](https://github.com/elct9620/kobako/commit/afadf886bf7c239ca796c657419a8690ff70cd94))
+
 ## [0.27.0](https://github.com/elct9620/kobako/compare/kobako-transport-v0.26.0...kobako-transport-v0.27.0) (2026-12-28)
 
 

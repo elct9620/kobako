@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.28.0](https://github.com/elct9620/kobako/compare/kobako-baker-v0.27.0...kobako-baker-v0.28.0) (2027-01-02)
+
+
+### Bug Fixes
+
+* **deps:** bump the rust-deps group across 2 directories with 3 updates ([#226](https://github.com/elct9620/kobako/issues/226)) ([e20fc88](https://github.com/elct9620/kobako/commit/e20fc8825827146a53a00545207cc421d91f1d7c))
+
 ## [0.27.0](https://github.com/elct9620/kobako/compare/kobako-baker-v0.26.0...kobako-baker-v0.27.0) (2026-12-28)
 
 
