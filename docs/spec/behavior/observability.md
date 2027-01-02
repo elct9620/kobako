@@ -1654,8 +1654,8 @@ A short callback, a yield included, becomes a count and a total on the span arou
 
 | Step | Statement |
 | --- | --- |
-| Given | a run a Service ended by an `Interrupt` or a `throw` |
-| When | a subscriber throws, raises an `Interrupt`, or kills its `Thread`. Or an interrupt lands as the exception is read, or as the guest's files close |
+| Given | a run a Service ended by an `Interrupt`, a `throw`, or a kill of its `Thread` |
+| When | a yielding Service's `ensure`, a file's close, or a subscriber raises an `Interrupt`, throws, or kills its `Thread`. Or an interrupt lands as the exception is read, or as the guest's files close |
 | Then | the later one goes on in place of the first, as one leaving a Ruby `ensure` does |
 
 ## `OB-138` An answer the host cannot read closes the root with the error it raises
