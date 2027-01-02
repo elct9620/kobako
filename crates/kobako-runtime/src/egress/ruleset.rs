@@ -714,6 +714,115 @@ mod tests {
         );
     }
 
+    /// The ranges of `starts` whose first or last address falls in another set
+    /// than the one named, each running to the address before the next start
+    /// and the last one to `end`.
+    fn misplaced_ranges(starts: &[(&str, AddressSet)], end: IpAddr) -> Vec<(IpAddr, AddressSet)> {
+        let starts: Vec<(IpAddr, AddressSet)> = starts
+            .iter()
+            .map(|(start, set)| (start.parse().unwrap(), *set))
+            .collect();
+        let ends = starts
+            .iter()
+            .skip(1)
+            .map(|(start, _)| match start {
+                IpAddr::V4(ip) => Ipv4Addr::from_bits(ip.to_bits() - 1).into(),
+                IpAddr::V6(ip) => Ipv6Addr::from_bits(ip.to_bits() - 1).into(),
+            })
+            .chain([end]);
+        starts
+            .iter()
+            .zip(ends)
+            .flat_map(|((start, set), end)| [(*start, *set), (end, *set)])
+            .filter(|(ip, set)| address_set_of(*ip) != *set)
+            .collect()
+    }
+
+    /// Two neighbouring ranges of one set keep a row each when the code judges
+    /// them apart, so the edge between them is looked up too.
+    // @behavior NW-012
+    #[test]
+    fn each_address_set_ends_where_ianas_registries_end_it() {
+        use AddressSet::{Local, Metadata, Private, Public, Reserved};
+        let v4 = [
+            ("0.0.0.0", Local),
+            ("1.0.0.0", Public),
+            ("10.0.0.0", Private),
+            ("11.0.0.0", Public),
+            ("100.64.0.0", Private),
+            ("100.100.100.200", Metadata),
+            ("100.100.100.201", Private),
+            ("100.128.0.0", Public),
+            ("127.0.0.0", Local),
+            ("128.0.0.0", Public),
+            ("168.63.129.16", Metadata),
+            ("168.63.129.17", Public),
+            ("169.254.0.0", Metadata),
+            ("169.255.0.0", Public),
+            ("172.16.0.0", Private),
+            ("172.32.0.0", Public),
+            ("192.0.0.0", Reserved),
+            ("192.0.0.9", Public),
+            ("192.0.0.11", Reserved),
+            ("192.0.1.0", Public),
+            ("192.0.2.0", Reserved),
+            ("192.0.3.0", Public),
+            ("192.88.99.0", Reserved),
+            ("192.88.100.0", Public),
+            ("192.168.0.0", Private),
+            ("192.169.0.0", Public),
+            ("198.18.0.0", Reserved),
+            ("198.20.0.0", Public),
+            ("198.51.100.0", Reserved),
+            ("198.51.101.0", Public),
+            ("203.0.113.0", Reserved),
+            ("203.0.114.0", Public),
+            ("224.0.0.0", Reserved),
+            ("240.0.0.0", Reserved),
+        ];
+        let v6 = [
+            ("100::", Reserved),
+            ("2000::", Public),
+            ("2001::", Reserved),
+            ("2001:1::1", Public),
+            ("2001:1::4", Reserved),
+            ("2001:3::", Public),
+            ("2001:4::", Reserved),
+            ("2001:4:112::", Public),
+            ("2001:4:113::", Reserved),
+            ("2001:20::", Public),
+            ("2001:30::", Public),
+            ("2001:40::", Reserved),
+            ("2001:200::", Public),
+            ("2001:db8::", Reserved),
+            ("2001:db9::", Public),
+            ("2002::", Reserved),
+            ("2003::", Public),
+            ("3fff::", Reserved),
+            ("3fff:1000::", Public),
+            ("4000::", Reserved),
+            ("fc00::", Private),
+            ("fd00:ec2::23", Metadata),
+            ("fd00:ec2::24", Private),
+            ("fd00:ec2::254", Metadata),
+            ("fd00:ec2::255", Private),
+            ("fd20:ce::254", Metadata),
+            ("fd20:ce::255", Private),
+            ("fe00::", Reserved),
+            ("fe80::", Metadata),
+            ("fec0::", Reserved),
+        ];
+        assert_eq!(
+            (
+                misplaced_ranges(&v4, Ipv4Addr::BROADCAST.into()),
+                misplaced_ranges(&v6, Ipv6Addr::from_bits(u128::MAX).into()),
+            ),
+            (vec![], vec![]),
+            "the first and the last address of each range must fall in the address set IANA's \
+             registries give it; each address listed belongs in the set beside it"
+        );
+    }
+
     fn ruleset(endpoints: &[(&str, u16, Protocol)]) -> Ruleset {
         Ruleset::new(endpoints.iter().map(|(host, port, protocol)| {
             Endpoint::new(*host, *port)
@@ -729,6 +838,7 @@ mod tests {
         let rules = ruleset(&[
             ("127.0.0.1", 4567, Protocol::Tcp),
             ("10.0.0.0/8", 6379, Protocol::Tcp),
+            ("fd12::/16", 6379, Protocol::Tcp),
         ]);
         let admit =
             |addr: &str, protocol| rules.admit_literal(addr.parse().unwrap(), protocol).is_ok();
@@ -736,11 +846,13 @@ mod tests {
             [
                 admit("127.0.0.1:4567", Protocol::Tcp),
                 admit("10.9.9.9:6379", Protocol::Tcp),
+                admit("[fd12::1]:6379", Protocol::Tcp),
+                admit("[fd13::1]:6379", Protocol::Tcp),
                 admit("127.0.0.1:4568", Protocol::Tcp),
                 admit("127.0.0.2:4567", Protocol::Tcp),
                 admit("127.0.0.1:4567", Protocol::Udp),
             ],
-            [true, true, false, false, false],
+            [true, true, true, false, false, false, false],
             "a connect to an address must pass only through an endpoint whose address host holds \
              it, at its port and protocol"
         );
@@ -1024,6 +1136,7 @@ mod tests {
                 admit("api.example.com", "GET", "/repos/a/secrets"),
                 admit("api.example.com", "GET", "/repos/../admin"),
                 admit("api.example.com", "GET", "/repos/a%2fb"),
+                admit("api.example.com", "GET", "/repos/%61"),
                 admit("api.example.com", "GET", "/repos/a/./secrets"),
                 admit("api.example.com", "GET", "/repos/a//secrets"),
                 admit("api.example.com", "GET", "/repos/a/%73ecrets"),
@@ -1037,8 +1150,8 @@ mod tests {
                 admit("open.example.com", "PUT", "/anything/at/all"),
             ],
             [
-                true, false, true, false, false, false, false, false, false, true, false, false,
-                false, false, false, false, true
+                true, false, true, false, false, false, false, false, false, false, true, false,
+                false, false, false, false, false, true
             ],
             "http endpoints must pass only a request their rules allow and none denies, refuse a \
              path servers may split or normalize differently (a . segment, an empty one, an \
