@@ -21,6 +21,9 @@ within a few days; once a fix or mitigation is agreed, disclosure is coordinated
 a GitHub Security Advisory. Reporters are credited in the published advisory unless you
 ask to stay anonymous.
 
+kobako is maintained on a reasonable-effort basis. Please give us at least 90 days
+to work on a fix before public exposure.
+
 ## Scope
 
 In scope is anything that lets guest code cross the isolation boundary it should not:
