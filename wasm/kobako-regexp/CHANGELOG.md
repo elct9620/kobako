@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.28.0](https://github.com/elct9620/kobako/compare/kobako-regexp-v0.27.0...kobako-regexp-v0.28.0) (2027-01-02)
+
+
+### Bug Fixes
+
+* **deps:** bump fancy-regex from 0.21.0 to 0.22.0 in /wasm ([#230](https://github.com/elct9620/kobako/issues/230)) ([e818947](https://github.com/elct9620/kobako/commit/e818947dc38470fa4dd17e6c45fd528811535c76))
+
 ## [0.27.0](https://github.com/elct9620/kobako/compare/kobako-regexp-v0.26.0...kobako-regexp-v0.27.0) (2026-12-28)
 
 

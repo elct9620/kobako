@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.28.0](https://github.com/elct9620/kobako/compare/kobako-io-v0.27.0...kobako-io-v0.28.0) (2027-01-02)
+
+
+### ⚠ BREAKING CHANGES
+
+* **runtime:** for the Rust SDK only, `kobako_runtime::vfs::Whence` gains `Data`, so a `match` over `Set`, `Cur`, and `End` needs an arm for it. A file without holes answers it through `generic_file_llseek`. Nothing changes in the Ruby API.
+
+### Features
+
+* **runtime:** keep the holes of a Tmpfs file out of its size ([#214](https://github.com/elct9620/kobako/issues/214)) ([4e9b064](https://github.com/elct9620/kobako/commit/4e9b064908bbb9aef76c01f8495ee2201ddfacb6))
+
+
+### Bug Fixes
+
+* glob and read headers at any depth, and read malformed responses as CRuby does ([#212](https://github.com/elct9620/kobako/issues/212)) ([b8e076f](https://github.com/elct9620/kobako/commit/b8e076fc65d2b76bf7a358f6492c9070fd41f987))
+
 ## [0.27.0](https://github.com/elct9620/kobako/compare/kobako-io-v0.26.0...kobako-io-v0.27.0) (2026-12-28)
 
 

@@ -1,5 +1,46 @@
 # Changelog
 
+## [0.38.0](https://github.com/elct9620/kobako/compare/v0.37.0...v0.38.0) (2027-01-02)
+
+
+### ⚠ BREAKING CHANGES
+
+* `kobako_runtime::egress::Refused` is `RewriteError`, `kobako_runtime::snapshot::Snapshot::unstarted` is `from_outcome`, and `kobako_transport::envelope::preamble::Flag::unsupported` is `unsupported_panic`.
+* **otel:** Kobako::OpenTelemetry::Subscriber no longer exports a span for an egress:policy, egress:headers, egress:credential, mount:policy, filesystem:call, or service:yield that succeeded within 50 ms. The span around it carries kobako.<name>.count and kobako.<name>.total in seconds instead, as kobako.filesystem.call.count. Read Execution#events for each one.
+* **runtime:** on Windows, `ChildPipes`, `host_pipe_reader`, and `host_pipe_writer` refuse a guest's end opened for synchronous I/O alone, as `std::io::pipe` opens one. `filesystem::child_pipe` makes one they take. The gem and the Rust SDK make their own pipes and are unaffected.
+* **runtime:** for the Rust SDK only, `kobako_runtime::vfs::Whence` gains `Data`, so a `match` over `Set`, `Cur`, and `End` needs an arm for it. A file without holes answers it through `generic_file_llseek`. Nothing changes in the Ruby API.
+
+### Features
+
+* **otel:** send a short callback as a count on the span around it ([#235](https://github.com/elct9620/kobako/issues/235)) ([859c0d5](https://github.com/elct9620/kobako/commit/859c0d520a1988a841bad9a6dda12394b44e974d))
+* record why a guest's network access was refused ([#234](https://github.com/elct9620/kobako/issues/234)) ([5cd437f](https://github.com/elct9620/kobako/commit/5cd437f7db2d9389a2a480feafc0183d54d3b1bf))
+* **runtime:** keep the holes of a Tmpfs file out of its size ([#214](https://github.com/elct9620/kobako/issues/214)) ([4e9b064](https://github.com/elct9620/kobako/commit/4e9b064908bbb9aef76c01f8495ee2201ddfacb6))
+
+
+### Bug Fixes
+
+* **deps-dev:** bump parallel_tests ([5d19baa](https://github.com/elct9620/kobako/commit/5d19baa63efc9d09478e08c9960683fa21d5bef5))
+* **deps-dev:** bump parallel_tests from 5.9.0 to 5.10.0 in the ruby-deps group ([#224](https://github.com/elct9620/kobako/issues/224)) ([5d19baa](https://github.com/elct9620/kobako/commit/5d19baa63efc9d09478e08c9960683fa21d5bef5))
+* **deps:** bump ruby/setup-ruby ([e73172c](https://github.com/elct9620/kobako/commit/e73172cb8835340ab1f74e3d48f6b1d1c5854a86))
+* **deps:** bump ruby/setup-ruby from 1.349.0 to 1.353.0 in the gha-deps group ([#225](https://github.com/elct9620/kobako/issues/225)) ([e73172c](https://github.com/elct9620/kobako/commit/e73172cb8835340ab1f74e3d48f6b1d1c5854a86))
+* **deps:** bump the rust-deps group across 2 directories with 3 updates ([#226](https://github.com/elct9620/kobako/issues/226)) ([e20fc88](https://github.com/elct9620/kobako/commit/e20fc8825827146a53a00545207cc421d91f1d7c))
+* **ext:** have only Ruby's Threads report native memory to its GC ([#220](https://github.com/elct9620/kobako/issues/220)) ([f3e363d](https://github.com/elct9620/kobako/commit/f3e363db1119bd7b179649f797dcad8eb27d8292))
+* **ext:** keep the main Thread's waits out of Ruby's list of them before 4.0 ([#219](https://github.com/elct9620/kobako/issues/219)) ([bd7046c](https://github.com/elct9620/kobako/commit/bd7046cd524b37d25c2a828e463694f433eb7e40))
+* glob and read headers at any depth, and read malformed responses as CRuby does ([#212](https://github.com/elct9620/kobako/issues/212)) ([b8e076f](https://github.com/elct9620/kobako/commit/b8e076fc65d2b76bf7a358f6492c9070fd41f987))
+* **observability:** record a failed Service call by its public class ([#232](https://github.com/elct9620/kobako/issues/232)) ([168fffc](https://github.com/elct9620/kobako/commit/168fffc672246fe7bef72ba1f13f6081a2eab5a5))
+* **runtime:** wait on a host pipe through the reactor on Windows too ([#217](https://github.com/elct9620/kobako/issues/217)) ([1608689](https://github.com/elct9620/kobako/commit/16086899dd55b553f8491aa01b66edecc944f861))
+* **trace:** keep a full span name from crowding out the others ([#236](https://github.com/elct9620/kobako/issues/236)) ([086ad00](https://github.com/elct9620/kobako/commit/086ad00c9c846e023af17bc1bcaba5de1bce0731))
+
+
+### Performance Improvements
+
+* **run:** encode the arguments before walking them ([#221](https://github.com/elct9620/kobako/issues/221)) ([182fc22](https://github.com/elct9620/kobako/commit/182fc224133441f21d6bfc2800e05f185b60beae))
+
+
+### Code Refactoring
+
+* name the host's values for what they are ([#254](https://github.com/elct9620/kobako/issues/254)) ([afadf88](https://github.com/elct9620/kobako/commit/afadf886bf7c239ca796c657419a8690ff70cd94))
+
 ## [0.37.0](https://github.com/elct9620/kobako/compare/v0.36.0...v0.37.0) (2026-12-28)
 
 

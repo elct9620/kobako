@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.28.0](https://github.com/elct9620/kobako/compare/kobako-sdk-v0.27.0...kobako-sdk-v0.28.0) (2027-01-02)
+
+
+### ⚠ BREAKING CHANGES
+
+* `kobako_runtime::egress::Refused` is `RewriteError`, `kobako_runtime::snapshot::Snapshot::unstarted` is `from_outcome`, and `kobako_transport::envelope::preamble::Flag::unsupported` is `unsupported_panic`.
+* **runtime:** on Windows, `ChildPipes`, `host_pipe_reader`, and `host_pipe_writer` refuse a guest's end opened for synchronous I/O alone, as `std::io::pipe` opens one. `filesystem::child_pipe` makes one they take. The gem and the Rust SDK make their own pipes and are unaffected.
+
+### Features
+
+* record why a guest's network access was refused ([#234](https://github.com/elct9620/kobako/issues/234)) ([5cd437f](https://github.com/elct9620/kobako/commit/5cd437f7db2d9389a2a480feafc0183d54d3b1bf))
+
+
+### Bug Fixes
+
+* glob and read headers at any depth, and read malformed responses as CRuby does ([#212](https://github.com/elct9620/kobako/issues/212)) ([b8e076f](https://github.com/elct9620/kobako/commit/b8e076fc65d2b76bf7a358f6492c9070fd41f987))
+* **observability:** record a failed Service call by its public class ([#232](https://github.com/elct9620/kobako/issues/232)) ([168fffc](https://github.com/elct9620/kobako/commit/168fffc672246fe7bef72ba1f13f6081a2eab5a5))
+* **runtime:** wait on a host pipe through the reactor on Windows too ([#217](https://github.com/elct9620/kobako/issues/217)) ([1608689](https://github.com/elct9620/kobako/commit/16086899dd55b553f8491aa01b66edecc944f861))
+* **trace:** keep a full span name from crowding out the others ([#236](https://github.com/elct9620/kobako/issues/236)) ([086ad00](https://github.com/elct9620/kobako/commit/086ad00c9c846e023af17bc1bcaba5de1bce0731))
+
+
+### Code Refactoring
+
+* name the host's values for what they are ([#254](https://github.com/elct9620/kobako/issues/254)) ([afadf88](https://github.com/elct9620/kobako/commit/afadf886bf7c239ca796c657419a8690ff70cd94))
+
 ## [0.27.0](https://github.com/elct9620/kobako/compare/kobako-sdk-v0.26.0...kobako-sdk-v0.27.0) (2026-12-28)
 
 
