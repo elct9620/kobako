@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "weakref"
 
 # E2E — credentials of the Host App's own making: any object answering call,
 # and subclasses of Kobako::Egress::Credential, asked as a bound HTTPS request
@@ -8,6 +9,7 @@ require "test_helper"
 class TestE2ENetworkCredentialObjects < Minitest::Test
   include E2eGuestHelper
   include HttpsHeaders
+  include Collector
 
   # A credential of the Host App's own: it answers +headers+ for each request
   # it is handed, counting how often it is asked.
@@ -50,6 +52,27 @@ class TestE2ENetworkCredentialObjects < Minitest::Test
     assert_equal ["s3cret", 1, false, 1], answers,
                  "an object answering call given as an entry's credential must be asked once for a bound HTTPS " \
                  "request and its Hash's headers reach the server, and one answering nil must send none"
+  end
+
+  # An entry making its header rewrite and its credential anew each time it is
+  # asked, leaving a WeakRef to each in +refs+ alone.
+  MakesEachAnew = Struct.new(:refs) do
+    def headers = [new_vault]
+    def credentials = [new_vault]
+    def new_vault = HeaderVault.new({}).tap { |vault| refs << WeakRef.new(vault) }
+  end
+
+  # An Array an entry answered may stay on the stack and keep what it holds,
+  # so ten entries each answer one of their own.
+  def test_what_an_entry_answers_outlives_collection_while_its_run_goes_on
+    refs = []
+    sandbox = Kobako::Sandbox.new(wasm_path: REAL_WASM)
+    10.times { |nth| sandbox.egress(:"web#{nth}", MakesEachAnew.new(refs)) }
+    sandbox.bind("Host::Reachable", -> { still_reachable(*refs).size })
+
+    assert_equal 20, sandbox.eval("Host::Reachable.call").value,
+                 "the header rewrite and the credential each egress entry answered must outlive Ruby's garbage " \
+                 "collection until the run that may ask them ends"
   end
 
   # A Replace adding +x-extra+ to the headers its own replacement sets.

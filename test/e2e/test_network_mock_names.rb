@@ -108,4 +108,26 @@ class TestE2ENetworkMockNames < Minitest::Test
       Kobako::Network::Mock.new.hold("93.184.216.34") { flunk "a hold of an address must not run its block" }
     end
   end
+
+  LOOKUP_ACROSS_COMPACTION = <<~RUBY
+    Host::Compact.call
+    Addrinfo.getaddrinfo("app.test", 80).first.ip_address
+  RUBY
+
+  # Compaction moves every movable object, so a policy the ext reached
+  # through a stale address would answer as some other object.
+  def test_resolve_policies_answer_after_the_host_compacts_its_heap
+    skip "GC compaction unavailable on this Ruby build" unless GC.respond_to?(:verify_compaction_references)
+
+    sandbox = mock_sandbox(mock_resolving({ "app.test" => PUBLIC })) do |net|
+      add_tcp_hosts(net, "app.test")
+      net.policy(:resolve) { |name| name == "app.test" }
+    end
+    sandbox.egress(:audit, Class.new { def resolve?(name) = name == "app.test" }.new)
+    sandbox.bind("Host::Compact", -> { GC.verify_compaction_references(expand_heap: true, toward: :empty) && nil })
+
+    assert_equal "198.18.0.0", sandbox.eval(LOOKUP_ACROSS_COMPACTION).value,
+                 "a net.policy(:resolve) block and an entry's resolve? must still allow a lookup after the host " \
+                 "compacts its heap mid-run"
+  end
 end
