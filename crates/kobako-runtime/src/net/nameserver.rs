@@ -191,16 +191,22 @@ mod tests {
             "blocked.example.com",
             stack.clone(),
         );
-        let answers = ["other.internal", "blocked.example.com", "example.com"]
-            .map(|name| wait_for_answer(&net.resolve(name).unwrap()));
+        let answers = [
+            "other.internal",
+            "blocked.example.com",
+            "example.com",
+            ".example.com",
+            "evilexample.com",
+        ]
+        .map(|name| wait_for_answer(&net.resolve(name).unwrap()));
         assert!(
             answers
                 .iter()
                 .all(|answer| *answer == Err(LookupError::NoName))
                 && stack.lookups.load(Ordering::SeqCst) == 0,
             "a guest's lookup of a name no endpoint names, one a resolve policy refuses, or a \
-             wildcard's own apex must answer name-unresolvable without asking the resolver, got \
-             {answers:?}"
+             wildcard's own apex or a name only ending in its text must answer name-unresolvable \
+             without asking the resolver, got {answers:?}"
         );
     }
 
